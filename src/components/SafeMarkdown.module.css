@@ -1,5 +1,6 @@
 .markdown {
   color: var(--color-text-primary);
+  font-size: 15px;
   line-height: 1.72;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -7,16 +8,17 @@
 
 .compact {
   color: inherit;
+  font-size: inherit;
   line-height: inherit;
   white-space: inherit;
 }
 
 .compact code {
-  padding: 0.12em 0.35em;
-  border-radius: 4px;
+  padding: 0.12em 0.38em;
+  border-radius: var(--radius-xs);
   background: var(--color-fill-subtle);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.9em;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
 }
 
 .markdown > :first-child {
@@ -28,18 +30,21 @@
 }
 
 .markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin: 1.2em 0 0.45em;
-  line-height: 1.3;
+  margin: 1.35em 0 0.5em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.32;
 }
 
-.markdown h1 { font-size: 1.6em; }
-.markdown h2 { font-size: 1.4em; }
-.markdown h3 { font-size: 1.2em; }
+.markdown h1 { font-size: 1.48em; }
+.markdown h2 { font-size: 1.28em; }
+.markdown h3 { font-size: 1.12em; }
+.markdown h4 { font-size: 1.02em; }
 
 .markdown p,
 .markdown blockquote,
 .markdown :is(ul, ol) {
-  margin: 0.75em 0;
+  margin: 0.78em 0;
 }
 
 .markdown p {
@@ -47,17 +52,17 @@
 }
 
 .markdown blockquote {
-  padding-left: var(--space-4);
-  border-left: 3px solid var(--color-divider-strong);
+  padding: 2px 0 2px var(--space-4);
+  border-left: 2.5px solid var(--color-divider-strong);
   color: var(--color-text-secondary);
 }
 
 .markdown :is(ul, ol) {
-  padding-left: 1.6em;
+  padding-left: 1.55em;
 }
 
 .markdown li + li {
-  margin-top: 0.25em;
+  margin-top: 0.3em;
 }
 
 .markdown li input {
@@ -65,11 +70,12 @@
 }
 
 .markdown :not(pre) > code {
-  padding: 0.12em 0.35em;
-  border-radius: 4px;
-  background: var(--color-fill-subtle);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.9em;
+  padding: 0.14em 0.42em;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-low);
+  font-family: var(--font-mono);
+  font-size: 0.87em;
 }
 
 .markdown hr {
@@ -88,14 +94,20 @@
   background: transparent;
   font: inherit;
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--color-link) 45%, transparent);
+  text-underline-offset: 3px;
   cursor: pointer;
+  transition: text-decoration-color var(--duration-fast) var(--ease-standard);
+}
+
+.link:hover {
+  text-decoration-color: var(--color-link);
 }
 
 .imageReference {
   padding: 2px 7px;
   border: 1px solid var(--color-divider-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   text-decoration: none;
 }
@@ -111,15 +123,16 @@ span.imageReference {
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--color-divider-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--color-fill-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-low);
   vertical-align: middle;
   cursor: zoom-in;
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
+.imageButton:hover,
 .imageButton:focus-visible {
-  outline: 2px solid var(--color-link);
-  outline-offset: 3px;
+  border-color: var(--color-divider-strong);
 }
 
 .image {
@@ -144,14 +157,15 @@ span.imageReference {
   border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
+  background: var(--color-surface-low);
   font-size: 0.9em;
 }
 
 .imageStatus button {
   flex-shrink: 0;
-  padding: 2px 6px;
+  padding: 2px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--color-link);
   background: var(--color-fill-subtle);
   font: inherit;
@@ -161,47 +175,73 @@ span.imageReference {
 .codeBlock {
   position: relative;
   margin: var(--space-4) 0;
+  overflow: hidden;
   border: 1px solid var(--color-divider-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--color-fill-subtle);
+  border-radius: 16px;
+  background: var(--color-surface-low);
 }
 
 .codeBlock header {
   display: flex;
   align-items: center;
-  min-height: 34px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 0 var(--space-3) 0 var(--space-4);
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  background: var(--color-surface-low);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
-.codeBlock header span {
+.codeBlock header > span {
   min-width: 0;
   flex: 1;
+  overflow: hidden;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.codeBlock button {
+.codeHeaderActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.codeBlock header button {
+  display: inline-flex;
   min-height: 26px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
   border: 0;
-  color: inherit;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-tertiary);
   background: transparent;
   font: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .codeBlock .shellRunButton {
-  padding: 0 var(--space-2);
-  border-radius: 6px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-secondary);
 }
 
-.codeBlock button:hover,
-.codeBlock button:focus-visible,
-.codeBlock button[aria-expanded="true"] {
+.codeBlock header button:hover,
+.codeBlock header button:focus-visible,
+.codeBlock header button[aria-expanded="true"],
+.codeBlock header button[aria-pressed="true"] {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
 }
 
-.codeBlock button:disabled {
+.codeBlock header button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -209,13 +249,13 @@ span.imageReference {
 .codeBlock pre {
   overflow: auto;
   max-height: 520px;
-  padding: var(--space-3);
+  padding: 14px 18px;
   margin: 0;
   border-top: 1px solid var(--color-divider-subtle);
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   background: var(--color-content-bg);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.55;
   white-space: pre;
 }
 
@@ -227,29 +267,32 @@ span.imageReference {
 .shellConfirmation {
   position: absolute;
   z-index: var(--z-popover);
-  top: 30px;
+  top: 36px;
   right: var(--space-2);
   display: grid;
   width: min(280px, calc(100% - var(--space-4)));
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--color-divider-strong);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-md);
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
-  box-shadow: 0 12px 32px rgb(20 20 18 / 20%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  transform-origin: top right;
+  animation: markdown-popover-in 150ms var(--ease-spring);
 }
 
 .shellConfirmation strong {
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1.4;
 }
 
 .shellConfirmation p {
   margin: 0;
   color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 .shellConfirmationActions {
@@ -263,9 +306,19 @@ span.imageReference {
   min-height: 28px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-divider-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.shellConfirmationActions button:hover,
+.shellConfirmationActions button:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
 }
 
 .shellConfirmationActions .shellConfirmButton {
@@ -278,35 +331,93 @@ span.imageReference {
 .shellConfirmationActions .shellConfirmButton:focus-visible {
   color: var(--color-button-primary-text);
   background: var(--color-button-primary-bg);
-  filter: brightness(1.08);
+  opacity: 0.9;
+}
+
+.tableWrapper {
+  position: relative;
+  margin: var(--space-4) 0;
+}
+
+.tableCopyButton {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-xs);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-elevated);
+  box-shadow: 0 2px 8px rgb(20 19 17 / 8%);
+  font: inherit;
+  font-size: 11px;
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.tableWrapper:hover .tableCopyButton,
+.tableWrapper:focus-within .tableCopyButton {
+  opacity: 1;
+}
+
+.tableCopyButton:hover,
+.tableCopyButton:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
 }
 
 .tableScroller {
   overflow-x: auto;
-  margin: var(--space-4) 0;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-md);
 }
 
 .markdown table {
   width: max-content;
   min-width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.55;
 }
 
 .markdown :is(th, td) {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-divider-subtle);
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--color-divider-subtle);
   text-align: left;
 }
 
-.markdown th {
+.markdown tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.markdown tbody tr {
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.markdown tbody tr:hover {
   background: var(--color-fill-subtle);
+}
+
+.markdown th {
+  color: var(--color-text-secondary);
+  background: var(--color-surface-low);
+  font-weight: 600;
 }
 
 .markdown :global(.katex-display) {
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.25em 0;
+  padding: 0.35em 0;
 }
 
 .markdown :global(.katex) {
@@ -320,4 +431,28 @@ span.imageReference {
 
 .markdown :global(.katex-error) {
   color: var(--color-text-primary) !important;
+}
+
+@keyframes markdown-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (pointer: coarse) {
+  .tableCopyButton {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shellConfirmation {
+    animation: none;
+  }
 }

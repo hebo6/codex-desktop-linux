@@ -38,7 +38,7 @@ import {
   restoreReadingAnchor,
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
-import { TerminalIcon } from "./SidebarIcons";
+import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { overflowTitleProps } from "./overflowTitle";
 import styles from "./ConversationView.module.css";
 
@@ -2401,7 +2401,7 @@ function ActivityGroup({
             </span>
           ) : null}
         </span>
-        <span aria-hidden="true">›</span>
+        <span aria-hidden="true" className={styles.activityGroupChevron}><ChevronRightIcon size={14} /></span>
       </button>
       {transition.contentMounted ? (
         <div className={styles.activityGroupSize}>
@@ -2485,7 +2485,7 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
       <code>{command}</code>
       <span className={styles.userShellStatus}>{status}</span>
       {hasOutput ? (
-        <span aria-hidden="true" className={styles.userShellChevron}>›</span>
+        <span aria-hidden="true" className={styles.userShellChevron}><ChevronRightIcon size={14} /></span>
       ) : null}
     </>
   );
@@ -2692,7 +2692,7 @@ function ActivityDisclosure({
       <span className={styles.activityRowTitle} data-activity-title ref={titleRef}>
         {label}
       </span>
-      {expandable ? <span aria-hidden="true" className={styles.activityRowChevron}>›</span> : null}
+      {expandable ? <span aria-hidden="true" className={styles.activityRowChevron}><ChevronRightIcon size={14} /></span> : null}
     </>
   );
 

@@ -199,12 +199,15 @@
   grid-template-rows: 24px 18px;
   align-content: center;
   gap: 0;
-  padding: 4px var(--space-2);
+  padding: 4px var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .draftIndicator {
@@ -280,10 +283,10 @@
   z-index: 1000;
   width: 200px;
   padding: var(--space-1);
-  border: 1px solid var(--color-divider-strong);
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-md);
-  background: var(--color-content-bg);
-  box-shadow: 0 12px 36px rgb(20 20 18 / 20%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
 }
 
 .contextMenu button {
@@ -317,22 +320,28 @@
 
 .threadRow::before {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 0;
-  width: 2px;
+  top: 12px;
+  bottom: 12px;
+  left: 2px;
+  width: 2.5px;
   border-radius: 999px;
   background: transparent;
   content: "";
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .threadRow:hover {
+  color: var(--color-text-primary);
   background: var(--color-fill-hover);
 }
 
 .threadRow[data-current="true"] {
   color: var(--color-text-primary);
-  background: var(--color-fill-subtle);
+  background: var(--color-fill-hover);
+}
+
+.threadRow[data-current="true"] .threadTitle {
+  font-weight: 500;
 }
 
 .threadRow[data-current="true"]::before {

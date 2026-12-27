@@ -6,6 +6,7 @@ import {
 } from "./keyboardShortcuts";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { CloseIcon, SearchIcon } from "./SidebarIcons";
 import styles from "./KeyboardShortcutsDialog.module.css";
 
 interface KeyboardShortcutsDialogProps {
@@ -95,11 +96,11 @@ function KeyboardShortcutsDialogContent({
         <header>
           <h2 id={titleId}>键盘快捷键</h2>
           <button aria-label="关闭键盘快捷键" onClick={onClose} type="button">
-            ×
+            <CloseIcon size={16} />
           </button>
         </header>
         <label className={styles.search}>
-          <span aria-hidden="true">⌕</span>
+          <span aria-hidden="true"><SearchIcon /></span>
           <input
             aria-label="搜索键盘快捷键"
             onChange={(event) => setQuery(event.target.value)}

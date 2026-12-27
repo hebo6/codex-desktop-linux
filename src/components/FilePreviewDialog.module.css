@@ -1,5 +1,5 @@
-.backdrop { position: fixed; z-index: calc(var(--z-sidebar) + 12); display: grid; inset: 0; padding: var(--space-5); place-items: center; background: var(--color-backdrop); }
-.dialog { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); width: min(1120px, 100%); height: min(760px, 100%); overflow: hidden; border: 1px solid var(--color-divider-strong); border-radius: var(--radius-main); color: var(--color-text-primary); background: var(--color-content-bg); box-shadow: 0 24px 70px rgb(10 10 9 / 32%); }
+.backdrop { position: fixed; z-index: calc(var(--z-sidebar) + 12); display: grid; inset: 0; padding: var(--space-5); place-items: center; background: var(--color-backdrop); backdrop-filter: blur(var(--glass-blur)); }
+.dialog { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); width: min(1120px, 100%); height: min(760px, 100%); overflow: hidden; border: 1px solid var(--color-divider-subtle); border-radius: var(--radius-lg); color: var(--color-text-primary); background: var(--color-content-bg); box-shadow: var(--shadow-dialog); }
 .header { display: flex; align-items: center; gap: var(--space-4); min-height: 68px; padding: 0 var(--space-5); border-bottom: 1px solid var(--color-divider-subtle); }
 .header > div:first-child { min-width: 0; flex: 1; }
 .header h2, .header p { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -48,8 +48,8 @@
 }
 .unifiedDiff { display: grid; min-width: max-content; padding: var(--space-3) 0 var(--space-6); margin: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; white-space: pre; }
 .unifiedDiff span { min-height: 20px; padding: 0 var(--space-4); }
-.unifiedDiff span[data-kind="add"], .diffRow code[data-kind="add"] { background: color-mix(in srgb, #2d8a4b 18%, transparent); }
-.unifiedDiff span[data-kind="remove"], .diffRow code[data-kind="remove"] { background: color-mix(in srgb, var(--color-status-danger) 16%, transparent); }
+.unifiedDiff span[data-kind="add"], .diffRow code[data-kind="add"] { background: var(--color-diff-add-bg); }
+.unifiedDiff span[data-kind="remove"], .diffRow code[data-kind="remove"] { background: var(--color-diff-remove-bg); }
 .unifiedDiff span[data-kind="hunk"], .diffRow code[data-kind="hunk"] { color: var(--color-code-highlight-text); background: var(--color-code-highlight-surface); }
 .unifiedDiff span[data-kind="meta"], .diffRow code[data-kind="meta"] { color: var(--color-text-tertiary); }
 .splitDiff { min-width: 900px; padding-bottom: var(--space-6); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }

@@ -30,6 +30,7 @@ import syntaxTokenStyles from "./SyntaxToken.module.css";
 import { isEscapeDismissal } from "./keyboardEvents";
 import { MermaidPreview } from "./MermaidPreview";
 import { MarkdownImage } from "./MarkdownImage";
+import { CheckIcon, CopyIcon, WrapTextIcon } from "./SidebarIcons";
 import styles from "./SafeMarkdown.module.css";
 
 export { markdownToPlainText } from "../content/markdown";
@@ -139,7 +140,40 @@ function MarkdownSpan({ node, children, ...props }: ComponentProps<"span"> & Ext
 }
 
 function MarkdownTable({ node: _node, ...props }: ComponentProps<"table"> & ExtraProps) {
-  return <div className={styles.tableScroller}><table {...props} /></div>;
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [copied, setCopied] = useState(false);
+
+  const copyTable = () => {
+    const table = tableRef.current;
+    if (table === null) return;
+    const rows = [...table.querySelectorAll("tr")].map((row) =>
+      [...row.querySelectorAll("th, td")]
+        .map((cell) => (cell.textContent ?? "").replace(/\s+/gu, " ").trim())
+        .join("\t"),
+    );
+    void navigator.clipboard.writeText(rows.join("\n")).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1_500);
+    }, () => undefined);
+  };
+
+  return (
+    <div className={styles.tableWrapper}>
+      <button
+        aria-label={copied ? "已复制表格" : "复制表格"}
+        className={styles.tableCopyButton}
+        onClick={copyTable}
+        title={copied ? "已复制表格" : "复制表格"}
+        type="button"
+      >
+        {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+        <span>{copied ? "已复制" : "复制"}</span>
+      </button>
+      <div className={styles.tableScroller}>
+        <table ref={tableRef} {...props} />
+      </div>
+    </div>
+  );
 }
 
 function MarkdownCheckbox({ node: _node, ...props }: ComponentProps<"input"> & ExtraProps) {
@@ -281,35 +315,43 @@ function CodeBlock({
     <section className={styles.codeBlock}>
       <header>
         <span>{sourceLanguage?.label ?? (fenceLanguageName || "文本")}</span>
-        {isMermaid && closed ? (
-          <button onClick={() => setShowSource((value) => !value)} type="button">
-            {showSource ? "图表" : "源码"}
+        <div className={styles.codeHeaderActions}>
+          {isMermaid && closed ? (
+            <button onClick={() => setShowSource((value) => !value)} type="button">
+              {showSource ? "图表" : "源码"}
+            </button>
+          ) : null}
+          {!showDiagram ? (
+            <button aria-pressed={wrapped} onClick={() => setWrapped((value) => !value)} type="button">
+              <WrapTextIcon size={13} />
+              {wrapped ? "不折行" : "折行"}
+            </button>
+          ) : null}
+          <button onClick={() => {
+            void navigator.clipboard.writeText(source).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1_500);
+            }, () => undefined);
+          }} type="button">
+            {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+            {copied ? "已复制" : "复制"}
           </button>
-        ) : null}
-        {!showDiagram ? (
-          <button aria-pressed={wrapped} onClick={() => setWrapped((value) => !value)} type="button">{wrapped ? "不折行" : "折行"}</button>
-        ) : null}
-        <button onClick={() => {
-          void navigator.clipboard.writeText(source).then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1_500);
-          }, () => undefined);
-        }} type="button">{copied ? "已复制" : "复制"}</button>
-        {executable ? (
-          <button
-            aria-controls={confirmationId}
-            aria-expanded={confirmationOpen}
-            aria-haspopup="dialog"
-            aria-label="执行 Shell 命令"
-            className={styles.shellRunButton}
-            disabled={shellCommandDisabled || submitting}
-            onClick={() => setConfirmationOpen((value) => !value)}
-            ref={triggerRef}
-            type="button"
-          >
-            {submitting ? "执行中" : "执行"}
-          </button>
-        ) : null}
+          {executable ? (
+            <button
+              aria-controls={confirmationId}
+              aria-expanded={confirmationOpen}
+              aria-haspopup="dialog"
+              aria-label="执行 Shell 命令"
+              className={styles.shellRunButton}
+              disabled={shellCommandDisabled || submitting}
+              onClick={() => setConfirmationOpen((value) => !value)}
+              ref={triggerRef}
+              type="button"
+            >
+              {submitting ? "执行中" : "执行"}
+            </button>
+          ) : null}
+        </div>
       </header>
       {confirmationOpen ? (
         <div

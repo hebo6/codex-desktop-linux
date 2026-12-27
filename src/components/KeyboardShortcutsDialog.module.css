@@ -6,6 +6,8 @@
   padding: min(10vh, 88px) 16px;
   place-items: start center;
   background: var(--color-backdrop);
+  backdrop-filter: blur(var(--glass-blur));
+  animation: shortcuts-backdrop-in var(--duration-fast) var(--ease-standard);
 }
 
 .dialog {
@@ -14,11 +16,12 @@
   max-height: min(720px, 80vh);
   grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
-  border: 1px solid var(--color-divider-strong);
-  border-radius: 14px;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-lg);
   color: var(--color-text-primary);
   background: var(--color-content-bg);
-  box-shadow: 0 24px 70px rgb(10 10 9 / 30%);
+  box-shadow: var(--shadow-dialog);
+  animation: shortcuts-dialog-in 190ms var(--ease-spring);
 }
 
 .dialog > header {
@@ -35,14 +38,19 @@
 }
 
 .dialog > header button {
+  display: grid;
   width: 32px;
   height: 32px;
+  padding: 0;
+  place-items: center;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   color: var(--color-text-secondary);
   background: transparent;
-  font-size: 20px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .dialog > header button:hover {
@@ -63,7 +71,14 @@
 }
 
 .search span {
+  display: inline-flex;
+  align-items: center;
   color: var(--color-text-tertiary);
+}
+
+.search span svg {
+  width: 15px;
+  height: 15px;
 }
 
 .search input {
@@ -128,13 +143,43 @@
 }
 
 .groups kbd {
-  padding: 3px 7px;
+  padding: 2px 7px;
   border: 1px solid var(--color-divider-strong);
-  border-radius: 5px;
-  color: var(--color-text-secondary);
-  background: var(--color-fill-subtle);
-  font-family: inherit;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-primary);
+  background: var(--color-surface-low);
+  font-family: var(--font-mono);
+  font-size: 11px;
   white-space: nowrap;
+}
+
+@keyframes shortcuts-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes shortcuts-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .dialog {
+    animation: none;
+  }
 }
 
 .empty {

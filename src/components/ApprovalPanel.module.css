@@ -6,12 +6,14 @@
   padding: var(--space-4);
   margin-bottom: var(--space-2);
   overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--color-status-warning) 36%, var(--color-divider-strong));
-  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--color-status-warning) 32%, var(--color-divider-subtle));
+  border-radius: 18px;
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
-  box-shadow: 0 16px 44px rgb(20 20 18 / 18%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
   pointer-events: auto;
+  transform-origin: bottom center;
+  animation: approval-panel-in 180ms var(--ease-spring);
 }
 
 .panel > header {
@@ -72,9 +74,11 @@
   max-height: 132px;
   padding: var(--space-2) var(--space-3);
   overflow: auto;
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
-  background: var(--color-fill-subtle);
+  background: var(--color-surface-low);
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -138,12 +142,36 @@
 .formFields select {
   min-height: 36px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-divider-strong);
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   background: var(--color-content-bg);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.formFields input:is([type="text"], [type="password"], [type="email"], [type="date"], [type="number"]):hover:not(:disabled),
+.formFields input:is([type="text"], [type="password"], [type="email"], [type="date"], [type="number"]):focus-visible:not(:disabled) {
+  border-color: var(--color-divider-strong);
+}
+
+@keyframes approval-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
 }
 
 .actions {

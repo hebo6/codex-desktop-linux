@@ -77,14 +77,15 @@
 
 .trigger > span {
   z-index: 1;
-  font-size: 9px;
-  font-weight: 650;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .popover {
   position: absolute;
   z-index: var(--z-popover);
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   right: 0;
   display: grid;
   width: min(380px, calc(100vw - 24px));
@@ -92,11 +93,13 @@
   gap: var(--space-4);
   padding: var(--space-4);
   overflow: auto;
-  border: 1px solid var(--color-divider-strong);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: 16px;
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
-  box-shadow: 0 18px 48px rgb(20 20 18 / 22%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  transform-origin: top right;
+  animation: rate-limit-popover-in 160ms var(--ease-spring);
 }
 
 .popover > header,
@@ -195,8 +198,9 @@
 
 .creditsContainer {
   display: grid;
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
-  background: var(--color-fill-subtle);
+  background: var(--color-surface-low);
   overflow: hidden;
 }
 
@@ -221,8 +225,9 @@
 }
 
 .arrow {
-  display: inline-block;
-  font-size: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transform: rotate(0deg);
   transition: transform 150ms var(--ease-standard);
 }
@@ -232,10 +237,45 @@
 }
 
 .creditsDetails {
+  display: grid;
+  gap: var(--space-3);
   padding: var(--space-3);
   border-top: 1px solid var(--color-divider-subtle);
   font-size: 11px;
   color: var(--color-text-secondary);
+}
+
+.resetConfirmation {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-divider-strong);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-elevated);
+}
+
+.resetConfirmation p {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.resetConfirmationActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.resetConfirmation .resetConfirmPrimary {
+  border-color: transparent;
+  color: var(--color-button-primary-text);
+  background: var(--color-button-primary-bg);
+}
+
+.resetConfirmation .resetConfirmPrimary:hover {
+  background: var(--color-button-primary-bg);
+  opacity: 0.9;
 }
 
 .emptyDetails {
@@ -315,7 +355,23 @@
   cursor: not-allowed;
 }
 
+@keyframes rate-limit-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .popover {
+    animation: none;
+  }
+
   .value,
   .progress span {
     transition: none;
@@ -324,8 +380,9 @@
 
 .historyContainer {
   display: grid;
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
-  background: var(--color-fill-subtle);
+  background: var(--color-surface-low);
   overflow: hidden;
 }
 

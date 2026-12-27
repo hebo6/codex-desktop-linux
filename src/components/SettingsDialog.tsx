@@ -17,6 +17,7 @@ import { KEYBOARD_SHORTCUT_GROUPS } from "./keyboardShortcuts";
 import type { ServerConnectionView } from "./ServerSwitcher";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { CloseIcon, MonitorIcon, MoonIcon, SunIcon } from "./SidebarIcons";
 import styles from "./SettingsDialog.module.css";
 
 export type SettingsSection = "appearance" | "general" | "notifications" | "servers" | "proxies" | "permissions" | "privacy" | "shortcuts" | "diagnostics" | "developer";
@@ -210,7 +211,7 @@ function SettingsDialogContent({
           </nav>
         </aside>
         <main>
-          <header><div><strong>{SECTIONS.find(({ id }) => id === section)?.label}</strong>{preferencesSaving ? <small>正在保存</small> : null}</div><button aria-label="关闭设置" onClick={onClose} ref={closeRef} type="button">×</button></header>
+          <header><div><strong>{SECTIONS.find(({ id }) => id === section)?.label}</strong>{preferencesSaving ? <small>正在保存</small> : null}</div><button aria-label="关闭设置" onClick={onClose} ref={closeRef} type="button"><CloseIcon size={16} /></button></header>
           {preferencesError ? <p className={styles.error} role="status">{preferencesError}</p> : null}
           <div className={styles.content}>
             {section === "appearance" ? <AppearanceSection disabled={preferencesLoading} preferences={preferences} update={onUpdatePreferences} /> : null}
@@ -243,7 +244,32 @@ function SettingsDialogContent({
 }
 
 function AppearanceSection({ disabled, preferences, update }: PreferenceSectionProps) {
-  return <Section title="主题" description="跟随系统，或为所有窗口固定浅色或深色主题"><div className={styles.segmented}>{(["system", "light", "dark"] as const).map((theme) => <label key={theme}><input checked={preferences.theme === theme} disabled={disabled} name="theme" onChange={() => update({ theme })} type="radio" /><span>{theme === "system" ? "跟随系统" : theme === "light" ? "浅色" : "深色"}</span></label>)}</div></Section>;
+  const options = [
+    { id: "system", label: "跟随系统", icon: <MonitorIcon size={14} /> },
+    { id: "light", label: "浅色", icon: <SunIcon size={14} /> },
+    { id: "dark", label: "深色", icon: <MoonIcon size={14} /> },
+  ] as const;
+  return (
+    <Section title="主题" description="跟随系统，或为所有窗口固定浅色或深色主题">
+      <div className={styles.segmented}>
+        {options.map((item) => (
+          <label key={item.id}>
+            <input
+              checked={preferences.theme === item.id}
+              disabled={disabled}
+              name="theme"
+              onChange={() => update({ theme: item.id })}
+              type="radio"
+            />
+            <span>
+              {item.icon}
+              {item.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </Section>
+  );
 }
 
 function GeneralSection({ disabled, preferences, update }: PreferenceSectionProps) {

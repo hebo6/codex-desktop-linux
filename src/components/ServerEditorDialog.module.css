@@ -5,7 +5,9 @@
   display: grid;
   padding: var(--space-5);
   background: var(--color-backdrop);
+  backdrop-filter: blur(var(--glass-blur));
   place-items: center;
+  animation: editor-backdrop-in var(--duration-fast) var(--ease-standard);
 }
 
 .dialog {
@@ -14,11 +16,12 @@
   width: min(100%, 760px);
   max-height: calc(100dvh - 40px);
   overflow: hidden;
-  border: 1px solid var(--color-divider-strong);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-lg);
   color: var(--color-text-primary);
   background: var(--color-content-bg);
-  box-shadow: 0 24px 64px rgb(12 12 11 / 28%);
+  box-shadow: var(--shadow-dialog);
+  animation: editor-dialog-in 200ms var(--ease-spring);
 }
 
 .header {
@@ -134,13 +137,23 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-divider-strong);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-low);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.typeChooser label:hover {
+  border-color: var(--color-divider-strong);
 }
 
 .typeChooser label:has(input:checked) {
-  background: var(--color-fill-hover);
+  border-color: var(--color-divider-strong);
+  background: var(--color-surface-elevated);
+  box-shadow: 0 1px 3px rgb(20 19 17 / 6%);
 }
 
 .typeChooser input {
@@ -187,12 +200,22 @@
 .fieldGroup select {
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--color-divider-strong);
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
+  background: var(--color-surface-elevated);
   font-size: 13px;
   font-weight: 400;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.field :is(input, textarea, select):hover:not(:disabled),
+.field :is(input, textarea, select):focus-visible:not(:disabled),
+.fieldGroup :is(input, textarea, select):hover:not(:disabled),
+.fieldGroup :is(input, textarea, select):focus-visible:not(:disabled) {
+  border-color: var(--color-divider-strong);
 }
 
 .field input,
@@ -574,6 +597,35 @@
 ):disabled {
   cursor: not-allowed;
   opacity: 0.58;
+}
+
+@keyframes editor-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes editor-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .dialog {
+    animation: none;
+  }
 }
 
 @media (max-width: 640px) {

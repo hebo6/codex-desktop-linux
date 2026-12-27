@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 
+import { ChevronRightIcon } from "./SidebarIcons";
 import styles from "./ComposerAccessoryPanel.module.css";
 
 export function ComposerAccessoryPanel({
@@ -62,7 +63,7 @@ export function ComposerAccessoryDisclosure({
       >
         <span className={styles.icon}>{icon}</span>
         <span className={styles.summaryCopy}>{summary}</span>
-        <span aria-hidden="true" className={styles.chevron}>›</span>
+        <span aria-hidden="true" className={styles.chevron}><ChevronRightIcon size={14} /></span>
       </button>
       <div className={styles.detailSize}>
         <div className={styles.detailClip}>

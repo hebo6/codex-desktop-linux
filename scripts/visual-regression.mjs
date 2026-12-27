@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access, copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -12,6 +13,7 @@ const manifestPath = path.join(projectRoot, "tests/visual/visual-regression.json
 const baselineRoot = path.join(projectRoot, "tests/visual/baselines");
 const currentRoot = "/tmp/codex-desktop-visual-current";
 const chromeProfile = "/tmp/codex-desktop-visual-chrome";
+const chromeSessionId = randomUUID();
 const mode = process.argv[2] ?? "verify";
 
 if (!new Set(["verify", "update", "list"]).has(mode)) {
@@ -47,23 +49,26 @@ try {
   await server.listen();
   await runChrome("start", [
     "--executablePath", "/usr/bin/chromium",
-    "--headless=false",
+    "--headless=true",
+    "--chromeArg=--disable-gpu",
     "--userDataDir", chromeProfile,
   ]);
+  const pageId = await resolvePageId();
   const mismatches = [];
   for (const visualCase of cases) {
     const name = fileName(visualCase);
     const currentPath = path.join(currentRoot, name);
     const baselinePath = path.join(baselineRoot, name);
     const url = `http://127.0.0.1:1420/?visualFixture=${visualCase.state}&theme=${visualCase.theme}`;
-    await runChrome("navigate_page", ["--type", "url", "--url", url]);
-    await runChrome("resize_page", [String(visualCase.width), String(visualCase.height)]);
+    await runChrome("resize_page", [pageId, String(visualCase.width), String(visualCase.height)]);
+    await runChrome("navigate_page", [pageId, "--type", "url", "--url", url]);
     const readinessOutput = await runChrome("evaluate_script", [
       waitUntilReadyScript(),
+      "--pageId", pageId,
       "--output-format", "json",
     ]);
     assertEvaluationSucceeded(readinessOutput);
-    await runChrome("take_screenshot", ["--filePath", currentPath]);
+    await runChrome("take_screenshot", [pageId, "--filePath", currentPath]);
     await assertScreenshotDimensions(currentPath, visualCase.width, visualCase.height);
     if (mode === "update") {
       await copyFile(currentPath, baselinePath);
@@ -89,6 +94,7 @@ try {
   }
   console.log(`视觉回归通过，共 ${cases.length} 个场景`);
 } finally {
+  await runChrome("stop", []).catch(() => undefined);
   await server.close();
 }
 
@@ -101,12 +107,21 @@ async function requireExecutable(command) {
 }
 
 async function runChrome(command, arguments_) {
-  const { stdout } = await execute("chrome-devtools", [command, ...arguments_], {
+  const { stdout } = await execute("chrome-devtools", [command, "--sessionId", chromeSessionId, ...arguments_], {
     cwd: projectRoot,
     maxBuffer: 8 * 1024 * 1024,
   });
   if (stdout.trim().length > 0) console.log(stdout.trim());
   return stdout.trim();
+}
+
+async function resolvePageId() {
+  const output = await runChrome("list_pages", []);
+  const selectedMatch = output.match(/^(\d+):.*\[selected\]/m);
+  if (selectedMatch?.[1]) return selectedMatch[1];
+  const firstMatch = output.match(/^(\d+):/m);
+  if (firstMatch?.[1]) return firstMatch[1];
+  throw new Error(`无法从 list_pages 解析页面 ID：${output}`);
 }
 
 function assertEvaluationSucceeded(output) {
@@ -160,7 +175,18 @@ function waitUntilReadyScript() {
     const check = () => {
       const fixture = document.querySelector('[data-visual-ready="true"]');
       if (fixture !== null) {
-        document.fonts.ready.then(
+        document.fonts.ready.then(() => {
+          const finiteAnimations = document.getAnimations().filter((animation) => {
+            const iterations = animation.effect?.getTiming().iterations;
+            return iterations !== Infinity;
+          });
+          finiteAnimations.forEach((animation) => {
+            try { animation.finish(); } catch {}
+          });
+          return Promise.all(
+            finiteAnimations.map((animation) => animation.finished.catch(() => undefined)),
+          );
+        }).then(
           () => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
           reject,
         );

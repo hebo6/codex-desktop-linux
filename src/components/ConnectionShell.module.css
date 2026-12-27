@@ -84,6 +84,9 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .taskActions {
@@ -150,10 +153,12 @@
   width: 184px;
   gap: 2px;
   padding: var(--space-1);
-  border: 1px solid var(--color-divider-strong);
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-md);
-  background: var(--color-content-bg);
-  box-shadow: 0 12px 36px rgb(20 20 18 / 20%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  transform-origin: top right;
+  animation: shell-popover-in 150ms var(--ease-spring);
 }
 
 .threadActionsMenu button {
@@ -396,9 +401,13 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .settingsButton:hover {
+  color: var(--color-text-primary);
   background: var(--color-fill-hover);
 }
 
@@ -449,11 +458,12 @@
   border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-md);
   color: var(--color-text-secondary);
-  background: var(--color-content-bg);
-  box-shadow: var(--shadow-drawer);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
   opacity: 0;
   pointer-events: none;
   user-select: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .focusToolbarReveal:hover .focusToolbar,
@@ -555,14 +565,24 @@
 .sidebarInnerToggle:hover {
   background: var(--color-fill-hover);
   color: var(--color-text-primary);
-  transform: scale(1.04);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 .desktopSidebarButton:active,
 .menuButton:active,
 .sidebarInnerToggle:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
+}
+
+@keyframes shell-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .connectionStage {
@@ -591,11 +611,11 @@
   max-width: calc(100% - 32px);
   min-height: 34px;
   padding: 0 var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--color-status-warning) 28%, var(--color-divider-strong));
+  border: 1px solid color-mix(in srgb, var(--color-status-warning) 28%, var(--color-divider-subtle));
   border-radius: 999px;
   color: var(--color-text-secondary);
-  background: var(--color-content-bg);
-  box-shadow: 0 8px 24px rgb(20 20 18 / 14%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
   font-size: 11px;
   transform: translateX(-50%);
 }

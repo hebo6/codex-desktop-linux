@@ -52,6 +52,7 @@ import { overflowTitleProps } from "./overflowTitle";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SavedPromptManagerDialog } from "./SavedPromptManagerDialog";
+import { ChevronDownIcon, CloseIcon, SearchIcon } from "./SidebarIcons";
 import {
   useComposerHistory,
   type ComposerHistorySnapshot,
@@ -1790,7 +1791,7 @@ export function Composer({
                     <button aria-label="关闭常用提示词" onClick={() => {
                       setSavedPromptPickerOpen(false);
                       restoreComposerSelection();
-                    }} type="button">×</button>
+                    }} type="button"><CloseIcon size={15} /></button>
                   </header>
                   <input
                     aria-label="搜索常用提示词"
@@ -2199,12 +2200,12 @@ function ProjectPicker({
           <path d="M3.5 6.5A2.5 2.5 0 0 1 6 4h4l2 2h6A2.5 2.5 0 0 1 20.5 8.5v8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" />
         </svg>
         <span className={styles.projectName}>{cwd === null ? "选择项目" : projectName(cwd)}</span>
-        <span aria-hidden="true" className={styles.projectChevron}>⌄</span>
+        <span aria-hidden="true" className={styles.projectChevron}><ChevronDownIcon size={13} /></span>
       </button>
       {open ? (
         <div aria-label="项目设置" className={styles.projectMenu} id={menuId} role="dialog">
           <label className={styles.projectSearch}>
-            <span aria-hidden="true">⌕</span>
+            <span aria-hidden="true"><SearchIcon /></span>
             <input
               aria-controls={filteredDirectories.length === 0 ? undefined : listboxId}
               aria-label="搜索项目"
@@ -2543,7 +2544,7 @@ function ModelPicker({
         type="button"
       >
         {modelLabel}{effortLabel}
-        <span aria-hidden="true">⌄</span>
+        <span aria-hidden="true" className={styles.pickerChevron}><ChevronDownIcon size={13} /></span>
       </button>
       {open ? (
         <div
@@ -2591,28 +2592,54 @@ function ModelPicker({
             ))}
           </div>
           {activeModel !== null && activeModel.supportedReasoningEfforts.length > 0 ? (
-            <label className={styles.reasoningSetting}>
-              <span>思考程度</span>
-              <select
+            <div className={styles.reasoningSetting}>
+              <div className={styles.reasoningHeader}>
+                <span>思考程度</span>
+                <small>
+                  {selectedEffort === null
+                    ? defaultEffort === null
+                      ? `服务器默认 · ${activeModel.defaultReasoningEffort}`
+                      : `${defaultOptionLabel} · ${defaultEffort}`
+                    : selectedEffort}
+                </small>
+              </div>
+              <div
                 aria-label="思考程度"
-                onChange={(event) =>
-                  onSelectEffort(event.target.value === "" ? null : event.target.value)
-                }
-                title={effortDescription}
-                value={selectedEffort ?? ""}
+                className={styles.reasoningPills}
+                role="radiogroup"
               >
-                <option value="">
-                  {defaultEffort === null
-                    ? `服务器默认 · ${activeModel.defaultReasoningEffort}`
-                    : `${defaultOptionLabel} · ${defaultEffort}`}
-                </option>
+                <button
+                  aria-checked={selectedEffort === null}
+                  aria-label={
+                    defaultEffort === null
+                      ? `服务器默认 · ${activeModel.defaultReasoningEffort}`
+                      : `${defaultOptionLabel} · ${defaultEffort}`
+                  }
+                  className={styles.reasoningPill}
+                  onClick={() => onSelectEffort(null)}
+                  role="radio"
+                  type="button"
+                >
+                  默认
+                </button>
                 {activeModel.supportedReasoningEfforts.map((effort) => (
-                  <option key={effort.reasoningEffort} value={effort.reasoningEffort}>
-                    {effort.reasoningEffort} · {effort.description}
-                  </option>
+                  <button
+                    aria-checked={selectedEffort === effort.reasoningEffort}
+                    className={styles.reasoningPill}
+                    key={effort.reasoningEffort}
+                    onClick={() => onSelectEffort(effort.reasoningEffort)}
+                    role="radio"
+                    title={effort.description}
+                    type="button"
+                  >
+                    {effort.reasoningEffort}
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+              {effortDescription ? (
+                <small className={styles.reasoningDescription}>{effortDescription}</small>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -2703,7 +2730,7 @@ function PermissionPicker({
           : selectedPermission === null
             ? defaultPermissionTitle(defaultPermission)
             : permissionTitle(selectedPermission)}
-        <span aria-hidden="true">⌄</span>
+        <span aria-hidden="true" className={styles.pickerChevron}><ChevronDownIcon size={13} /></span>
       </button>
       {open ? (
         <div aria-label="选择权限" className={styles.permissionMenu} id={listboxId} role="listbox">

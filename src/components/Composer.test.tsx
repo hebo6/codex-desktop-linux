@@ -1597,14 +1597,14 @@ describe("Composer", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     expect(trigger).toHaveTextContent("GPT-5 Pro · 默认 high");
     fireEvent.click(trigger);
-    expect(screen.getByRole("combobox", { name: "思考程度" })).toHaveDisplayValue(
-      "服务器默认 · high",
+    const effortGroup = screen.getByRole("radiogroup", { name: "思考程度" });
+    expect(within(effortGroup).getByRole("radio", { name: "服务器默认 · high" })).toHaveAttribute(
+      "aria-checked",
+      "true",
     );
-    fireEvent.change(screen.getByRole("combobox", { name: "思考程度" }), {
-      target: { value: "high" },
-    });
+    fireEvent.click(within(effortGroup).getByRole("radio", { name: "high" }));
     expect(trigger).toHaveTextContent("GPT-5 Pro · high");
-    expect(screen.queryByRole("combobox", { name: "推理强度" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "推理强度" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "任务输入" }), "分析问题");
     await user.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(onSend).toHaveBeenCalledWith(
@@ -1656,8 +1656,10 @@ describe("Composer", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByRole("combobox", { name: "思考程度" })).toHaveDisplayValue(
-      "目录配置 · high",
+    const effortGroup = screen.getByRole("radiogroup", { name: "思考程度" });
+    expect(within(effortGroup).getByRole("radio", { name: "目录配置 · high" })).toHaveAttribute(
+      "aria-checked",
+      "true",
     );
 
     await user.type(screen.getByRole("textbox", { name: "任务输入" }), "沿用目录配置");

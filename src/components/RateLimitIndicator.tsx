@@ -12,6 +12,7 @@ import {
 } from "../app/rateLimits";
 import { formatTokenCount } from "./formatTokenCount";
 import { isEscapeDismissal } from "./keyboardEvents";
+import { ChevronDownIcon } from "./SidebarIcons";
 import styles from "./RateLimitIndicator.module.css";
 
 export interface RateLimitIndicatorProps {
@@ -46,6 +47,10 @@ export function RateLimitIndicator({
   const [open, setOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
+  const [pendingReset, setPendingReset] = useState<{
+    readonly creditId?: string;
+    readonly message: string;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const windows = collectRemainingLimitWindows(data);
@@ -167,7 +172,7 @@ export function RateLimitIndicator({
               type="button"
             >
               <span>Token 历史消耗</span>
-              <span className={`${styles.arrow} ${historyOpen ? styles.arrowOpen : ""}`}>▼</span>
+              <span className={`${styles.arrow} ${historyOpen ? styles.arrowOpen : ""}`}><ChevronDownIcon size={13} /></span>
             </button>
             {historyOpen ? (
               <div className={styles.historyDetails}>
@@ -192,21 +197,49 @@ export function RateLimitIndicator({
                 type="button"
               >
                 <span>可用限额重置次数 {data.rateLimitResetCredits.availableCount}</span>
-                <span className={`${styles.arrow} ${detailsOpen ? styles.arrowOpen : ""}`}>▼</span>
+                <span className={`${styles.arrow} ${detailsOpen ? styles.arrowOpen : ""}`}><ChevronDownIcon size={13} /></span>
               </button>
               {detailsOpen ? (
                 <div className={styles.creditsDetails}>
+                  {pendingReset !== null && onConsumeResetCredit ? (
+                    <div className={styles.resetConfirmation} role="alert">
+                      <p>{pendingReset.message}</p>
+                      <div className={styles.resetConfirmationActions}>
+                        <button
+                          disabled={resetting}
+                          onClick={() => setPendingReset(null)}
+                          type="button"
+                        >
+                          取消
+                        </button>
+                        <button
+                          className={styles.resetConfirmPrimary}
+                          disabled={loading || refreshing || resetting}
+                          onClick={() => {
+                            const targetId = pendingReset.creditId;
+                            setPendingReset(null);
+                            if (targetId === undefined) {
+                              void onConsumeResetCredit();
+                            } else {
+                              void onConsumeResetCredit(targetId);
+                            }
+                          }}
+                          type="button"
+                        >
+                          {resetting ? "重置中" : "确认重置"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                   {data.rateLimitResetCredits.credits === null || data.rateLimitResetCredits.credits === undefined ? (
                     <div className={styles.emptyDetails}>
                       <span>暂无详细凭证信息</span>
                       {onConsumeResetCredit ? (
                         <button
                           disabled={loading || refreshing || resetting}
-                          onClick={() => {
-                            if (window.confirm("确定要消耗一次重置次数来重置账户限额吗？")) {
-                              void onConsumeResetCredit();
-                            }
-                          }}
+                          onClick={() => setPendingReset({
+                            message: "确定要消耗一次重置次数来重置账户限额吗？",
+                          })}
                           type="button"
                         >
                           {resetting ? "重置中" : "快速重置"}
@@ -229,11 +262,10 @@ export function RateLimitIndicator({
                           {onConsumeResetCredit && credit.status === "available" ? (
                             <button
                               disabled={loading || refreshing || resetting}
-                              onClick={() => {
-                                if (window.confirm(`确定要使用凭证“${credit.title || "限额重置凭证"}”重置限额吗？`)) {
-                                  void onConsumeResetCredit(credit.id);
-                                }
-                              }}
+                              onClick={() => setPendingReset({
+                                creditId: credit.id,
+                                message: `确定要使用凭证“${credit.title || "限额重置凭证"}”重置限额吗？`,
+                              })}
                               type="button"
                             >
                               {resetting ? "重置中" : "使用"}

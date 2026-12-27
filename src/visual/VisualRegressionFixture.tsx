@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import type { RestoredThread, ThreadSummary, ThreadTurn } from "../app/useServerThreads";
 import type { DraftAttachment } from "../app/useTabAttachments";
@@ -147,7 +147,7 @@ const VISUAL_PREFERENCES_STORE: PreferencesStore = {
 export function VisualRegressionFixture({ state, theme }: VisualRegressionQuery) {
   const [ready, setReady] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     return () => { delete document.documentElement.dataset.theme; };
   }, [theme]);
@@ -214,7 +214,7 @@ export function VisualRegressionFixture({ state, theme }: VisualRegressionQuery)
     <div
       data-visual-ready={ready}
       data-visual-state={state}
-      style={{ pointerEvents: "none" }}
+      style={{ caretColor: "transparent", pointerEvents: "none" }}
     >
       <ConnectionShell
         contentSubtitle="本机 · /workspace/codex-desktop-linux"

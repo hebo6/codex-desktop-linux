@@ -4,6 +4,24 @@
   min-height: 0;
 }
 
+.conversation::after {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 32px;
+  background: linear-gradient(to bottom, transparent, var(--color-content-bg));
+  content: "";
+  pointer-events: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .conversation::after {
+    display: none;
+  }
+}
+
 .placeholder {
   display: grid;
   height: 100%;
@@ -118,15 +136,16 @@
 .userMessage {
   position: relative;
   width: fit-content;
-  max-width: min(76%, 680px);
+  max-width: min(70%, 660px);
   margin-left: auto;
   color: var(--color-text-primary);
 }
 
 .userMessageBubble {
-  padding: var(--space-3) var(--space-4);
-  border-radius: 16px 16px 4px;
-  background: var(--color-fill-subtle);
+  padding: 11px var(--space-4);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: 22px;
+  background: var(--color-surface-low);
 }
 
 .userShell {
@@ -134,9 +153,9 @@
   margin-left: auto;
   overflow: clip;
   border: 1px solid var(--color-divider-subtle);
-  border-radius: var(--radius-md) var(--radius-md) 4px;
+  border-radius: 16px;
   color: var(--color-text-primary);
-  background: var(--color-fill-subtle);
+  background: var(--color-surface-low);
 }
 
 .userShellHeader {
@@ -189,6 +208,9 @@ button.userShellHeader:hover {
 }
 
 .userShellChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--color-text-tertiary);
   transition: transform var(--duration-panel) var(--ease-standard);
 }
@@ -277,8 +299,8 @@ button.userShellHeader:hover {
 .messageActionButton {
   position: relative;
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   place-items: center;
   border: 0;
@@ -286,10 +308,15 @@ button.userShellHeader:hover {
   color: var(--color-text-tertiary);
   background: transparent;
   cursor: pointer;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
-.messageActionButton:hover {
-  color: var(--color-text-secondary);
+.messageActionButton:hover,
+.messageActionButton:focus-visible {
+  color: var(--color-text-primary);
   background: var(--color-fill-hover);
 }
 
@@ -346,6 +373,7 @@ button.userShellHeader:hover {
   justify-content: flex-end;
   margin-top: var(--space-1);
   opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .agentActions {
@@ -370,6 +398,7 @@ button.userShellHeader:hover {
 
 .answerTimestamp {
   opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .agentMessage:hover .answerTimestamp,
@@ -488,8 +517,20 @@ button.imageAttachment {
   color: var(--color-status-danger);
 }
 
+.activityGroupChevron,
 .activityGroupHeader > span:last-child {
-  transition: transform var(--duration-panel) var(--ease-standard);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+  transition:
+    transform var(--duration-panel) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.activityGroupHeader:hover > span:first-child,
+.activityGroupHeader:hover .activityGroupChevron {
+  color: var(--color-text-secondary);
 }
 
 .activityGroupHeader::after {
@@ -640,8 +681,21 @@ button.activityRowHeader {
 }
 
 .activityRowChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--color-text-tertiary);
-  transition: transform var(--duration-panel) var(--ease-standard);
+  transition:
+    transform var(--duration-panel) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+button.activityRowHeader:hover {
+  color: var(--color-text-primary);
+}
+
+button.activityRowHeader:hover .activityRowChevron {
+  color: var(--color-text-secondary);
 }
 
 .activityDisclosure[data-expanded="true"] .activityRowChevron {
@@ -804,6 +858,7 @@ button.fileChangeRow {
 
 .jumpToBottom {
   position: absolute;
+  z-index: 2;
   right: 24px;
   bottom: 24px;
   width: 36px;
@@ -811,20 +866,23 @@ button.fileChangeRow {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--color-divider-strong);
+  border: 1px solid var(--color-divider-subtle);
   border-radius: 50%;
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
-  box-shadow: 0 4px 12px rgb(20 20 18 / 8%), 0 1px 3px rgb(20 20 18 / 4%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
   cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s ease, background-color 0.2s ease, right 0.2s ease;
-  animation: jumpToBottomFadeIn 0.2s ease-out;
+  transition:
+    transform var(--duration-fast) var(--ease-spring),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    right var(--duration-panel) var(--ease-standard);
+  animation: jumpToBottomFadeIn 180ms var(--ease-spring);
 }
 
 .jumpToBottom:hover {
-  transform: translateY(2px);
-  box-shadow: 0 6px 16px rgb(20 20 18 / 14%);
-  background-color: var(--color-bg-hover);
+  transform: translateY(1px);
+  background-color: var(--color-fill-hover);
 }
 
 .jumpToNewContent {
@@ -905,20 +963,20 @@ button.fileChangeRow {
   left: 52px;
   display: grid;
   width: min(380px, calc(100vw - 96px));
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: 5px;
+  padding: 11px 14px;
   border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
-  box-shadow: 0 12px 32px rgb(20 20 18 / 18%);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
   opacity: 0;
   pointer-events: none;
   transform: translate(4px, -50%);
   transition:
-    opacity 120ms ease,
-    transform 120ms var(--ease-standard),
-    visibility 0s linear 120ms;
+    opacity var(--duration-fast) ease,
+    transform var(--duration-fast) var(--ease-spring),
+    visibility 0s linear var(--duration-fast);
   visibility: hidden;
 }
 
@@ -972,7 +1030,7 @@ button.fileChangeRow {
   }
 }
 
-@media (hover: none), (pointer: coarse) {
+@media (pointer: coarse) {
   .userActions,
   .agentActions .messageActionButton {
     opacity: 1;
