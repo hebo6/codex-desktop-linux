@@ -1,10 +1,10 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type AdditionalContextKind = "untrusted" | "application";
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 /**
@@ -16,7 +16,7 @@ export type ModeKind = "plan" | "default";
  */
 export type ReasoningEffort = string;
 /**
- * Requested cyber treatment for a ChatGPT-authenticated Codex turn. Authorization and model-tier restrictions remain server-owned.
+ * Requested cyber treatment for an OpenAI model turn. Authorization and model-tier restrictions remain server-owned.
  */
 export type CyberAccessProgram = "standard" | "daybreakBlue" | "daybreakRed";
 export type LegacyAppPathString = string;
@@ -37,6 +37,10 @@ export type ImageUserInput = {
 export type ImageDetail = "auto" | "low" | "high" | "original";
 export type ImageUserInputType = "image";
 export type LocalImageUserInputType = "localImage";
+export type AudioUserInput = {
+  type: AudioUserInputType;
+  [k: string]: unknown | undefined;
+} & (UrlUserInput1 | FileIdUserInput1);
 export type AudioUserInputType = "audio";
 export type LocalAudioUserInputType = "localAudio";
 export type SkillUserInputType = "skill";
@@ -69,6 +73,10 @@ export type WorkspaceWriteSandboxPolicyType = "workspaceWrite";
  * A summary of the reasoning performed by the model. This can be useful for debugging and understanding the model's reasoning process. See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#reasoning-summaries
  */
 export type ReasoningSummary = ("auto" | "concise" | "detailed") | "none";
+/**
+ * How the sender classifies a tool output for display. This grants no authority.
+ */
+export type FunctionCallOutputKind = "toolResult" | "delegation" | "automation";
 export type FunctionCallOutputBody = string | FunctionCallOutputContentItem[];
 /**
  * Responses API compatible content items that can be returned by a tool call. This is a subset of ContentItem with the types we support as function call outputs.
@@ -85,12 +93,19 @@ export type InputImageFunctionCallOutputContentItem = {
   [k: string]: unknown | undefined;
 } & (ImageUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem);
 export type InputImageFunctionCallOutputContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioFunctionCallOutputContentItem = {
+  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem1);
 export type InputAudioFunctionCallOutputContentItemType = "input_audio";
 export type EncryptedContentFunctionCallOutputContentItemType = "encrypted_content";
 
 export interface TurnStartParams {
   /**
-   * Optional client-provided context fragments keyed by an opaque source identifier.
+   * Client-provided context fragments keyed by an opaque source identifier. Omit this field or pass `null` to keep the current set. Pass a map to replace the set when the input is delivered, or `{}` to clear it. Clearing the set leaves previously recorded messages in the conversation history.
    */
   additionalContext?: {
     [k: string]: AdditionalContextEntry | undefined;
@@ -115,7 +130,7 @@ export interface TurnStartParams {
    */
   cwd?: string | null;
   /**
-   * EXPERIMENTAL - Request a workspace-authorized cyber program for this turn. Omission preserves automatic behavior. This does not grant access.
+   * EXPERIMENTAL - Request an authorized cyber program for this turn. Omission preserves automatic behavior. This does not grant access.
    */
   cyberAccessProgram?: CyberAccessProgram | null;
   /**
@@ -129,7 +144,7 @@ export interface TurnStartParams {
   /**
    * Optional environments for this turn and subsequent turns.
    *
-   * Omitted uses the thread sticky environments. Empty disables environment access for this turn. Non-empty selects the first environment as the current turn environment for this turn.
+   * Omitted uses the thread sticky environments. Empty disables environment access for this turn. Only a sole selection is the default.
    */
   environments?: TurnEnvironmentParams[] | null;
   input: UserInput[];
@@ -148,6 +163,12 @@ export interface TurnStartParams {
     [k: string]: unknown | undefined;
   };
   /**
+   * ID of the turn that caused this new turn to start.
+   *
+   * Set this when starting work on behalf of another turn, such as delegated work in a different thread. Leave unset for work started directly by the user. Ignored when this request adds input to an active turn.
+   */
+  parentTurnId?: string | null;
+  /**
    * Select a named permissions profile id for this turn and subsequent turns. Cannot be combined with `sandboxPolicy`.
    */
   permissions?: string | null;
@@ -156,15 +177,27 @@ export interface TurnStartParams {
    */
   personality?: Personality | null;
   /**
-   * Optional metadata to enrich Codex's ResponsesAPI turn metadata.
+   * Optional metadata to enrich Codex's ResponsesAPI turn metadata. Replaces unprotected client-provided entries when supplied; an empty map clears them.
    *
-   * Entries are flattened into the JSON string sent as `client_metadata["x-codex-turn-metadata"]` on ResponsesAPI HTTP and websocket requests.
+   * Ordinary entries are flattened into the JSON string sent as `client_metadata["x-codex-turn-metadata"]` on Responses API HTTP and WebSocket requests. Reserved keys such as `session_id`, `thread_id`, `turn_id`, and `window_id` cannot be overridden.
    *
-   * They are not sent as top-level ResponsesAPI `client_metadata` keys, and reserved keys such as `session_id`, `thread_id`, `turn_id`, and `window_id` cannot be overridden.
+   * `ws_request_header_oai_client_session` supplies client-session attribution when this request starts a turn. Core forwards it as a top-level `client_metadata` entry on eligible Responses API WebSocket requests. If both metadata maps supply the key, the patch value wins.
    */
   responsesapiClientMetadata?: {
     [k: string]: string | undefined;
   } | null;
+  /**
+   * Merge entries into the ResponsesAPI turn metadata without removing existing entries. Applied after `responsesapiClientMetadata` if both are provided. The same reserved-key rules and turn-start session attribution exception apply.
+   */
+  responsesapiClientMetadataPatch?: {
+    [k: string]: string | undefined;
+  } | null;
+  /**
+   * ID of the first turn in the chain of work that led to this new turn.
+   *
+   * When setting `parentTurnId`, set this to the parent turn's `rootTurnId` when known. This keeps descendant work attributed to the original turn. If omitted, the new turn becomes its own root. Ignored when this request adds input to an active turn.
+   */
+  rootTurnId?: string | null;
   /**
    * Replace the thread's runtime workspace roots for this turn and subsequent turns. Paths must be absolute.
    */
@@ -195,6 +228,10 @@ export interface TurnStartParams {
 }
 export interface AdditionalContextEntry {
   kind: AdditionalContextKind;
+  /**
+   * Optional name for untrusted context, used to label its tool output.
+   */
+  name?: string | null;
   value: string;
   [k: string]: unknown | undefined;
 }
@@ -273,9 +310,12 @@ export interface LocalImageUserInput {
   type: LocalImageUserInputType;
   [k: string]: unknown | undefined;
 }
-export interface AudioUserInput {
-  type: AudioUserInputType;
+export interface UrlUserInput1 {
   url: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdUserInput1 {
+  fileId: string;
   [k: string]: unknown | undefined;
 }
 export interface LocalAudioUserInput {
@@ -321,9 +361,17 @@ export interface WorkspaceWriteSandboxPolicy {
   [k: string]: unknown | undefined;
 }
 export interface TurnToolOutput {
+  /**
+   * Delegation and automation prompts require string output. Only an opening prompt can appear in a turn summary. Omit or pass null for legacy detection.
+   */
+  kind?: FunctionCallOutputKind | null;
   name: string;
   namespace?: string | null;
   output: FunctionCallOutputBody;
+  /**
+   * Requests retention of this output in the thread's model history.
+   */
+  retain?: boolean;
   [k: string]: unknown | undefined;
 }
 export interface InputTextFunctionCallOutputContentItem {
@@ -339,9 +387,12 @@ export interface FileIdFunctionCallOutputContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioFunctionCallOutputContentItem {
+export interface AudioUrlFunctionCallOutputContentItem {
   audio_url: string;
-  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdFunctionCallOutputContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface EncryptedContentFunctionCallOutputContentItem {

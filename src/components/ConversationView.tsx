@@ -1988,16 +1988,25 @@ function ItemView({
           status="notice"
         />
       );
-    case "imageGeneration":
+    case "imageGeneration": {
+      const result = "result" in item && typeof item.result === "string"
+        ? item.result
+        : null;
+      const fileId = "fileId" in item && typeof item.fileId === "string"
+        ? item.fileId
+        : null;
       return (
         <ActivityDisclosure
           label={toolActivityLabel("图片生成", item.status)}
           status={item.status}
         >
-          <p>{item.result}</p>
+          {result === null ? null : <p>{result}</p>}
+          {result === null && fileId !== null ? <code>{fileId}</code> : null}
+          {result === null && fileId === null && "imageRef" in item ? <p>已生成图片</p> : null}
           {item.savedPath === undefined || item.savedPath === null ? null : <code>{item.savedPath}</code>}
         </ActivityDisclosure>
       );
+    }
     case "enteredReviewMode":
       return <TimelineRecord label="进入审查模式" detail={item.review} />;
     case "exitedReviewMode":

@@ -119,4 +119,22 @@ describe("rateLimits", () => {
     expect(rateLimitAttention(10)).toBe("danger");
     expect(rateLimitAttention(null)).toBe("unknown");
   });
+
+  it("个人用量上限为 unlimited 时忽略展示与告警", () => {
+    const windows = collectRemainingLimitWindows({
+      rateLimits: {
+        limitId: "codex",
+        limitName: "Codex",
+        individualLimit: {
+          limit: "unlimited",
+          remainingPercent: 100,
+          resetsAt: 2_000_000_000,
+          unit: "usd",
+          used: "12.50",
+        },
+      },
+    });
+
+    expect(windows).toEqual([]);
+  });
 });

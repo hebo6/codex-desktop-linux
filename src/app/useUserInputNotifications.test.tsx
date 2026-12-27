@@ -47,7 +47,7 @@ function notificationSource() {
 }
 
 function completed(
-  item: ThreadTurn["items"][number] = QUESTION,
+  item: Extract<ServerNotification, { method: "item/completed" }>["params"]["item"] = QUESTION,
   threadId = "thread-1",
 ): ServerNotification {
   return {

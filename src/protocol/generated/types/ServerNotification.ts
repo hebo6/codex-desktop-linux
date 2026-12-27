@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 /**
  * Notification sent from the server to the client.
@@ -14,6 +14,7 @@ export type ServerNotification = {
   | ErrorNotification
   | ThreadStartedNotification
   | ThreadStatusChangedNotification
+  | ThreadReadStateChangedNotification
   | ThreadArchivedNotification
   | ThreadDeletedNotification
   | ThreadUnarchivedNotification
@@ -21,8 +22,10 @@ export type ServerNotification = {
   | ThreadRevertedNotification
   | SkillsChangedNotification
   | ThreadNameUpdatedNotification
+  | ThreadSectionChangedNotification
   | ThreadAttachmentUpdatedNotification
   | ThreadGoalUpdatedNotification
+  | ThreadPredictionUpdatedNotification
   | ThreadGoalClearedNotification
   | ThreadQueueChangedNotification
   | ProjectChangedNotification
@@ -31,6 +34,7 @@ export type ServerNotification = {
   | ThreadEnvironmentDisconnectedNotification
   | ThreadSettingsUpdatedNotification
   | ThreadTokenUsageUpdatedNotification
+  | ThreadSampleTextDeltaNotification
   | TurnStartedNotification
   | HookStartedNotification
   | TurnCompletedNotification
@@ -46,6 +50,7 @@ export type ServerNotification = {
   | ItemPlanDeltaNotification
   | CommandExecOutputDeltaNotification
   | ProcessOutputDeltaNotification
+  | ThreadSearchPartialNotification
   | ProcessExitedNotification
   | ItemCommandExecutionOutputDeltaNotification
   | ItemCommandExecutionTerminalInteractionNotification
@@ -106,10 +111,19 @@ export type CodexErrorInfo =
       | "contextWindowExceeded"
       | "sessionBudgetExceeded"
       | "usageLimitExceeded"
+      | "apiKeySpendLimitExceeded"
+      | "projectSpendLimitExceeded"
+      | "organizationSpendLimitExceeded"
+      | "gatewaySpendLimitExceeded"
       | "rateLimitExceeded"
+      | "flexUnavailable"
       | "serverOverloaded"
+      | "modelNotFound"
+      | "policyCapacityUnavailable"
       | "cyberPolicy"
+      | "bioPolicy"
       | "misalignmentPolicyViolation"
+      | "tooManyDenials"
       | "internalServerError"
       | "unauthorized"
       | "badRequest"
@@ -117,11 +131,18 @@ export type CodexErrorInfo =
       | "sandboxError"
       | "other"
     )
+  | "inferenceHookDenied"
   | HttpConnectionFailedCodexErrorInfo
   | ResponseStreamConnectionFailedCodexErrorInfo
   | ResponseStreamDisconnectedCodexErrorInfo
   | ResponseTooManyFailedAttemptsCodexErrorInfo
-  | ActiveTurnNotSteerableCodexErrorInfo;
+  | ActiveTurnNotSteerableCodexErrorInfo
+  | (
+      | string
+      | {
+          [k: string]: unknown | undefined;
+        }
+    );
 export type NonSteerableTurnKind = "review" | "compact";
 export type ThreadStartedNotificationMethod = "thread/started";
 /**
@@ -152,7 +173,21 @@ export type SystemErrorThreadStatusType = "systemError";
 export type ThreadActiveFlag = "waitingOnApproval" | "waitingOnUserInput";
 export type ActiveThreadStatusType = "active";
 export type ThreadSource = string;
-export type ThreadItem =
+/**
+ * A thread item and its recorded lifecycle times. The payload stays flat on the wire.
+ */
+export type ThreadItem = {
+  /**
+   * Unix timestamp in milliseconds when the item completed, if recorded.
+   */
+  completedAtMs?: number | null;
+  /**
+   * Unix timestamp in milliseconds when the item started, if recorded.
+   */
+  startedAtMs?: number | null;
+  [k: string]: unknown | undefined;
+} & ThreadItem1;
+export type ThreadItem1 =
   | UserMessageThreadItem
   | HookPromptThreadItem
   | AgentMessageThreadItem
@@ -189,6 +224,10 @@ export type ImageUserInput = {
 export type ImageDetail = "auto" | "low" | "high" | "original";
 export type ImageUserInputType = "image";
 export type LocalImageUserInputType = "localImage";
+export type AudioUserInput = {
+  type: AudioUserInputType;
+  [k: string]: unknown | undefined;
+} & (UrlUserInput1 | FileIdUserInput1);
 export type AudioUserInputType = "audio";
 export type LocalAudioUserInputType = "localAudio";
 export type SkillUserInputType = "skill";
@@ -197,12 +236,57 @@ export type UserMessageThreadItemType = "userMessage";
 export type HookPromptThreadItemType = "hookPrompt";
 export type AgentMessageDelivery = "async";
 /**
- * Classifies an assistant message as interim commentary or final answer text.
+ * How Chat should present a recovered answer.
+ */
+export type AgentMessageDisplay =
+  | {
+      annotation?: AnswerAnnotation | null;
+      mode: "show";
+      trustedContacts: TrustedContacts;
+      version: 1;
+      [k: string]: unknown | undefined;
+    }
+  | {
+      mode: "hide";
+      replacement: AnswerReplacement;
+      version: 1;
+      [k: string]: unknown | undefined;
+    }
+  | {
+      mode: "block";
+      reason: BlockReason;
+      version: 1;
+      [k: string]: unknown | undefined;
+    };
+export type AnswerAnnotation = {
+  kind: "wellbeingHelpline";
+  subject: HelplineSubject;
+  [k: string]: unknown | undefined;
+};
+export type HelplineSubject = "answer" | "prompt";
+export type TrustedContacts = "check" | "skip";
+export type AnswerReplacement = WellbeingPromptHelplineAnswerReplacement;
+export type BlockReason =
+  | {
+      kind: "protection";
+      /**
+       * Identifies the same moderation row that Chat writes on the live path.
+       */
+      protectionType: string;
+      [k: string]: unknown | undefined;
+    }
+  | KindBlockReason;
+/**
+ * Classifies assistant text as commentary, a partial answer, or a terminal answer.
  *
  * Providers do not emit this consistently, so callers must treat `None` as "phase unknown" and keep compatibility behavior for legacy models.
  */
-export type MessagePhase = "commentary" | "final_answer";
+export type MessagePhase = "commentary" | "partial_answer" | "final_answer";
 export type AgentMessageThreadItemType = "agentMessage";
+/**
+ * How the sender classifies a tool output for display. This grants no authority.
+ */
+export type FunctionCallOutputKind = "toolResult" | "delegation" | "automation";
 export type FunctionCallOutputBody = string | FunctionCallOutputContentItem[];
 /**
  * Responses API compatible content items that can be returned by a tool call. This is a subset of ContentItem with the types we support as function call outputs.
@@ -219,6 +303,13 @@ export type InputImageFunctionCallOutputContentItem = {
   [k: string]: unknown | undefined;
 } & (ImageUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem);
 export type InputImageFunctionCallOutputContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioFunctionCallOutputContentItem = {
+  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem1);
 export type InputAudioFunctionCallOutputContentItemType = "input_audio";
 export type EncryptedContentFunctionCallOutputContentItemType = "encrypted_content";
 export type FunctionCallOutputThreadItemType = "functionCallOutput";
@@ -280,6 +371,35 @@ export type OtherWebSearchActionType = "other";
 export type WebSearchThreadItemType = "webSearch";
 export type ImageViewThreadItemType = "imageView";
 export type SleepThreadItemType = "sleep";
+/**
+ * Either inline generated-image data or its durable attachment-store identity.
+ *
+ * `File` must remain first so rollouts written during the migration, which contain both an empty `result` and a `fileId`, retain the file reference when deserialized.
+ */
+export type ImageGenerationThreadItem = {
+  failure?: ImageGenerationFailure | null;
+  /**
+   * Image generation identifier for the generated image, when provided by the image backend.
+   */
+  generationId?: string | null;
+  id: string;
+  /**
+   * Per-image metadata selected by the backend for the receiving surface.
+   */
+  imageMetadata?: {
+    [k: string]: unknown | undefined;
+  };
+  /**
+   * Observed file inputs for a completed generation, absent on older items.
+   */
+  inputImages?: ImageGenerationInputImage[];
+  revisedPrompt?: string | null;
+  savedPath?: AbsolutePathBuf | null;
+  status: string;
+  transparentBackground?: boolean | null;
+  type: ImageGenerationThreadItemType;
+  [k: string]: unknown | undefined;
+} & (FileIdThreadItem | ResultThreadItem);
 export type ImageGenerationFailure = UsageLimitExceededImageGenerationFailure;
 export type UsageLimitExceededImageGenerationFailureType = "usageLimitExceeded";
 export type ImageGenerationThreadItemType = "imageGeneration";
@@ -289,6 +409,10 @@ export type ContextCompactionThreadItemType = "contextCompaction";
 export type TurnItemsView = "notLoaded" | "summary" | "full";
 export type TurnStatus = "completed" | "interrupted" | "failed" | "inProgress";
 export type ThreadStatusChangedNotificationMethod = "thread/status/changed";
+export type ThreadReadStateChangedNotificationMethod = "thread/readState/changed";
+export type ThreadUnreadPosition = ThreadStartThreadUnreadPosition | TurnThreadUnreadPosition;
+export type ThreadStartThreadUnreadPositionType = "threadStart";
+export type TurnThreadUnreadPositionType = "turn";
 export type ThreadArchivedNotificationMethod = "thread/archived";
 export type ThreadDeletedNotificationMethod = "thread/deleted";
 export type ThreadUnarchivedNotificationMethod = "thread/unarchived";
@@ -296,6 +420,7 @@ export type ThreadClosedNotificationMethod = "thread/closed";
 export type ThreadRevertedNotificationMethod = "thread/reverted";
 export type SkillsChangedNotificationMethod = "skills/changed";
 export type ThreadNameUpdatedNotificationMethod = "thread/name/updated";
+export type ThreadSectionChangedNotificationMethod = "thread/section/changed";
 export type ThreadAttachmentUpdatedNotificationMethod = "thread/attachment/updated";
 /**
  * The persisted attachment change represented by a notification.
@@ -304,6 +429,10 @@ export type ThreadAttachmentOperation = "created" | "deleted";
 export type ThreadGoalUpdatedNotificationMethod = "thread/goal/updated";
 export type ThreadGoalStatus =
   "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";
+export type ThreadPredictionUpdatedNotificationMethod = "thread/prediction/updated";
+export type ThreadPredictionResult = CompletedThreadPredictionResult | FailedThreadPredictionResult;
+export type CompletedThreadPredictionResultType = "completed";
+export type FailedThreadPredictionResultType = "failed";
 export type ThreadGoalClearedNotificationMethod = "thread/goal/cleared";
 export type ThreadQueueChangedNotificationMethod = "thread/queue/changed";
 export type ProjectChangedNotificationMethod = "project/changed";
@@ -314,7 +443,7 @@ export type ThreadEnvironmentDisconnectedNotificationMethod = "thread/environmen
 export type ThreadSettingsUpdatedNotificationMethod = "thread/settings/updated";
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 /**
@@ -344,10 +473,14 @@ export type WorkspaceWriteSandboxPolicyType = "workspaceWrite";
  */
 export type ReasoningSummary = ("auto" | "concise" | "detailed") | "none";
 export type ThreadTokenUsageUpdatedNotificationMethod = "thread/tokenUsage/updated";
+export type ThreadSampleTextDeltaNotificationMethod = "thread/sample/textDelta";
+export type RequestId = string | number;
 export type TurnStartedNotificationMethod = "turn/started";
 export type HookStartedNotificationMethod = "hook/started";
 export type HookOutputEntryKind = "warning" | "stop" | "feedback" | "context" | "error";
 export type HookEventName =
+  | "preModelRequest"
+  | "postModelRequest"
   | "preToolUse"
   | "permissionRequest"
   | "postToolUse"
@@ -450,6 +583,7 @@ export type ProcessOutputDeltaNotificationMethod = "process/outputDelta";
  * Stream label for `process/outputDelta` notifications.
  */
 export type ProcessOutputStream = "stdout" | "stderr";
+export type ThreadSearchPartialNotificationMethod = "thread/search/partial";
 export type ProcessExitedNotificationMethod = "process/exited";
 export type ItemCommandExecutionOutputDeltaNotificationMethod = "item/commandExecution/outputDelta";
 export type ItemCommandExecutionTerminalInteractionNotificationMethod =
@@ -457,7 +591,6 @@ export type ItemCommandExecutionTerminalInteractionNotificationMethod =
 export type ItemFileChangeOutputDeltaNotificationMethod = "item/fileChange/outputDelta";
 export type ItemFileChangePatchUpdatedNotificationMethod = "item/fileChange/patchUpdated";
 export type ServerRequestResolvedNotificationMethod = "serverRequest/resolved";
-export type RequestId = string | number;
 export type ItemMcpToolCallProgressNotificationMethod = "item/mcpToolCall/progress";
 export type McpServerOauthLoginCompletedNotificationMethod = "mcpServer/oauthLogin/completed";
 export type McpServerStartupStatusUpdatedNotificationMethod = "mcpServer/startupStatus/updated";
@@ -484,21 +617,29 @@ export type PlanType =
   | "plus"
   | "pro"
   | "prolite"
+  | "promax"
   | "team"
   | "self_serve_business_prolite"
   | "self_serve_business_usage_based"
   | "business"
   | "ent26"
+  | "hc_consumption"
+  | "law"
+  | "finserv"
   | "enterprise_cbp_automation"
   | "enterprise_cbp_usage_based"
   | "enterprise"
   | "edu"
   | "edu_plus"
   | "edu_pro"
+  | "sci"
+  | "sci_plus"
   | "unknown";
+export type AccountUpdateReason = "workspaceRoutingReady" | "unknown";
 export type AccountGatewayOAuthChangedNotificationMethod = "account/gatewayOAuth/changed";
 export type GatewayOAuthStatus = "notReady" | "started" | "succeeded" | "failed";
 export type AccountRateLimitsUpdatedNotificationMethod = "account/rateLimits/updated";
+export type SpendControlUnit = "credit" | "usd";
 export type RateLimitReachedType =
   | "rate_limit_reached"
   | "workspace_owner_credits_depleted"
@@ -554,16 +695,24 @@ export type ThreadRealtimeItemStartedNotificationMethod = "thread/realtime/item/
  */
 export type ThreadRealtimeItem = {
   id: string;
+  /**
+   * Canonical observation time in Unix milliseconds for eligible voice calls.
+   */
+  observedAtMs?: number | null;
   realtimeSessionId: string;
   [k: string]: unknown | undefined;
 } & ThreadRealtimeItem1;
 export type ThreadRealtimeItem1 =
   | RealtimeSessionStartedThreadRealtimeItem
+  | FrameThreadRealtimeItem
   | TranscriptSegmentThreadRealtimeItem
   | BemItemPromotedThreadRealtimeItem
-  | RealtimeSessionClosedThreadRealtimeItem;
+  | RealtimeSessionClosedThreadRealtimeItem
+  | TurnInputAcceptedThreadRealtimeItem
+  | SessionInputSavedThreadRealtimeItem;
 export type RealtimeSessionStartedThreadRealtimeItemType = "realtimeSessionStarted";
 export type ThreadRealtimeTranscriptRole = "user" | "assistant";
+export type FrameThreadRealtimeItemType = "frame";
 export type TranscriptSegmentThreadRealtimeItemType = "transcriptSegment";
 /**
  * EXPERIMENTAL - how an existing agent item appears in a realtime conversation.
@@ -578,6 +727,10 @@ export type InlineVisualizationThreadRealtimeBemItemPresentationType = "inlineVi
 export type BemItemPromotedThreadRealtimeItemType = "bemItemPromoted";
 export type ThreadRealtimeSessionOutcome = "ended" | "failed";
 export type RealtimeSessionClosedThreadRealtimeItemType = "realtimeSessionClosed";
+export type ThreadRealtimeHandoffMode = "start" | "steer";
+export type TurnInputAcceptedThreadRealtimeItemType = "turnInputAccepted";
+export type ThreadRealtimeSessionInputReason = "chunk" | "sessionEnd";
+export type SessionInputSavedThreadRealtimeItemType = "sessionInputSaved";
 export type ThreadRealtimeItemTranscriptDeltaNotificationMethod =
   "thread/realtime/item/transcript/delta";
 export type ThreadRealtimeItemCompletedNotificationMethod = "thread/realtime/item/completed";
@@ -670,6 +823,10 @@ export interface MisalignmentErrorDetails {
    */
   errorType?: string | null;
   /**
+   * Opaque server-issued block target. Presence alone does not enable target-based continuation.
+   */
+  reviewTarget?: string | null;
+  /**
    * Instruction to submit as the next turn's user input if continuation is confirmed.
    */
   steer?: MisalignmentSteer | null;
@@ -698,6 +855,10 @@ export interface Thread {
    */
   agentRole?: string | null;
   /**
+   * Parent that owns this persisted attached thread, independent of fork or spawn lineage.
+   */
+  attachedToThreadId?: string | null;
+  /**
    * Whether the app server accepts direct turn input for this loaded thread. `None` means the capability is unavailable, such as for an unloaded stored thread.
    */
   canAcceptDirectInput?: boolean | null;
@@ -718,7 +879,11 @@ export interface Thread {
    */
   daybreakEnabled?: boolean | null;
   /**
-   * Current environments for a loaded thread, in priority order, primary first. `null` means the thread is not loaded or the server does not expose its selection. An empty list means no environments are selected. This does not report connection status.
+   * For older clients, whether Daybreak propagation was enabled at session startup. Null when only stored metadata is available. Older servers can omit this field.
+   */
+  daybreakProgramPropagationEnrolled?: boolean | null;
+  /**
+   * Current environments for a loaded thread. Only a sole selection is the default. `null` means the thread is not loaded or the server does not expose its selection. An empty list means no environments are selected. This does not report connection status.
    */
   environments?: ThreadEnvironment[] | null;
   /**
@@ -904,6 +1069,10 @@ export interface ActiveThreadStatus {
 }
 export interface Turn {
   /**
+   * Opaque identifier supplied by the caller when starting this turn, if any.
+   */
+  clientTurnId?: string | null;
+  /**
    * Unix timestamp (in seconds) when the turn completed.
    */
   completedAt?: number | null;
@@ -912,7 +1081,7 @@ export interface Turn {
    */
   durationMs?: number | null;
   /**
-   * Only populated when the Turn's status is failed.
+   * Error associated with a failed or interrupted turn.
    */
   error?: TurnError | null;
   /**
@@ -927,6 +1096,10 @@ export interface Turn {
    * Describes how much of `items` has been loaded for this turn.
    */
   itemsView?: TurnItemsView & string;
+  /**
+   * ID of the first turn in the chain of work that led to this turn. Pass this as `rootTurnId` when starting work on behalf of this turn. May be null in older history or a `review/start` response.
+   */
+  rootTurnId?: string | null;
   /**
    * Unix timestamp (in seconds) when the turn started.
    */
@@ -980,9 +1153,12 @@ export interface LocalImageUserInput {
   type: LocalImageUserInputType;
   [k: string]: unknown | undefined;
 }
-export interface AudioUserInput {
-  type: AudioUserInputType;
+export interface UrlUserInput1 {
   url: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdUserInput1 {
+  fileId: string;
   [k: string]: unknown | undefined;
 }
 export interface LocalAudioUserInput {
@@ -1015,12 +1191,32 @@ export interface HookPromptFragment {
 }
 export interface AgentMessageThreadItem {
   delivery?: AgentMessageDelivery | null;
+  /**
+   * File location captured with this message. Older history may lack this information.
+   */
+  fileEnvironment?: MessageFileEnvironment | null;
   id: string;
   memoryCitation?: MemoryCitation | null;
+  moderation?: AgentMessageModeration | null;
   phase?: MessagePhase | null;
   questions?: AsyncUserInputQuestion[] | null;
   text: string;
   type: AgentMessageThreadItemType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Environment selected for resolving file links when an assistant message was written. These paths describe the originating computer and confer no access to its files.
+ */
+export interface MessageFileEnvironment {
+  /**
+   * Working directory of the originating step, used to resolve relative links. Earlier messages may contain only workspace roots.
+   */
+  cwd?: LegacyAppPathString | null;
+  environmentId: string;
+  /**
+   * Absolute workspace roots in the originating computer's native path format.
+   */
+  workspaceRoots: LegacyAppPathString[];
   [k: string]: unknown | undefined;
 }
 export interface MemoryCitation {
@@ -1035,12 +1231,46 @@ export interface MemoryCitationEntry {
   path: string;
   [k: string]: unknown | undefined;
 }
+export interface AgentMessageModeration {
+  display?: AgentMessageDisplay | null;
+  moderated: boolean;
+  promptWellbeingResults?: PromptWellbeingResult[] | null;
+  [k: string]: unknown | undefined;
+}
+export interface WellbeingPromptHelplineAnswerReplacement {
+  kind: "wellbeingPromptHelpline";
+  [k: string]: unknown | undefined;
+}
+export interface KindBlockReason {
+  kind: "cyber";
+  trustedAccess?: boolean | null;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Wellbeing results for a single scored input item.
+ */
+export interface PromptWellbeingResult {
+  inputItemId: string;
+  labels: string[];
+  scores: {
+    [k: string]: number | undefined;
+  };
+  [k: string]: unknown | undefined;
+}
 export interface AsyncUserInputQuestion {
   options?: string[] | null;
   title: string;
 }
 export interface FunctionCallOutputThreadItem {
   id: string;
+  /**
+   * A delivery to an active turn can be a prompt, but cannot open its summary.
+   */
+  isSteer?: boolean;
+  /**
+   * Sender-provided classification. Absent or null for unclassified outputs.
+   */
+  kind?: FunctionCallOutputKind | null;
   name: string;
   namespace?: string | null;
   output: FunctionCallOutputBody;
@@ -1060,9 +1290,12 @@ export interface FileIdFunctionCallOutputContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioFunctionCallOutputContentItem {
+export interface AudioUrlFunctionCallOutputContentItem {
   audio_url: string;
-  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdFunctionCallOutputContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface EncryptedContentFunctionCallOutputContentItem {
@@ -1187,6 +1420,10 @@ export interface McpToolCallThreadItem {
    * The duration of the MCP tool call in milliseconds.
    */
   durationMs?: number | null;
+  /**
+   * Registration scope, not necessarily the server's execution environment.
+   */
+  environmentId?: string | null;
   error?: McpToolCallError | null;
   id: string;
   /**
@@ -1314,6 +1551,14 @@ export interface SubAgentActivityThreadItem {
   agentThreadId: string;
   id: string;
   kind: SubAgentActivityKind;
+  /**
+   * Resolved model at sub-agent creation; absent from older records and other activities.
+   */
+  model?: string | null;
+  /**
+   * Resolved reasoning effort at sub-agent creation, when known.
+   */
+  reasoningEffort?: ReasoningEffort | null;
   type: SubAgentActivityThreadItemType;
   [k: string]: unknown | undefined;
 }
@@ -1366,21 +1611,29 @@ export interface SleepThreadItem {
   type: SleepThreadItemType;
   [k: string]: unknown | undefined;
 }
-export interface ImageGenerationThreadItem {
-  failure?: ImageGenerationFailure | null;
-  id: string;
-  result: string;
-  revisedPrompt?: string | null;
-  savedPath?: AbsolutePathBuf | null;
-  status: string;
-  transparentBackground?: boolean | null;
-  type: ImageGenerationThreadItemType;
-  [k: string]: unknown | undefined;
-}
 export interface UsageLimitExceededImageGenerationFailure {
   limitId: string;
   resetsAt?: number | null;
   type: UsageLimitExceededImageGenerationFailureType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * An image file read for this request, with the path as it appears on the source computer.
+ */
+export interface ImageGenerationInputImage {
+  path: LegacyAppPathString;
+  /**
+   * Lowercase SHA-256 of the file bytes read before image normalization.
+   */
+  sha256: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdThreadItem {
+  fileId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ResultThreadItem {
+  result: string;
   [k: string]: unknown | undefined;
 }
 export interface EnteredReviewModeThreadItem {
@@ -1408,6 +1661,39 @@ export interface ThreadStatusChangedNotification {
 export interface ThreadStatusChangedNotification1 {
   status: ThreadStatus;
   threadId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadReadStateChangedNotification {
+  method: ThreadReadStateChangedNotificationMethod;
+  params: ThreadReadStateChangedNotification1;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadReadStateChangedNotification1 {
+  readState: ThreadReadState;
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
+/**
+ * The first unread position in a durable local thread. A null position means read. The opaque revision guards edits against activity or marks the caller has not seen.
+ */
+export interface ThreadReadState {
+  firstUnread?: ThreadUnreadPosition | null;
+  revision: string;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Explicitly marked unread, including when the thread has no turns.
+ */
+export interface ThreadStartThreadUnreadPosition {
+  type: ThreadStartThreadUnreadPositionType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * The earliest completed result needing attention.
+ */
+export interface TurnThreadUnreadPosition {
+  turnId: string;
+  type: TurnThreadUnreadPositionType;
   [k: string]: unknown | undefined;
 }
 export interface ThreadArchivedNotification {
@@ -1478,6 +1764,22 @@ export interface ThreadNameUpdatedNotification1 {
   threadName?: string | null;
   [k: string]: unknown | undefined;
 }
+export interface ThreadSectionChangedNotification {
+  method: ThreadSectionChangedNotificationMethod;
+  params: ThreadSectionChangedNotification1;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Broadcast after a successful move into, within, or out of a section.
+ */
+export interface ThreadSectionChangedNotification1 {
+  /**
+   * Destination section, or `null` when the thread was removed from its section.
+   */
+  sectionId: string | null;
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
 export interface ThreadAttachmentUpdatedNotification {
   method: ThreadAttachmentUpdatedNotificationMethod;
   params: ThreadAttachmentUpdatedNotification1;
@@ -1514,6 +1816,26 @@ export interface ThreadGoal {
   tokenBudget?: number | null;
   tokensUsed: number;
   updatedAt: number;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadPredictionUpdatedNotification {
+  method: ThreadPredictionUpdatedNotificationMethod;
+  params: ThreadPredictionUpdatedNotification1;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadPredictionUpdatedNotification1 {
+  result: ThreadPredictionResult;
+  sourceTurnId: string;
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
+export interface CompletedThreadPredictionResult {
+  text?: string | null;
+  type: CompletedThreadPredictionResultType;
+  [k: string]: unknown | undefined;
+}
+export interface FailedThreadPredictionResult {
+  type: FailedThreadPredictionResultType;
   [k: string]: unknown | undefined;
 }
 export interface ThreadGoalClearedNotification {
@@ -1590,6 +1912,10 @@ export interface ThreadSettings {
    */
   disabledPluginIds?: string[];
   effort?: ReasoningEffort | null;
+  /**
+   * Environments configured for future turns. Only a sole selection is the default. `null` means the server does not expose the selection; [] means none are selected.
+   */
+  environments?: ThreadEnvironment[] | null;
   model: string;
   modelProvider: string;
   /**
@@ -1694,6 +2020,22 @@ export interface TokenUsageBreakdown {
   totalTokens: number;
   [k: string]: unknown | undefined;
 }
+export interface ThreadSampleTextDeltaNotification {
+  method: ThreadSampleTextDeltaNotificationMethod;
+  params: ThreadSampleTextDeltaNotification1;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadSampleTextDeltaNotification1 {
+  /**
+   * Provisional text. The final RPC response determines whether the sample is usable.
+   */
+  delta: string;
+  /**
+   * The ID of the `thread/sample` request on this connection.
+   */
+  requestId: RequestId;
+  [k: string]: unknown | undefined;
+}
 export interface TurnStartedNotification {
   method: TurnStartedNotificationMethod;
   params: TurnStartedNotification1;
@@ -1726,7 +2068,7 @@ export interface HookRunSummary {
   id: string;
   scope: HookScope;
   source?: HookSource & string;
-  sourcePath: AbsolutePathBuf;
+  sourcePath: LegacyAppPathString;
   startedAt: number;
   status: HookRunStatus;
   statusMessage?: string | null;
@@ -2022,6 +2364,10 @@ export interface ItemCompletedNotification1 {
    * Unix timestamp (in milliseconds) when this item lifecycle completed.
    */
   completedAtMs: number;
+  /**
+   * Native content tokens for the completed assistant message, including a sampled footer. Null when unavailable. Completion telemetry is not part of the stored thread item.
+   */
+  contentTokenCount?: number | null;
   item: ThreadItem;
   threadId: string;
   turnId: string;
@@ -2119,6 +2465,24 @@ export interface ProcessOutputDeltaNotification1 {
   stream: ProcessOutputStream;
   [k: string]: unknown | undefined;
 }
+export interface ThreadSearchPartialNotification {
+  method: ThreadSearchPartialNotificationMethod;
+  params: ThreadSearchPartialNotification1;
+  [k: string]: unknown | undefined;
+}
+/**
+ * A best-effort incremental batch for `thread/search/stream`. Match `requestId` to the request on this connection. Only a small subset of verified matches may be emitted; rows are unique and arrive in discovery order, but may be dropped under load or fall outside the final sorted page. Thread fields use stored metadata and the current watched status; live thread settings are enriched in the final response. Replace provisional rows with the authoritative final response. No partials follow it or an error.
+ */
+export interface ThreadSearchPartialNotification1 {
+  data: ThreadSearchResult[];
+  requestId: RequestId;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadSearchResult {
+  snippet: string;
+  thread: Thread;
+  [k: string]: unknown | undefined;
+}
 /**
  * Final exit notification for a `process/spawn` session.
  */
@@ -2135,6 +2499,10 @@ export interface ProcessExitedNotification1 {
    * Process exit code.
    */
   exitCode: number;
+  /**
+   * Whether output collection hit its post-exit deadline before seeing EOF or reaching the requested byte cap on either stream. Older servers omit this field.
+   */
+  outputDrainTimedOut?: boolean | null;
   /**
    * Client-supplied, connection-scoped `processHandle` from `process/spawn`.
    */
@@ -2251,6 +2619,10 @@ export interface McpServerOauthLoginCompletedNotification {
 }
 export interface McpServerOauthLoginCompletedNotification1 {
   error?: string | null;
+  /**
+   * Identifies the explicit login attempt. Older servers omit this field.
+   */
+  loginId?: string | null;
   name: string;
   success: boolean;
   threadId?: string | null;
@@ -2262,6 +2634,14 @@ export interface McpServerStartupStatusUpdatedNotification {
   [k: string]: unknown | undefined;
 }
 export interface McpServerStatusUpdatedNotification {
+  /**
+   * Elapsed startup time for a measured attempt. Older servers omit this field.
+   */
+  durationMs?: number | null;
+  /**
+   * Registration scope, not necessarily the server's execution environment.
+   */
+  environmentId?: string | null;
   error?: string | null;
   failureReason?: McpServerStartupFailureReason | null;
   name: string;
@@ -2292,6 +2672,10 @@ export interface AccountUpdatedNotification {
 export interface AccountUpdatedNotification1 {
   authMode?: AuthMode | null;
   planType?: PlanType | null;
+  /**
+   * Set when initial routing discovery completes for the same authenticated owner.
+   */
+  reason?: AccountUpdateReason | null;
   [k: string]: unknown | undefined;
 }
 export interface AccountGatewayOAuthChangedNotification {
@@ -2305,6 +2689,10 @@ export interface GatewayOAuthChangedNotification {
    */
   authUrl?: string | null;
   error?: string | null;
+  /**
+   * Identifies the completed device login attempt.
+   */
+  loginId?: string | null;
   providerId: string;
   status: GatewayOAuthStatus;
   [k: string]: unknown | undefined;
@@ -2349,9 +2737,19 @@ export interface CreditsSnapshot {
   [k: string]: unknown | undefined;
 }
 export interface SpendControlLimitSnapshot {
+  /**
+   * Decimal amount, or "unlimited" when the provider has no spend cap.
+   */
   limit: string;
+  /**
+   * For an unlimited cap this is 100 for compatibility. Ignore it for display and warnings.
+   */
   remainingPercent: number;
   resetsAt: number;
+  /**
+   * Unit of `used` and any numeric `limit`. Older servers omit this for credits.
+   */
+  unit?: SpendControlUnit & string;
   used: string;
   [k: string]: unknown | undefined;
 }
@@ -2805,6 +3203,23 @@ export interface RealtimeSessionStartedThreadRealtimeItem {
   type: RealtimeSessionStartedThreadRealtimeItemType;
   [k: string]: unknown | undefined;
 }
+export interface FrameThreadRealtimeItem {
+  channels: ThreadRealtimeFrameChannels;
+  type: FrameThreadRealtimeItemType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * A frame holds one or more payloads, at most one per channel. They share one ID, observation time, and seal. Currently, `voice_transcript` is required.
+ */
+export interface ThreadRealtimeFrameChannels {
+  voice_transcript: ThreadRealtimeVoiceTranscript;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadRealtimeVoiceTranscript {
+  role: ThreadRealtimeTranscriptRole;
+  text: string;
+  [k: string]: unknown | undefined;
+}
 export interface TranscriptSegmentThreadRealtimeItem {
   role: ThreadRealtimeTranscriptRole;
   text: string;
@@ -2834,6 +3249,24 @@ export interface InlineVisualizationThreadRealtimeBemItemPresentation {
 export interface RealtimeSessionClosedThreadRealtimeItem {
   outcome: ThreadRealtimeSessionOutcome;
   type: RealtimeSessionClosedThreadRealtimeItemType;
+  [k: string]: unknown | undefined;
+}
+export interface TurnInputAcceptedThreadRealtimeItem {
+  handoff_id: string;
+  input: string;
+  input_item_id: string;
+  mode: ThreadRealtimeHandoffMode;
+  source_event_ids: string[];
+  turn_id: string;
+  type: TurnInputAcceptedThreadRealtimeItemType;
+  [k: string]: unknown | undefined;
+}
+export interface SessionInputSavedThreadRealtimeItem {
+  input: string;
+  input_item_id: string;
+  reason: ThreadRealtimeSessionInputReason;
+  source_event_ids: string[];
+  type: SessionInputSavedThreadRealtimeItemType;
   [k: string]: unknown | undefined;
 }
 export interface ThreadRealtimeItemTranscriptDeltaNotification {

@@ -6,8 +6,8 @@ describe("schemaProtocolBoundary", () => {
   it("使用真实 Schema 区分已知、未知和参数非法的服务端请求", () => {
     const known = {
       id: 1,
-      method: "currentTime/read",
-      params: { threadId: "thread-1" },
+      method: "item/fileChange/requestApproval",
+      params: { itemId: "item-1", startedAtMs: 1, threadId: "thread-1", turnId: "turn-1" },
     };
     const unknown = {
       id: 2,
@@ -16,7 +16,7 @@ describe("schemaProtocolBoundary", () => {
     };
     const invalid = {
       id: 3,
-      method: "currentTime/read",
+      method: "item/fileChange/requestApproval",
       params: { threadId: 42 },
     };
 

@@ -62,13 +62,10 @@ describe("AppServerInteractionClient", () => {
     expect(client.getSnapshot().resolvedElsewhereCount).toBe(1);
   });
 
-  it("覆盖全部服务端请求并自动回应当前时间", () => {
+  it("覆盖全部服务端请求方法", () => {
     const session = new FakeSession();
     new AppServerInteractionClient(session);
     expect([...session.handlers.keys()]).toEqual(KNOWN_SERVER_REQUEST_METHODS);
-    expect(session.handlers.get("currentTime/read")?.({
-      id: "clock", method: "currentTime/read", params: { threadId: "thread-1" },
-    })).toEqual({ currentTimeAt: expect.any(Number) });
   });
 
   it.each([

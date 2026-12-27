@@ -1,9 +1,9 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 export type DynamicToolSpec = FunctionDynamicToolSpec | NamespaceDynamicToolSpec;
@@ -55,12 +55,16 @@ export interface ThreadStartParams {
    * Initial Daybreak choice for this persistent thread. Omitted or null leaves it unset. This does not select a turn's `cyberAccessProgram` or grant access. Not supported for ephemeral threads.
    */
   daybreakEnabled?: boolean | null;
+  /**
+   * Ignored for compatibility with older clients. The configured propagation setting applies.
+   */
+  daybreakProgramPropagationEnrolled?: boolean | null;
   developerInstructions?: string | null;
   dynamicTools?: DynamicToolSpec[] | null;
   /**
    * Optional sticky environments for this thread.
    *
-   * Omitted selects the default environment when environment access is enabled. Empty disables environment access for turns that do not provide a turn override. Non-empty selects the first environment as the current turn environment.
+   * Omitted selects the default environment when environment access is enabled. Empty disables environment access for turns that do not provide a turn override. Only a sole selection is the default.
    */
   environments?: TurnEnvironmentParams[] | null;
   ephemeral?: boolean | null;
@@ -72,6 +76,10 @@ export interface ThreadStartParams {
    * Persisted thread history contract to use for this new thread.
    */
   historyMode?: ThreadHistoryMode | null;
+  /**
+   * Start a fresh ephemeral thread without inherited instructions, MCP or built-in tools.
+   */
+  isolatedDynamicTools?: boolean;
   /**
    * Test-only experimental field used to validate experimental gating and schema filtering behavior in a stable way.
    */
@@ -110,6 +118,10 @@ export interface ThreadStartParams {
    * Optional client-supplied analytics source classification for this thread.
    */
   threadSource?: ThreadSource | null;
+  /**
+   * Select MCP with true or native web search with false. If Apps is unavailable or managed settings require standalone search, Core uses native routing, including its existing hosted fallback. Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   [k: string]: unknown | undefined;
 }
 export interface GranularAskForApproval {
@@ -127,6 +139,12 @@ export interface FunctionDynamicToolSpec {
   description: string;
   inputSchema: unknown;
   name: string;
+  /**
+   * JSON Schema for the `structuredContent` payload. Supply this for tools that return `structuredContent` on success and `errorMessage` on failure in Code Mode.
+   */
+  outputSchema?: {
+    [k: string]: unknown | undefined;
+  };
   type: FunctionDynamicToolSpecType;
   [k: string]: unknown | undefined;
 }
@@ -142,6 +160,12 @@ export interface FunctionDynamicToolNamespaceTool {
   description: string;
   inputSchema: unknown;
   name: string;
+  /**
+   * JSON Schema for the `structuredContent` payload. Supply this for tools that return `structuredContent` on success and `errorMessage` on failure in Code Mode.
+   */
+  outputSchema?: {
+    [k: string]: unknown | undefined;
+  };
   type: FunctionDynamicToolNamespaceToolType;
   [k: string]: unknown | undefined;
 }

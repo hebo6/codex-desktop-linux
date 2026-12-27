@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 /**
  * Request from the client to the server.
@@ -15,12 +15,15 @@ export type ClientRequest =
   | ThreadStartRequest
   | ThreadResumeRequest
   | ThreadForkRequest
+  | ThreadSampleRequest
+  | ThreadSampleCancelRequest
   | ThreadArchiveRequest
   | ThreadDeleteRequest
   | ThreadUnsubscribeRequest
   | ThreadIncrementElicitationRequest
   | ThreadDecrementElicitationRequest
   | ThreadNameSetRequest
+  | ThreadPredictionRequestRequest
   | ThreadGoalSetRequest
   | ThreadGoalGetRequest
   | ThreadGoalClearRequest
@@ -33,10 +36,13 @@ export type ClientRequest =
   | ThreadMetadataUpdateRequest
   | ThreadAttachmentAddRequest
   | ThreadAttachmentListRequest
+  | ThreadAttachmentOwnerListRequest
   | ThreadAttachmentRemoveRequest
   | ThreadSectionMoveRequest
+  | ThreadEnvironmentAttachRequest
   | ThreadSettingsUpdateRequest
   | ThreadMemoryModeSetRequest
+  | ThreadMemoryReadRequest
   | MemoryStatusRequest
   | MemoryResetRequest
   | RolloutCompressRequest
@@ -61,12 +67,21 @@ export type ClientRequest =
   | ThreadSectionUpdateRequest
   | ThreadSectionDeleteRequest
   | ThreadSearchRequest
+  | ThreadSearchStreamRequest
+  | ThreadSearchCancelRequest
+  | ThreadSearchStreamCancelRequest
   | ThreadSearchOccurrencesRequest
   | ThreadLoadedListRequest
   | ThreadReadRequest
+  | ThreadReadStateUpdateRequest
   | ThreadTurnsListRequest
+  | ThreadMetadataListRequest
   | ThreadItemsListRequest
+  | ThreadItemsReadRequest
+  | ThreadImagesReadRequest
+  | ThreadGuardianReviewRequest
   | ThreadInjectItemsRequest
+  | ThreadPrepareApprovedPlanRequest
   | SkillsListRequest
   | SkillsExtraRootsSetRequest
   | HooksListRequest
@@ -90,6 +105,7 @@ export type ClientRequest =
   | FsReadFileRequest
   | FsWriteFileRequest
   | FsCreateDirectoryRequest
+  | FsCreateUniqueDirectoryRequest
   | FsGetMetadataRequest
   | FsReadDirectoryRequest
   | FsRemoveRequest
@@ -109,12 +125,16 @@ export type ClientRequest =
   | ThreadRealtimeAppendSpeechRequest
   | ThreadRealtimeStopRequest
   | ThreadTimelineListRequest
+  | ThreadRealtimeListRequest
   | ThreadRealtimeListVoicesRequest
   | ReviewStartRequest
   | ModelListRequest
   | AccountGatewayOAuthReadRequest
   | AccountGatewayOAuthLoginRequest
   | AccountGatewayOAuthCancelRequest
+  | ModelProviderListRequest
+  | ModelProviderConfigWriteRequest
+  | ModelProviderDefaultSetRequest
   | ModelProviderCapabilitiesReadRequest
   | ExperimentalFeatureListRequest
   | PermissionProfileListRequest
@@ -143,14 +163,24 @@ export type ClientRequest =
   | AccountLoginStartRequest
   | AccountBedrockDiscoverRequest
   | AccountBedrockSetupRequest
+  | AccountGcpSetupRequest
+  | AccountBedrockCheckGovCloudRequirementsRequest
   | AccountLoginCancelRequest
+  | AccountSessionAddRequest
+  | AccountSessionListRequest
+  | AccountSessionSwitchRequest
   | AccountLogoutRequest
+  | AccountSecuritySetupReadRequest
   | AccountRateLimitsReadRequest
   | AccountRateLimitResetCreditConsumeRequest
   | AccountUsageReadRequest
+  | AccountVoiceSettingsReadRequest
+  | AccountVoiceSettingsWriteRequest
   | AccountWorkspaceMessagesReadRequest
+  | AccountOrganizationMessagesDismissRequest
   | AccountSendAddCreditsNudgeEmailRequest
   | FeedbackUploadRequest
+  | FeedbackSaveRequest
   | CommandExecRequest
   | CommandExecWriteRequest
   | CommandExecTerminateRequest
@@ -183,7 +213,7 @@ export type UserVerificationCancelRequestMethod = "userVerification/cancel";
 export type ThreadStartRequestMethod = "thread/start";
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 export type DynamicToolSpec = FunctionDynamicToolSpec | NamespaceDynamicToolSpec;
@@ -217,6 +247,7 @@ export type ThreadStartSource = "startup" | "clear";
 export type ThreadSource = string;
 export type ThreadResumeRequestMethod = "thread/resume";
 export type ResponseItem =
+  | AdditionalToolsResponseItem
   | MessageResponseItem
   | AgentMessageResponseItem
   | ReasoningResponseItem
@@ -234,6 +265,7 @@ export type ResponseItem =
   | CompactionTriggerResponseItem
   | ContextCompactionResponseItem
   | OtherResponseItem;
+export type AdditionalToolsResponseItemType = "additional_tools";
 export type ContentItem =
   InputTextContentItem | InputImageContentItem | InputAudioContentItem | OutputTextContentItem;
 export type InputTextContentItemType = "input_text";
@@ -244,14 +276,21 @@ export type InputImageContentItem = {
 } & (ImageUrlContentItem | FileIdContentItem);
 export type ImageDetail = "auto" | "low" | "high" | "original";
 export type InputImageContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioContentItem = {
+  type: InputAudioContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlContentItem | FileIdContentItem1);
 export type InputAudioContentItemType = "input_audio";
 export type OutputTextContentItemType = "output_text";
 /**
- * Classifies an assistant message as interim commentary or final answer text.
+ * Classifies assistant text as commentary, a partial answer, or a terminal answer.
  *
  * Providers do not emit this consistently, so callers must treat `None` as "phase unknown" and keep compatibility behavior for legacy models.
  */
-export type MessagePhase = "commentary" | "final_answer";
+export type MessagePhase = "commentary" | "partial_answer" | "final_answer";
 export type MessageResponseItemType = "message";
 export type AgentMessageInputContent =
   InputTextAgentMessageInputContent | EncryptedContentAgentMessageInputContent;
@@ -286,6 +325,13 @@ export type InputImageFunctionCallOutputContentItem = {
   [k: string]: unknown | undefined;
 } & (ImageUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem);
 export type InputImageFunctionCallOutputContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioFunctionCallOutputContentItem = {
+  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem1);
 export type InputAudioFunctionCallOutputContentItemType = "input_audio";
 export type EncryptedContentFunctionCallOutputContentItemType = "encrypted_content";
 export type FunctionCallOutputResponseItemType = "function_call_output";
@@ -315,13 +361,20 @@ export type OtherResponseItemType = "other";
 export type TurnItemsView = "notLoaded" | "summary" | "full";
 export type SortDirection = "asc" | "desc";
 export type ThreadForkRequestMethod = "thread/fork";
+export type ThreadSampleRequestMethod = "thread/sample";
+export type ThreadSampleCancelRequestMethod = "thread/sample/cancel";
 export type ThreadArchiveRequestMethod = "thread/archive";
 export type ThreadDeleteRequestMethod = "thread/delete";
 export type ThreadUnsubscribeRequestMethod = "thread/unsubscribe";
 export type ThreadIncrementElicitationRequestMethod = "thread/increment_elicitation";
 export type ThreadDecrementElicitationRequestMethod = "thread/decrement_elicitation";
 export type ThreadNameSetRequestMethod = "thread/name/set";
+export type ThreadPredictionRequestRequestMethod = "thread/prediction/request";
 export type ThreadGoalSetRequestMethod = "thread/goal/set";
+/**
+ * Distinguishes explicit user actions from automatic goal lifecycle mutations.
+ */
+export type ThreadGoalMutationOrigin = "user" | "automatic";
 export type ThreadGoalStatus =
   "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";
 export type ThreadGoalGetRequestMethod = "thread/goal/get";
@@ -343,6 +396,10 @@ export type ImageUserInput = {
 } & (UrlUserInput | FileIdUserInput);
 export type ImageUserInputType = "image";
 export type LocalImageUserInputType = "localImage";
+export type AudioUserInput = {
+  type: AudioUserInputType;
+  [k: string]: unknown | undefined;
+} & (UrlUserInput1 | FileIdUserInput1);
 export type AudioUserInputType = "audio";
 export type LocalAudioUserInputType = "localAudio";
 export type SkillUserInputType = "skill";
@@ -355,8 +412,10 @@ export type ThreadQueueStartRequestMethod = "thread/queue/start";
 export type ThreadMetadataUpdateRequestMethod = "thread/metadata/update";
 export type ThreadAttachmentAddRequestMethod = "thread/attachment/add";
 export type ThreadAttachmentListRequestMethod = "thread/attachment/list";
+export type ThreadAttachmentOwnerListRequestMethod = "thread/attachmentOwner/list";
 export type ThreadAttachmentRemoveRequestMethod = "thread/attachment/remove";
 export type ThreadSectionMoveRequestMethod = "thread/section/move";
+export type ThreadEnvironmentAttachRequestMethod = "thread/environment/attach";
 export type ThreadSettingsUpdateRequestMethod = "thread/settings/update";
 /**
  * Initial collaboration mode to use when the TUI starts.
@@ -378,6 +437,7 @@ export type WorkspaceWriteSandboxPolicyType = "workspaceWrite";
 export type ReasoningSummary = ("auto" | "concise" | "detailed") | "none";
 export type ThreadMemoryModeSetRequestMethod = "thread/memoryMode/set";
 export type ThreadMemoryMode = "enabled" | "disabled";
+export type ThreadMemoryReadRequestMethod = "thread/memory/read";
 export type MemoryStatusRequestMethod = "memory/status";
 export type MemoryResetRequestMethod = "memory/reset";
 export type RolloutCompressRequestMethod = "rollout/compress";
@@ -418,12 +478,43 @@ export type ThreadSectionUpdateRequestMethod = "threadSection/update";
 export type ThreadSectionDeleteRequestMethod = "threadSection/delete";
 export type ThreadSearchRequestMethod = "thread/search";
 export type ThreadSearchSortKey = "created_at" | "updated_at" | "recency_at";
+export type ThreadSearchStreamRequestMethod = "thread/search/stream";
+export type ThreadSearchCancelRequestMethod = "thread/search/cancel";
+export type ThreadSearchStreamCancelRequestMethod = "thread/search/stream/cancel";
 export type ThreadSearchOccurrencesRequestMethod = "thread/searchOccurrences";
 export type ThreadLoadedListRequestMethod = "thread/loaded/list";
 export type ThreadReadRequestMethod = "thread/read";
+export type ThreadReadStateUpdateRequestMethod = "thread/readState/update";
+export type ThreadReadStateOperation =
+  ReadThreadReadStateOperation | UnreadThreadReadStateOperation;
+export type ReadThreadReadStateOperationType = "read";
+export type UnreadThreadReadStateOperationType = "unread";
 export type ThreadTurnsListRequestMethod = "thread/turns/list";
+export type ThreadMetadataListRequestMethod = "thread/metadata/list";
 export type ThreadItemsListRequestMethod = "thread/items/list";
+/**
+ * Starting position for an item-history page.
+ */
+export type ThreadItemsListCursor = string | ThreadItemsListAnchor;
+/**
+ * An exclusive item position within the requested visible turn.
+ */
+export type ThreadItemsListAnchor = ItemThreadItemsListAnchor;
+export type ItemThreadItemsListAnchorType = "item";
+export type ThreadItemsReadRequestMethod = "thread/items/read";
+export type ThreadImagesReadRequestMethod = "thread/images/read";
+export type ThreadGuardianReviewRequestMethod = "thread/guardianReview";
+export type GuardianRootEvidenceMessage =
+  | {
+      role: "user";
+      text: string;
+    }
+  | {
+      role: "assistant";
+      text: string;
+    };
 export type ThreadInjectItemsRequestMethod = "thread/inject_items";
+export type ThreadPrepareApprovedPlanRequestMethod = "thread/prepareApprovedPlan";
 export type SkillsListRequestMethod = "skills/list";
 export type SkillsExtraRootsSetRequestMethod = "skills/extraRoots/set";
 export type HooksListRequestMethod = "hooks/list";
@@ -454,6 +545,7 @@ export type AppInstalledRequestMethod = "app/installed";
 export type FsReadFileRequestMethod = "fs/readFile";
 export type FsWriteFileRequestMethod = "fs/writeFile";
 export type FsCreateDirectoryRequestMethod = "fs/createDirectory";
+export type FsCreateUniqueDirectoryRequestMethod = "fs/createUniqueDirectory";
 export type FsGetMetadataRequestMethod = "fs/getMetadata";
 export type FsReadDirectoryRequestMethod = "fs/readDirectory";
 export type FsRemoveRequestMethod = "fs/remove";
@@ -466,9 +558,13 @@ export type PluginUninstallRequestMethod = "plugin/uninstall";
 export type TurnStartRequestMethod = "turn/start";
 export type AdditionalContextKind = "untrusted" | "application";
 /**
- * Requested cyber treatment for a ChatGPT-authenticated Codex turn. Authorization and model-tier restrictions remain server-owned.
+ * Requested cyber treatment for an OpenAI model turn. Authorization and model-tier restrictions remain server-owned.
  */
 export type CyberAccessProgram = "standard" | "daybreakBlue" | "daybreakRed";
+/**
+ * How the sender classifies a tool output for display. This grants no authority.
+ */
+export type FunctionCallOutputKind = "toolResult" | "delegation" | "automation";
 export type TurnSettingsUpdateRequestMethod = "turn/settings/update";
 export type TurnSteerRequestMethod = "turn/steer";
 export type TurnInterruptRequestMethod = "turn/interrupt";
@@ -487,34 +583,16 @@ export type WebsocketThreadRealtimeStartTransportType = "websocket";
 export type WebrtcThreadRealtimeStartTransportType = "webrtc";
 export type ExistingCallThreadRealtimeStartTransportType = "existingCall";
 export type RealtimeConversationVersion = "v1" | "v2" | "v3";
-export type RealtimeVoice =
-  | "alloy"
-  | "arbor"
-  | "ash"
-  | "ballad"
-  | "breeze"
-  | "cedar"
-  | "coral"
-  | "cove"
-  | "echo"
-  | "ember"
-  | "juniper"
-  | "maple"
-  | "marin"
-  | "sage"
-  | "shimmer"
-  | "sol"
-  | "spruce"
-  | "vale"
-  | "verse";
 export type ThreadRealtimeAppendAudioRequestMethod = "thread/realtime/appendAudio";
 export type ThreadRealtimeAppendTextRequestMethod = "thread/realtime/appendText";
 export type ThreadRealtimeAppendSpeechRequestMethod = "thread/realtime/appendSpeech";
 export type ThreadRealtimeStopRequestMethod = "thread/realtime/stop";
 export type ThreadTimelineListRequestMethod = "thread/timeline/list";
+export type ThreadRealtimeListRequestMethod = "thread/realtime/list";
+export type ThreadRealtimeOrder = "observedAt" | "position";
 export type ThreadRealtimeListVoicesRequestMethod = "thread/realtime/listVoices";
 export type ReviewStartRequestMethod = "review/start";
-export type ReviewDelivery = "inline" | "detached";
+export type ReviewDelivery = "inline";
 export type ReviewTarget =
   UncommittedChangesReviewTarget | BaseBranchReviewTarget | CommitReviewTarget | CustomReviewTarget;
 export type UncommittedChangesReviewTargetType = "uncommittedChanges";
@@ -524,7 +602,24 @@ export type CustomReviewTargetType = "custom";
 export type ModelListRequestMethod = "model/list";
 export type AccountGatewayOAuthReadRequestMethod = "account/gatewayOAuth/read";
 export type AccountGatewayOAuthLoginRequestMethod = "account/gatewayOAuth/login";
+/**
+ * An explicit service to authorize instead of the selected model provider.
+ */
+export type GatewayOAuthTarget = ConfigServerGatewayOAuthTarget;
 export type AccountGatewayOAuthCancelRequestMethod = "account/gatewayOAuth/cancel";
+export type ModelProviderListRequestMethod = "modelProvider/list";
+export type ModelProviderConfigWriteRequestMethod = "modelProvider/config/write";
+/**
+ * Omitted patch fields preserve their values. Explicit null clears a nullable field.
+ */
+export type ProviderSettingsPatch =
+  CustomGatewayProviderSettingsPatch | BedrockProviderSettingsPatch | GcpProviderSettingsPatch;
+export type CustomGatewayProviderSettingsPatchType = "customGateway";
+export type BedrockProviderId = "amazon-bedrock" | "amazon-bedrock-runtime";
+export type BedrockProviderSettingsPatchType = "bedrock";
+export type GcpProviderId = "gcp";
+export type GcpProviderSettingsPatchType = "gcp";
+export type ModelProviderDefaultSetRequestMethod = "modelProvider/default/set";
 export type ModelProviderCapabilitiesReadRequestMethod = "modelProvider/capabilities/read";
 export type ExperimentalFeatureListRequestMethod = "experimentalFeature/list";
 export type PermissionProfileListRequestMethod = "permissionProfile/list";
@@ -574,16 +669,28 @@ export type AccountBedrockSetupRequestMethod = "account/bedrock/setup";
 export type BedrockSetupParams = ProfileBedrockSetupParams | EnvironmentBedrockSetupParams;
 export type ProfileBedrockSetupParamsType = "profile";
 export type EnvironmentBedrockSetupParamsType = "environment";
+export type AccountGcpSetupRequestMethod = "account/gcp/setup";
+export type AccountBedrockCheckGovCloudRequirementsRequestMethod =
+  "account/bedrock/checkGovCloudRequirements";
 export type AccountLoginCancelRequestMethod = "account/login/cancel";
+export type AccountSessionAddRequestMethod = "accountSession/add";
+export type AccountSessionListRequestMethod = "accountSession/list";
+export type AccountSessionSwitchRequestMethod = "accountSession/switch";
 export type AccountLogoutRequestMethod = "account/logout";
+export type AccountSecuritySetupReadRequestMethod = "account/securitySetup/read";
 export type AccountRateLimitsReadRequestMethod = "account/rateLimits/read";
 export type AccountRateLimitResetCreditConsumeRequestMethod =
   "account/rateLimitResetCredit/consume";
 export type AccountUsageReadRequestMethod = "account/usage/read";
+export type AccountVoiceSettingsReadRequestMethod = "account/voiceSettings/read";
+export type AccountVoiceSettingsWriteRequestMethod = "account/voiceSettings/write";
 export type AccountWorkspaceMessagesReadRequestMethod = "account/workspaceMessages/read";
+export type AccountOrganizationMessagesDismissRequestMethod =
+  "account/organizationMessages/dismiss";
 export type AccountSendAddCreditsNudgeEmailRequestMethod = "account/sendAddCreditsNudgeEmail";
 export type AddCreditsNudgeCreditType = "credits" | "usage_limit";
 export type FeedbackUploadRequestMethod = "feedback/upload";
+export type FeedbackSaveRequestMethod = "feedback/save";
 export type CommandExecRequestMethod = "command/exec";
 export type CommandExecWriteRequestMethod = "command/exec/write";
 export type CommandExecTerminateRequestMethod = "command/exec/terminate";
@@ -663,6 +770,10 @@ export interface InitializeCapabilities {
    * Opt into `attestation/generate` requests for upstream `x-oai-attestation`.
    */
   requestAttestation?: boolean;
+  /**
+   * Present `humanCommand` approvals to a person and return only a one-time decision. Requires `experimentalApi`. Pending requests can be replayed to compatible clients.
+   */
+  requiredHumanApproval?: boolean;
   [k: string]: unknown | undefined;
 }
 export interface ClientInfo {
@@ -767,12 +878,16 @@ export interface ThreadStartParams {
    * Initial Daybreak choice for this persistent thread. Omitted or null leaves it unset. This does not select a turn's `cyberAccessProgram` or grant access. Not supported for ephemeral threads.
    */
   daybreakEnabled?: boolean | null;
+  /**
+   * Ignored for compatibility with older clients. The configured propagation setting applies.
+   */
+  daybreakProgramPropagationEnrolled?: boolean | null;
   developerInstructions?: string | null;
   dynamicTools?: DynamicToolSpec[] | null;
   /**
    * Optional sticky environments for this thread.
    *
-   * Omitted selects the default environment when environment access is enabled. Empty disables environment access for turns that do not provide a turn override. Non-empty selects the first environment as the current turn environment.
+   * Omitted selects the default environment when environment access is enabled. Empty disables environment access for turns that do not provide a turn override. Only a sole selection is the default.
    */
   environments?: TurnEnvironmentParams[] | null;
   ephemeral?: boolean | null;
@@ -784,6 +899,10 @@ export interface ThreadStartParams {
    * Persisted thread history contract to use for this new thread.
    */
   historyMode?: ThreadHistoryMode | null;
+  /**
+   * Start a fresh ephemeral thread without inherited instructions, MCP or built-in tools.
+   */
+  isolatedDynamicTools?: boolean;
   /**
    * Test-only experimental field used to validate experimental gating and schema filtering behavior in a stable way.
    */
@@ -822,6 +941,10 @@ export interface ThreadStartParams {
    * Optional client-supplied analytics source classification for this thread.
    */
   threadSource?: ThreadSource | null;
+  /**
+   * Select MCP with true or native web search with false. If Apps is unavailable or managed settings require standalone search, Core uses native routing, including its existing hosted fallback. Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   [k: string]: unknown | undefined;
 }
 export interface GranularAskForApproval {
@@ -839,6 +962,12 @@ export interface FunctionDynamicToolSpec {
   description: string;
   inputSchema: unknown;
   name: string;
+  /**
+   * JSON Schema for the `structuredContent` payload. Supply this for tools that return `structuredContent` on success and `errorMessage` on failure in Code Mode.
+   */
+  outputSchema?: {
+    [k: string]: unknown | undefined;
+  };
   type: FunctionDynamicToolSpecType;
   [k: string]: unknown | undefined;
 }
@@ -854,6 +983,12 @@ export interface FunctionDynamicToolNamespaceTool {
   description: string;
   inputSchema: unknown;
   name: string;
+  /**
+   * JSON Schema for the `structuredContent` payload. Supply this for tools that return `structuredContent` on success and `errorMessage` on failure in Code Mode.
+   */
+  outputSchema?: {
+    [k: string]: unknown | undefined;
+  };
   type: FunctionDynamicToolNamespaceToolType;
   [k: string]: unknown | undefined;
 }
@@ -958,14 +1093,27 @@ export interface ThreadResumeParams {
   sandbox?: SandboxMode | null;
   serviceTier?: string | null;
   threadId: string;
+  /**
+   * Select MCP with true or native web search with false. If Apps is unavailable or managed settings require standalone search, Core uses native routing, including its existing hosted fallback. Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
+  [k: string]: unknown | undefined;
+}
+export interface AdditionalToolsResponseItem {
+  id?: string | null;
+  role: string;
+  tools: unknown[];
+  type: AdditionalToolsResponseItemType;
   [k: string]: unknown | undefined;
 }
 export interface MessageResponseItem {
   content: ContentItem[];
+  encrypted_content?: string | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   phase?: MessagePhase | null;
   role: string;
+  status?: string | null;
   type: MessageResponseItemType;
   [k: string]: unknown | undefined;
 }
@@ -982,12 +1130,17 @@ export interface FileIdContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioContentItem {
+export interface AudioUrlContentItem {
   audio_url: string;
-  type: InputAudioContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface OutputTextContentItem {
+  annotations?: unknown[] | null;
+  logprobs?: unknown[] | null;
   text: string;
   type: OutputTextContentItemType;
   [k: string]: unknown | undefined;
@@ -1050,6 +1203,7 @@ export interface LocalShellCallResponseItem {
    * Set when using the Responses API.
    */
   call_id?: string | null;
+  encrypted_content?: string | null;
   /**
    * Legacy id field retained for compatibility with older payloads.
    */
@@ -1073,17 +1227,20 @@ export interface ExecLocalShellAction {
 export interface FunctionCallResponseItem {
   arguments: string;
   call_id: string;
+  encrypted_content?: string | null;
   encrypted_function_args?: string[] | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   name: string;
   namespace?: string | null;
+  status?: string | null;
   type: FunctionCallResponseItemType;
   [k: string]: unknown | undefined;
 }
 export interface ToolSearchCallResponseItem {
   arguments: unknown;
   call_id?: string | null;
+  encrypted_content?: string | null;
   execution: string;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
@@ -1114,9 +1271,12 @@ export interface FileIdFunctionCallOutputContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioFunctionCallOutputContentItem {
+export interface AudioUrlFunctionCallOutputContentItem {
   audio_url: string;
-  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdFunctionCallOutputContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface EncryptedContentFunctionCallOutputContentItem {
@@ -1126,6 +1286,7 @@ export interface EncryptedContentFunctionCallOutputContentItem {
 }
 export interface CustomToolCallResponseItem {
   call_id: string;
+  encrypted_content?: string | null;
   id?: string | null;
   input: string;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
@@ -1156,6 +1317,7 @@ export interface ToolSearchOutputResponseItem {
 }
 export interface WebSearchCallResponseItem {
   action?: ResponsesApiWebSearchAction | null;
+  encrypted_content?: string | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   status?: string | null;
@@ -1184,6 +1346,7 @@ export interface OtherResponsesApiWebSearchAction {
   [k: string]: unknown | undefined;
 }
 export interface ImageGenerationCallResponseItem {
+  encrypted_content?: string | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   result: string;
@@ -1263,6 +1426,10 @@ export interface ThreadForkParams {
    * Override where approval requests are routed for review on this thread and subsequent turns.
    */
   approvalsReviewer?: ApprovalsReviewer | null;
+  /**
+   * Persist the fork as an attached thread of its resolved source, hidden from ordinary lists. The source cannot be deleted while attached threads exist. Requires a paginated source and local storage; incompatible with ephemeral and deferGoalContinuation. Omitted or false creates an ordinary fork.
+   */
+  attachToSource?: boolean;
   baseInstructions?: string | null;
   /**
    * Optional turn id to fork before, excluding that turn and all later turns. Cannot be combined with `last_turn_id`.
@@ -1282,6 +1449,14 @@ export interface ThreadForkParams {
    * When true, return only thread metadata and live fork state without populating `thread.turns`. This is useful when the client plans to call `thread/turns/list` immediately after forking. Full-history hydration is deprecated for paginated threads; use this with `thread/turns/list` and `thread/items/list` instead.
    */
   excludeTurns?: boolean;
+  /**
+   * Disable MCP servers in prediction mode when the inherited window uses incremental tools on Responses Lite. Requires `experimentalPredictionMode: true`.
+   */
+  experimentalDisablePredictionMcp?: boolean;
+  /**
+   * Start from the loaded parent's effective config, tools, environments, and persisted history to maximize prompt-cache reuse. Requires a loaded, persisted parent and `ephemeral: true`. Enables `features.reasoning_effort_override` on the fork. Only `config.thread_unload_delay_secs` may override the inherited config. Cannot be combined with `path`, `lastTurnId`, or `beforeTurnId`.
+   */
+  experimentalPredictionMode?: boolean;
   /**
    * Optional last turn id to fork through, inclusive.
    *
@@ -1312,7 +1487,67 @@ export interface ThreadForkParams {
    * Optional client-supplied analytics source classification for this forked thread.
    */
   threadSource?: ThreadSource | null;
+  /**
+   * Select MCP with true or native web search with false. If Apps is unavailable or managed settings require standalone search, Core uses native routing, including its existing hosted fallback. Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   [k: string]: unknown | undefined;
+}
+export interface ThreadSampleRequest {
+  id: RequestId;
+  method: ThreadSampleRequestMethod;
+  params: ThreadSampleParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadSampleParams {
+  /**
+   * Allow sampling the latest turn before it finishes.
+   */
+  allowInProgressTurn?: boolean;
+  /**
+   * Disable MCP servers when the inherited window uses incremental tools on Responses Lite.
+   */
+  disableMcp?: boolean;
+  /**
+   * Applied only when the provider and model support cache-preserving reasoning-effort updates.
+   */
+  effort?: ReasoningEffort | null;
+  /**
+   * The loaded source's latest turn, which must be finished (completed, failed, or interrupted) unless `allowInProgressTurn` is true.
+   */
+  expectedTurnId: string;
+  /**
+   * Override upstream interruption on cancellation for this sample; otherwise inherit the parent.
+   */
+  interruptOnCancel?: boolean | null;
+  /**
+   * Override the model for this sample. Omit or pass `null` to inherit the source thread's model.
+   */
+  model?: string | null;
+  prompt: string;
+  /**
+   * Optional metadata to enrich Codex's ResponsesAPI turn metadata.
+   */
+  responsesapiClientMetadata?: {
+    [k: string]: string | undefined;
+  } | null;
+  /**
+   * Send provisional assistant text via `thread/sample/textDelta` before the RPC completes.
+   */
+  stream?: boolean;
+  threadId: string;
+  threadSource?: ThreadSource | null;
+  turnTrigger?: string | null;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadSampleCancelRequest {
+  id: RequestId;
+  method: ThreadSampleCancelRequestMethod;
+  params: ThreadSampleCancelParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadSampleCancelParams {
+  requestId: RequestId;
 }
 export interface ThreadArchiveRequest {
   id: RequestId;
@@ -1331,6 +1566,10 @@ export interface ThreadDeleteRequest {
   [k: string]: unknown | undefined;
 }
 export interface ThreadDeleteParams {
+  /**
+   * Verified saved TUI side chats to include in the same deletion.
+   */
+  savedSideChatIds?: string[] | null;
   threadId: string;
   [k: string]: unknown | undefined;
 }
@@ -1397,6 +1636,17 @@ export interface ThreadSetNameParams {
   threadId: string;
   [k: string]: unknown | undefined;
 }
+export interface ThreadPredictionRequestRequest {
+  id: RequestId;
+  method: ThreadPredictionRequestRequestMethod;
+  params: ThreadPredictionRequestParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadPredictionRequestParams {
+  sourceTurnId: string;
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
 export interface ThreadGoalSetRequest {
   id: RequestId;
   method: ThreadGoalSetRequestMethod;
@@ -1405,6 +1655,10 @@ export interface ThreadGoalSetRequest {
 }
 export interface ThreadGoalSetParams {
   objective?: string | null;
+  /**
+   * Missing provenance does not supply user authorization.
+   */
+  origin?: ThreadGoalMutationOrigin | null;
   status?: ThreadGoalStatus | null;
   threadId: string;
   tokenBudget?: number | null;
@@ -1427,6 +1681,10 @@ export interface ThreadGoalClearRequest {
   [k: string]: unknown | undefined;
 }
 export interface ThreadGoalClearParams {
+  /**
+   * Missing provenance does not supply user authorization.
+   */
+  origin?: ThreadGoalMutationOrigin | null;
   threadId: string;
   [k: string]: unknown | undefined;
 }
@@ -1439,6 +1697,12 @@ export interface ThreadQueueAddRequest {
 export interface ThreadQueueAddParams {
   clientUserMessageId: string;
   input: UserInput[];
+  /**
+   * ResponsesAPI metadata captured from the client submitting this input.
+   */
+  responsesapiClientMetadata?: {
+    [k: string]: string | undefined;
+  } | null;
   threadId: string;
   [k: string]: unknown | undefined;
 }
@@ -1481,9 +1745,12 @@ export interface LocalImageUserInput {
   type: LocalImageUserInputType;
   [k: string]: unknown | undefined;
 }
-export interface AudioUserInput {
-  type: AudioUserInputType;
+export interface UrlUserInput1 {
   url: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdUserInput1 {
+  fileId: string;
   [k: string]: unknown | undefined;
 }
 export interface LocalAudioUserInput {
@@ -1530,6 +1797,12 @@ export interface ThreadQueueUpdateRequest {
 export interface ThreadQueueUpdateParams {
   input: UserInput[];
   queuedSubmissionId: string;
+  /**
+   * Non-empty metadata replaces the input's metadata; omission or an empty map preserves it.
+   */
+  responsesapiClientMetadata?: {
+    [k: string]: string | undefined;
+  } | null;
   threadId: string;
   [k: string]: unknown | undefined;
 }
@@ -1634,6 +1907,26 @@ export interface ThreadAttachmentListParams {
   threadId: string;
   [k: string]: unknown | undefined;
 }
+export interface ThreadAttachmentOwnerListRequest {
+  id: RequestId;
+  method: ThreadAttachmentOwnerListRequestMethod;
+  params: ThreadAttachmentOwnerListParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Parameters for reverse lookup by attachment identity within this server's store.
+ */
+export interface ThreadAttachmentOwnerListParams {
+  /**
+   * Omitted or null returns all matches; false returns non-archived threads only.
+   */
+  archived?: boolean | null;
+  attachmentType: string;
+  cursor?: string | null;
+  identityKey: string;
+  limit?: number | null;
+  [k: string]: unknown | undefined;
+}
 export interface ThreadAttachmentRemoveRequest {
   id: RequestId;
   method: ThreadAttachmentRemoveRequestMethod;
@@ -1673,6 +1966,24 @@ export interface ThreadSectionMoveParams {
   threadId: string;
   [k: string]: unknown | undefined;
 }
+/**
+ * Add a prepared environment to a thread with an active turn (stdio host only).
+ */
+export interface ThreadEnvironmentAttachRequest {
+  id: RequestId;
+  method: ThreadEnvironmentAttachRequestMethod;
+  params: ThreadEnvironmentAttachParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Add a prepared environment to a thread during the specified active turn.
+ */
+export interface ThreadEnvironmentAttachParams {
+  cwd: LegacyAppPathString;
+  environmentId: string;
+  threadId: string;
+  turnId: string;
+}
 export interface ThreadSettingsUpdateRequest {
   id: RequestId;
   method: ThreadSettingsUpdateRequestMethod;
@@ -1706,6 +2017,10 @@ export interface ThreadSettingsUpdateParams {
    * Override the reasoning effort for subsequent turns.
    */
   effort?: ReasoningEffort | null;
+  /**
+   * Replace the environments for future turns without changing the running turn. Omitted/null preserves the selection unless `cwd` is also provided, which selects the default environments for that directory. [] clears the selection.
+   */
+  environments?: TurnEnvironmentParams[] | null;
   /**
    * Override the model for subsequent turns.
    */
@@ -1784,6 +2099,19 @@ export interface ThreadMemoryModeSetRequest {
 }
 export interface ThreadMemoryModeSetParams {
   mode: ThreadMemoryMode;
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadMemoryReadRequest {
+  id: RequestId;
+  method: ThreadMemoryReadRequestMethod;
+  params: ThreadMemoryReadParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadMemoryReadParams {
+  /**
+   * The thread must already be started or resumed.
+   */
   threadId: string;
   [k: string]: unknown | undefined;
 }
@@ -1943,6 +2271,14 @@ export interface ThreadListParams {
    */
   archived?: boolean | null;
   /**
+   * Return only persistent threads attached to this thread, including empty threads. Mutually exclusive with parentThreadId and ancestorThreadId. Omitting this filter keeps attached threads hidden from ordinary listings.
+   */
+  attachedToThreadId?: string | null;
+  /**
+   * Show local history visible to the current ChatGPT account. Defaults to false.
+   */
+  currentAccountOnly?: boolean;
+  /**
    * Opaque pagination cursor returned by a previous call.
    */
   cursor?: string | null;
@@ -1950,6 +2286,18 @@ export interface ThreadListParams {
    * Optional cwd filter or filters; when set, only threads whose session cwd exactly matches one of these paths are returned.
    */
   cwd?: ThreadListCwdFilter | null;
+  /**
+   * Thread IDs to exclude before applying the result limit. Up to 100 entries; invalid IDs or a larger list are rejected, never truncated. Send the same exclusions on each page. Omitted, null, or empty means no exclusions.
+   */
+  excludedThreadIds?: string[] | null;
+  /**
+   * Include persistent threads attached to a parent when searching by title.
+   */
+  includeAttachedThreads?: boolean;
+  /**
+   * Restrict results to up to 100 thread IDs before pagination. Omit or send null for unrestricted results. An empty list matches nothing. Exclusions still apply. Repeat the same IDs on each page. The local store uses indexed metadata for this filter.
+   */
+  includedThreadIds?: string[] | null;
   /**
    * Optional page size; defaults to a reasonable server-side value.
    */
@@ -1991,7 +2339,7 @@ export interface ThreadListParams {
    */
   sourceKinds?: ThreadSourceKind[] | null;
   /**
-   * If true, return from the state DB without scanning JSONL rollouts to repair thread metadata. Omitted or false preserves scan-and-repair behavior.
+   * If true, the local store returns indexed metadata without scanning JSONL rollouts for repairs. Requests with `includedThreadIds` always use indexed metadata.
    */
   useStateDbOnly?: boolean;
   [k: string]: unknown | undefined;
@@ -2010,7 +2358,7 @@ export interface ProjectListParams {
    */
   sortDirection?: SortDirection | null;
   /**
-   * Defaults to position. Recency sorting always places empty projects last.
+   * Defaults to position. Recency sorting always places empty projects last. Use the returned order; numeric positions are not exposed in project responses.
    */
   sortKey?: ProjectSortKey | null;
   [k: string]: unknown | undefined;
@@ -2082,6 +2430,9 @@ export interface ProjectMoveRequest {
   [k: string]: unknown | undefined;
 }
 export interface ProjectMoveParams {
+  /**
+   * Place the project before this ID, or append it when omitted or null.
+   */
   beforeProjectId?: string | null;
   projectId: string;
   [k: string]: unknown | undefined;
@@ -2193,15 +2544,23 @@ export interface ThreadSearchParams {
    */
   archived?: boolean | null;
   /**
+   * Show local history visible to the current ChatGPT account. Defaults to false.
+   */
+  currentAccountOnly?: boolean;
+  /**
    * Opaque pagination cursor returned by a previous call.
    */
   cursor?: string | null;
+  /**
+   * Include persistent threads attached to a parent in search results.
+   */
+  includeAttachedThreads?: boolean;
   /**
    * Optional page size; defaults to a reasonable server-side value.
    */
   limit?: number | null;
   /**
-   * Required substring/full-text query for thread search.
+   * Required substring/full-text query. `thread/search/stream` limits this to 65,536 UTF-8 bytes after trimming surrounding whitespace.
    */
   searchTerm: string;
   /**
@@ -2216,6 +2575,37 @@ export interface ThreadSearchParams {
    * Optional source filter; when set, only sessions from these source kinds are returned. When omitted or empty, defaults to interactive sources.
    */
   sourceKinds?: ThreadSourceKind[] | null;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Search with best-effort incremental `thread/search/partial` notifications. The final response is authoritative for results, ordering, and cursors.
+ */
+export interface ThreadSearchStreamRequest {
+  id: RequestId;
+  method: ThreadSearchStreamRequestMethod;
+  params: ThreadSearchParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadSearchCancelRequest {
+  id: RequestId;
+  method: ThreadSearchCancelRequestMethod;
+  params: ThreadSearchCancelParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Request cancellation on the same connection. `thread/search/cancel` targets only `thread/search`; `thread/search/stream/cancel` targets only `thread/search/stream`. Cancellation is idempotent: the cancel response acknowledges the request, and an interrupted search completes with an error after its subprocess is stopped and reaped. If completion races cancellation, the original search may still succeed. An already-completed search is unaffected.
+ */
+export interface ThreadSearchCancelParams {
+  requestId: RequestId;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Cancel a `thread/search/stream` request on this connection.
+ */
+export interface ThreadSearchStreamCancelRequest {
+  id: RequestId;
+  method: ThreadSearchStreamCancelRequestMethod;
+  params: ThreadSearchCancelParams;
   [k: string]: unknown | undefined;
 }
 export interface ThreadSearchOccurrencesRequest {
@@ -2237,7 +2627,7 @@ export interface ThreadSearchOccurrencesParams {
    */
   limit?: number | null;
   /**
-   * Case-insensitive literal substring to find in visible user messages and final assistant messages.
+   * Case-insensitive literal substring to find in visible user messages and both partial and final assistant answers.
    */
   searchTerm: string;
   threadId: string;
@@ -2274,6 +2664,29 @@ export interface ThreadReadParams {
   threadId: string;
   [k: string]: unknown | undefined;
 }
+export interface ThreadReadStateUpdateRequest {
+  id: RequestId;
+  method: ThreadReadStateUpdateRequestMethod;
+  params: ThreadReadStateUpdateParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadReadStateUpdateParams {
+  /**
+   * Revision of the row or transcript actually seen. Conflicts require a fresh user action.
+   */
+  expectedRevision: string;
+  operation: ThreadReadStateOperation;
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ReadThreadReadStateOperation {
+  type: ReadThreadReadStateOperationType;
+  [k: string]: unknown | undefined;
+}
+export interface UnreadThreadReadStateOperation {
+  type: UnreadThreadReadStateOperationType;
+  [k: string]: unknown | undefined;
+}
 export interface ThreadTurnsListRequest {
   id: RequestId;
   method: ThreadTurnsListRequestMethod;
@@ -2286,7 +2699,11 @@ export interface ThreadTurnsListParams {
    */
   cursor?: string | null;
   /**
-   * How much item detail to include for each returned turn; defaults to summary.
+   * Replace inline images in paginated turn summaries with references. Defaults to false.
+   */
+  deferImages?: boolean;
+  /**
+   * How much item detail to include for each returned turn; defaults to summary. With experimental API enabled, summary turns can also carry saved metadata.
    */
   itemsView?: TurnItemsView | null;
   /**
@@ -2300,6 +2717,31 @@ export interface ThreadTurnsListParams {
   threadId: string;
   [k: string]: unknown | undefined;
 }
+export interface ThreadMetadataListRequest {
+  id: RequestId;
+  method: ThreadMetadataListRequestMethod;
+  params: ThreadMetadataListParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * List metadata records for a thread or a single visible turn.
+ */
+export interface ThreadMetadataListParams {
+  /**
+   * Continuation from this list or from the specified turn's summary metadata page.
+   */
+  cursor?: string | null;
+  /**
+   * Maximum number of records to return, defaulting to 128 and capped at 128.
+   */
+  limit?: number | null;
+  threadId: string;
+  /**
+   * Scope the list to one turn. Repeat the same scope on subsequent pages.
+   */
+  turnId?: string | null;
+  [k: string]: unknown | undefined;
+}
 export interface ThreadItemsListRequest {
   id: RequestId;
   method: ThreadItemsListRequestMethod;
@@ -2308,9 +2750,17 @@ export interface ThreadItemsListRequest {
 }
 export interface ThreadItemsListParams {
   /**
-   * Opaque cursor to pass to the next call to continue after the last item.
+   * Opaque continuation cursor or an exclusive item anchor in the requested visible turn. An item anchor requires a non-empty `turnId`; ascending (the default) returns items after it, and descending returns items before it. Continue with the returned string cursor.
    */
-  cursor?: string | null;
+  cursor?: ThreadItemsListCursor | null;
+  /**
+   * Replace eligible inline images on this page with references. Defaults to false.
+   */
+  deferImages?: boolean;
+  /**
+   * For a single turn, choose which saved outputs to fetch separately by item ID.
+   */
+  deferOutput?: ThreadItemOutputDeferral | null;
   /**
    * Optional item page size.
    */
@@ -2326,6 +2776,103 @@ export interface ThreadItemsListParams {
   turnId?: string | null;
   [k: string]: unknown | undefined;
 }
+export interface ItemThreadItemsListAnchor {
+  itemId: string;
+  type: ItemThreadItemsListAnchorType;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadItemOutputDeferral {
+  /**
+   * Defer nonempty output from successful commands.
+   */
+  commandExecution?: boolean;
+  /**
+   * Defer nonempty plain-text results from successful MCP tool calls.
+   */
+  mcpToolCall?: boolean;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadItemsReadRequest {
+  id: RequestId;
+  method: ThreadItemsReadRequestMethod;
+  params: ThreadItemsReadParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * EXPERIMENTAL - retrieve a bounded set of persisted items from one turn.
+ */
+export interface ThreadItemsReadParams {
+  /**
+   * Replace eligible inline images with references. Defaults to false.
+   */
+  deferImages?: boolean;
+  /**
+   * Choose which saved outputs to omit. Leave unset to retrieve the full saved output.
+   */
+  deferOutput?: ThreadItemOutputDeferral | null;
+  /**
+   * Item IDs to retrieve. Supply 1 to 100 IDs.
+   */
+  itemIds: string[];
+  threadId: string;
+  turnId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadImagesReadRequest {
+  id: RequestId;
+  method: ThreadImagesReadRequestMethod;
+  params: ThreadImageReadParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadImageReadParams {
+  /**
+   * Image position within user content. Generated images use zero.
+   */
+  index: number;
+  itemId: string;
+  /**
+   * Identifies the expected image in this saved item.
+   */
+  sourceKey?: string | null;
+  threadId: string;
+  turnId: string;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Assess a supplied tool call against an idle thread's history without executing it.
+ */
+export interface ThreadGuardianReviewRequest {
+  id: RequestId;
+  method: ThreadGuardianReviewRequestMethod;
+  params: ThreadGuardianReviewParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Calling `thread/guardianReview` subscribes the connection to the thread. The subscription remains after the review completes, keeping the thread loaded until the client calls `thread/unsubscribe` or disconnects. Sequential calls on the same loaded thread can reuse Guardian history across direct reviews and live approvals. The reviewer keeps a separate conversation from the actor and follows the parent thread's normal persistence settings. A retry evaluates the supplied call again under the current policy.
+ */
+export interface ThreadGuardianReviewParams {
+  /**
+   * Supply parent evidence for the injected worker history on an ephemeral thread.
+   */
+  rootEvidence?: GuardianRootEvidence | null;
+  threadId: string;
+  /**
+   * A plaintext Responses API function_call or custom_tool_call to assess against the idle thread's history. The call is neither appended nor executed.
+   */
+  toolCall: ResponseItem;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Parent evidence is scoped to this review. Inject the worker history with thread/inject_items.
+ */
+export interface GuardianRootEvidence {
+  /**
+   * Bounded parent messages in recorded order.
+   */
+  messages: GuardianRootEvidenceMessage[];
+  missingAssistantContext: boolean;
+  missingUserInstructions: boolean;
+}
 /**
  * Append raw Responses API items to the thread history without starting a user turn.
  */
@@ -2340,6 +2887,24 @@ export interface ThreadInjectItemsParams {
    * Raw Responses API items to append to the thread's model-visible history.
    */
   items: unknown[];
+  threadId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadPrepareApprovedPlanRequest {
+  id: RequestId;
+  method: ThreadPrepareApprovedPlanRequestMethod;
+  params: ThreadPrepareApprovedPlanParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Prepare an approved plan for the first turn of a fresh thread.
+ */
+export interface ThreadPrepareApprovedPlanParams {
+  /**
+   * Absolute path to the optional app-server copy of the plan.
+   */
+  attachmentPath?: string | null;
+  markdown: string;
   threadId: string;
   [k: string]: unknown | undefined;
 }
@@ -2378,9 +2943,13 @@ export interface HooksListRequest {
 }
 export interface HooksListParams {
   /**
-   * When empty, defaults to the current session working directory.
+   * Working directories to inspect when no thread is specified. An empty list uses the session cwd.
    */
   cwds?: string[];
+  /**
+   * List a loaded thread's hooks, including its selected environments. Omit `cwds` in this mode.
+   */
+  threadId?: string | null;
   [k: string]: unknown | undefined;
 }
 export interface MarketplaceAddRequest {
@@ -2692,6 +3261,30 @@ export interface FsCreateDirectoryParams {
   recursive?: boolean | null;
   [k: string]: unknown | undefined;
 }
+export interface FsCreateUniqueDirectoryRequest {
+  id: RequestId;
+  method: FsCreateUniqueDirectoryRequestMethod;
+  params: FsCreateUniqueDirectoryParams;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Claim a new directory at the preferred path, adding a suffix on collision.
+ */
+export interface FsCreateUniqueDirectoryParams {
+  /**
+   * Preferred absolute path. Missing ancestors are created. The final component can be up to 218 UTF-8 bytes. Collisions try `-2` through `-100`, then UUID suffixes.
+   */
+  path: string;
+  /**
+   * Absolute ancestor of `path` through which symlinks may be resolved. By default, all components are traversed without following symlinks.
+   */
+  resolveSymlinksThrough?: string | null;
+  /**
+   * Up to 16 distinct immediate child directories to create after claiming the name.
+   */
+  subdirectories?: string[] | null;
+  [k: string]: unknown | undefined;
+}
 export interface FsGetMetadataRequest {
   id: RequestId;
   method: FsGetMetadataRequestMethod;
@@ -2860,7 +3453,7 @@ export interface TurnStartRequest {
 }
 export interface TurnStartParams {
   /**
-   * Optional client-provided context fragments keyed by an opaque source identifier.
+   * Client-provided context fragments keyed by an opaque source identifier. Omit this field or pass `null` to keep the current set. Pass a map to replace the set when the input is delivered, or `{}` to clear it. Clearing the set leaves previously recorded messages in the conversation history.
    */
   additionalContext?: {
     [k: string]: AdditionalContextEntry | undefined;
@@ -2885,7 +3478,7 @@ export interface TurnStartParams {
    */
   cwd?: string | null;
   /**
-   * EXPERIMENTAL - Request a workspace-authorized cyber program for this turn. Omission preserves automatic behavior. This does not grant access.
+   * EXPERIMENTAL - Request an authorized cyber program for this turn. Omission preserves automatic behavior. This does not grant access.
    */
   cyberAccessProgram?: CyberAccessProgram | null;
   /**
@@ -2899,7 +3492,7 @@ export interface TurnStartParams {
   /**
    * Optional environments for this turn and subsequent turns.
    *
-   * Omitted uses the thread sticky environments. Empty disables environment access for this turn. Non-empty selects the first environment as the current turn environment for this turn.
+   * Omitted uses the thread sticky environments. Empty disables environment access for this turn. Only a sole selection is the default.
    */
   environments?: TurnEnvironmentParams[] | null;
   input: UserInput[];
@@ -2918,6 +3511,12 @@ export interface TurnStartParams {
     [k: string]: unknown | undefined;
   };
   /**
+   * ID of the turn that caused this new turn to start.
+   *
+   * Set this when starting work on behalf of another turn, such as delegated work in a different thread. Leave unset for work started directly by the user. Ignored when this request adds input to an active turn.
+   */
+  parentTurnId?: string | null;
+  /**
    * Select a named permissions profile id for this turn and subsequent turns. Cannot be combined with `sandboxPolicy`.
    */
   permissions?: string | null;
@@ -2926,15 +3525,27 @@ export interface TurnStartParams {
    */
   personality?: Personality | null;
   /**
-   * Optional metadata to enrich Codex's ResponsesAPI turn metadata.
+   * Optional metadata to enrich Codex's ResponsesAPI turn metadata. Replaces unprotected client-provided entries when supplied; an empty map clears them.
    *
-   * Entries are flattened into the JSON string sent as `client_metadata["x-codex-turn-metadata"]` on ResponsesAPI HTTP and websocket requests.
+   * Ordinary entries are flattened into the JSON string sent as `client_metadata["x-codex-turn-metadata"]` on Responses API HTTP and WebSocket requests. Reserved keys such as `session_id`, `thread_id`, `turn_id`, and `window_id` cannot be overridden.
    *
-   * They are not sent as top-level ResponsesAPI `client_metadata` keys, and reserved keys such as `session_id`, `thread_id`, `turn_id`, and `window_id` cannot be overridden.
+   * `ws_request_header_oai_client_session` supplies client-session attribution when this request starts a turn. Core forwards it as a top-level `client_metadata` entry on eligible Responses API WebSocket requests. If both metadata maps supply the key, the patch value wins.
    */
   responsesapiClientMetadata?: {
     [k: string]: string | undefined;
   } | null;
+  /**
+   * Merge entries into the ResponsesAPI turn metadata without removing existing entries. Applied after `responsesapiClientMetadata` if both are provided. The same reserved-key rules and turn-start session attribution exception apply.
+   */
+  responsesapiClientMetadataPatch?: {
+    [k: string]: string | undefined;
+  } | null;
+  /**
+   * ID of the first turn in the chain of work that led to this new turn.
+   *
+   * When setting `parentTurnId`, set this to the parent turn's `rootTurnId` when known. This keeps descendant work attributed to the original turn. If omitted, the new turn becomes its own root. Ignored when this request adds input to an active turn.
+   */
+  rootTurnId?: string | null;
   /**
    * Replace the thread's runtime workspace roots for this turn and subsequent turns. Paths must be absolute.
    */
@@ -2965,13 +3576,25 @@ export interface TurnStartParams {
 }
 export interface AdditionalContextEntry {
   kind: AdditionalContextKind;
+  /**
+   * Optional name for untrusted context, used to label its tool output.
+   */
+  name?: string | null;
   value: string;
   [k: string]: unknown | undefined;
 }
 export interface TurnToolOutput {
+  /**
+   * Delegation and automation prompts require string output. Only an opening prompt can appear in a turn summary. Omit or pass null for legacy detection.
+   */
+  kind?: FunctionCallOutputKind | null;
   name: string;
   namespace?: string | null;
   output: FunctionCallOutputBody;
+  /**
+   * Requests retention of this output in the thread's model history.
+   */
+  retain?: boolean;
   [k: string]: unknown | undefined;
 }
 export interface TurnSettingsUpdateRequest {
@@ -2992,6 +3615,10 @@ export interface TurnSettingsUpdateParams {
    * Omission or `null` leaves the effort unchanged.
    */
   effort?: ReasoningEffort | null;
+  /**
+   * Replace the environments for subsequent steps of this turn, not future turns. Omitted/null preserves the selection; [] clears it. An already-started step is unchanged.
+   */
+  environments?: TurnEnvironmentParams[] | null;
   /**
    * Omission or `null` leaves the model unchanged.
    */
@@ -3015,7 +3642,7 @@ export interface TurnSteerRequest {
 }
 export interface TurnSteerParams {
   /**
-   * Optional client-provided context fragments keyed by an opaque source identifier.
+   * Client-provided context fragments keyed by an opaque source identifier. Omit this field or pass `null` to keep the current set. Pass a map to replace the set when the input is delivered, or `{}` to clear it. Clearing the set leaves previously recorded messages in the conversation history.
    */
   additionalContext?: {
     [k: string]: AdditionalContextEntry | undefined;
@@ -3027,13 +3654,19 @@ export interface TurnSteerParams {
   expectedTurnId: string;
   input: UserInput[];
   /**
-   * Optional metadata to enrich Codex's ResponsesAPI turn metadata.
+   * Optional metadata to enrich Codex's ResponsesAPI turn metadata. Replaces unprotected client-provided entries when supplied; an empty map clears them.
    *
    * Entries are flattened into the JSON string sent as `client_metadata["x-codex-turn-metadata"]` on ResponsesAPI HTTP and websocket requests.
    *
    * They are not sent as top-level ResponsesAPI `client_metadata` keys, and reserved keys such as `session_id`, `thread_id`, `turn_id`, and `window_id` cannot be overridden.
    */
   responsesapiClientMetadata?: {
+    [k: string]: string | undefined;
+  } | null;
+  /**
+   * Merge entries into the ResponsesAPI turn metadata without removing existing entries. Applied after `responsesapiClientMetadata` if both are provided; reserved keys remain protected.
+   */
+  responsesapiClientMetadataPatch?: {
     [k: string]: string | undefined;
   } | null;
   threadId: string;
@@ -3107,7 +3740,7 @@ export interface ThreadRealtimeStartParams {
    */
   model?: string | null;
   /**
-   * Selects text or audio output for the realtime session. Transport and voice stay independent so clients can choose how they connect separately from what the model emits.
+   * Selects text or audio output for the realtime session.
    */
   outputModality: RealtimeOutputModality;
   prompt?: string | null;
@@ -3126,7 +3759,10 @@ export interface ThreadRealtimeStartParams {
    * Overrides the configured realtime protocol version for this session only.
    */
   version?: RealtimeConversationVersion | null;
-  voice?: RealtimeVoice | null;
+  /**
+   * Client-generated identifier for the product voice session. This is distinct from `realtimeSessionId`.
+   */
+  voiceSessionId?: string | null;
   [k: string]: unknown | undefined;
 }
 /**
@@ -3239,6 +3875,44 @@ export interface ThreadTimelineListParams {
   threadId: string;
   [k: string]: unknown | undefined;
 }
+export interface ThreadRealtimeListRequest {
+  id: RequestId;
+  method: ThreadRealtimeListRequestMethod;
+  params: ThreadRealtimeListParams;
+  [k: string]: unknown | undefined;
+}
+export interface ThreadRealtimeListParams {
+  afterPosition?: number | null;
+  cursor?: string | null;
+  /**
+   * A required exact event ID, such as a completed item's acknowledgement. Returns pending until projected. Explicit filters can exclude a known event.
+   */
+  eventId?: string | null;
+  /**
+   * Inclusive canonical observation time lower bound.
+   */
+  fromObservedAtMs?: number | null;
+  limit?: number | null;
+  /**
+   * Defaults to canonical observation time.
+   */
+  order?: ThreadRealtimeOrder | null;
+  /**
+   * Return pending until the projection includes this committed position.
+   */
+  requiredThroughPosition?: number | null;
+  sessionId?: string | null;
+  /**
+   * Exclusive committed position delimiting an immutable snapshot.
+   */
+  snapshotEnd?: number | null;
+  threadId: string;
+  /**
+   * Exclusive canonical observation time upper bound.
+   */
+  toObservedAtMs?: number | null;
+  [k: string]: unknown | undefined;
+}
 export interface ThreadRealtimeListVoicesRequest {
   id: RequestId;
   method: ThreadRealtimeListVoicesRequestMethod;
@@ -3259,7 +3933,7 @@ export interface ReviewStartRequest {
 }
 export interface ReviewStartParams {
   /**
-   * Where to run the review: inline (default) on the current thread or detached on a new thread (returned in `reviewThreadId`). Detached delivery is deprecated and emits `deprecationNotice`. Use `thread/start` followed by an inline review for a separate review thread.
+   * Reviews run inline on the supplied thread. Omit this field or pass `inline`. To review on a separate thread, start a thread first and use its id.
    */
   delivery?: ReviewDelivery | null;
   target: ReviewTarget;
@@ -3320,24 +3994,120 @@ export interface ModelListParams {
    * Optional page size; defaults to a reasonable server-side value.
    */
   limit?: number | null;
+  /**
+   * List models for this configured provider instead of the app-server default.
+   */
+  modelProvider?: string | null;
   [k: string]: unknown | undefined;
 }
 export interface AccountGatewayOAuthReadRequest {
   id: RequestId;
   method: AccountGatewayOAuthReadRequestMethod;
-  params?: null;
+  params?: GatewayOAuthReadParams | null;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Read credential readiness for a configured provider without starting browser login.
+ */
+export interface GatewayOAuthReadParams {
+  /**
+   * Defaults to the current provider when omitted.
+   */
+  modelProvider?: string | null;
   [k: string]: unknown | undefined;
 }
 export interface AccountGatewayOAuthLoginRequest {
   id: RequestId;
   method: AccountGatewayOAuthLoginRequestMethod;
-  params?: null;
+  params?: GatewayOAuthLoginParams | null;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Authorize a configured service without changing the selected model provider.
+ */
+export interface GatewayOAuthLoginParams {
+  /**
+   * Select device authorization when the server advertises support for it.
+   */
+  deviceAuth?: boolean;
+  /**
+   * Defaults to the current provider when omitted.
+   */
+  modelProvider?: string | null;
+  /**
+   * Available only on `--startup-oauth`. Mutually exclusive with `modelProvider`.
+   */
+  target?: GatewayOAuthTarget | null;
+  [k: string]: unknown | undefined;
+}
+export interface ConfigServerGatewayOAuthTarget {
+  kind: "configServer";
   [k: string]: unknown | undefined;
 }
 export interface AccountGatewayOAuthCancelRequest {
   id: RequestId;
   method: AccountGatewayOAuthCancelRequestMethod;
   params?: null;
+  [k: string]: unknown | undefined;
+}
+export interface ModelProviderListRequest {
+  id: RequestId;
+  method: ModelProviderListRequestMethod;
+  params: ModelProviderListParams;
+  [k: string]: unknown | undefined;
+}
+export interface ModelProviderListParams {
+  [k: string]: unknown | undefined;
+}
+export interface ModelProviderConfigWriteRequest {
+  id: RequestId;
+  method: ModelProviderConfigWriteRequestMethod;
+  params: ModelProviderConfigWriteParams;
+  [k: string]: unknown | undefined;
+}
+export interface ModelProviderConfigWriteParams {
+  settings: ProviderSettingsPatch;
+}
+export interface CustomGatewayProviderSettingsPatch {
+  baseUrl?: string | null;
+  envKey?: string | null;
+  name?: string;
+  /**
+   * Omit or pass null to allocate a new custom provider ID.
+   */
+  providerId?: string | null;
+  type: CustomGatewayProviderSettingsPatchType;
+}
+/**
+ * AWS configuration fields for built-in Bedrock providers.
+ */
+export interface BedrockProviderSettingsPatch {
+  profile?: string | null;
+  providerId: BedrockProviderId;
+  region?: string | null;
+  type: BedrockProviderSettingsPatchType;
+}
+/**
+ * GCP configuration fields. Credential-file paths refer to the app-server host.
+ */
+export interface GcpProviderSettingsPatch {
+  credentialFile?: string | null;
+  location?: string | null;
+  projectId?: string | null;
+  providerId: GcpProviderId;
+  type: GcpProviderSettingsPatchType;
+}
+export interface ModelProviderDefaultSetRequest {
+  id: RequestId;
+  method: ModelProviderDefaultSetRequestMethod;
+  params: ModelProviderDefaultSetParams;
+  [k: string]: unknown | undefined;
+}
+export interface ModelProviderDefaultSetParams {
+  /**
+   * Configured provider to use by default for new threads and unscoped model lists.
+   */
+  providerId: string;
   [k: string]: unknown | undefined;
 }
 export interface ModelProviderCapabilitiesReadRequest {
@@ -3357,6 +4127,10 @@ export interface ExperimentalFeatureListRequest {
 }
 export interface ExperimentalFeatureListParams {
   /**
+   * Return this page in `states` instead of `data`, keeping any display text.
+   */
+  compact?: boolean | null;
+  /**
    * Opaque pagination cursor returned by a previous call.
    */
   cursor?: string | null;
@@ -3364,6 +4138,10 @@ export interface ExperimentalFeatureListParams {
    * Optional page size; defaults to a reasonable server-side value.
    */
   limit?: number | null;
+  /**
+   * Restrict the catalog to these names before pagination. Unknown names are ignored.
+   */
+  names?: string[] | null;
   /**
    * Optional loaded thread id. Pass this when showing feature state for an existing thread so enablement is computed from that thread's refreshed config, including project-local config for the thread's cwd.
    */
@@ -3521,11 +4299,30 @@ export interface EnvironmentAddRequest {
 }
 export interface EnvironmentAddParams {
   /**
+   * Optional raw bearer token for executor authentication, including reconnects. Requires a secure transport or a loopback destination.
+   */
+  authBearerToken?: string | null;
+  /**
    * Optional WebSocket connection timeout. The server default applies when omitted.
    */
   connectTimeoutMs?: number | null;
   environmentId: string;
   execServerUrl: string;
+  /**
+   * Required skills supplied by this environment, checked before model inference.
+   */
+  skills?: EnvironmentSkillsParams | null;
+  /**
+   * Optional X-Request-ID for the direct WebSocket upgrade, including reconnects. Requires a secure transport or a loopback destination.
+   */
+  websocketRequestId?: string | null;
+  [k: string]: unknown | undefined;
+}
+export interface EnvironmentSkillsParams {
+  /**
+   * Exact catalog names that must be available from this environment.
+   */
+  required?: string[] | null;
   [k: string]: unknown | undefined;
 }
 /**
@@ -3571,6 +4368,10 @@ export interface McpServerOauthLoginParams {
    * Registration strategy for this login only; omission selects automatic discovery.
    */
   clientRegistration?: McpServerOauthClientRegistration | null;
+  /**
+   * Exact registration scope; omission preserves legacy name-only selection.
+   */
+  environmentId?: string | null;
   name: string;
   scopes?: string[] | null;
   threadId?: string | null;
@@ -3591,6 +4392,10 @@ export interface McpServerStatusListRequest {
 }
 export interface ListMcpServerStatusParams {
   /**
+   * Return only tools whose `_meta.connector_id` or `_meta.connectorId` equals this ID. Selected servers with no matching tools still appear on the page.
+   */
+  connectorId?: string | null;
+  /**
    * Opaque pagination cursor returned by a previous call.
    */
   cursor?: string | null;
@@ -3599,9 +4404,17 @@ export interface ListMcpServerStatusParams {
    */
   detail?: McpServerStatusDetail | null;
   /**
+   * Select this environment's registration. Requires `serverName` and `threadId`. When omitted, a named request uses the same server as older clients.
+   */
+  environmentId?: string | null;
+  /**
    * Optional page size; defaults to a server-defined value.
    */
   limit?: number | null;
+  /**
+   * Limit discovery to one server. With a thread ID, reuse that thread's MCP connection.
+   */
+  serverName?: string | null;
   threadId?: string | null;
   [k: string]: unknown | undefined;
 }
@@ -3612,7 +4425,17 @@ export interface McpServerResourceReadRequest {
   [k: string]: unknown | undefined;
 }
 export interface McpResourceReadParams {
+  /**
+   * Additional MCP request metadata. Account and turn routing keys are reserved.
+   */
+  _meta?: {
+    [k: string]: unknown | undefined;
+  } | null;
   connectorId?: string | null;
+  /**
+   * Exact registration scope; omission preserves legacy name-only selection.
+   */
+  environmentId?: string | null;
   /**
    * Originating MCP tool call used to select the resource's app.
    */
@@ -3668,6 +4491,10 @@ export interface McpServerToolCallRequest {
 export interface McpServerToolCallParams {
   _meta?: unknown;
   arguments?: unknown;
+  /**
+   * Exact registration scope; omission preserves legacy name-only selection.
+   */
+  environmentId?: string | null;
   server: string;
   threadId: string;
   tool: string;
@@ -3738,6 +4565,10 @@ export interface ChatgptAuthTokensLoginAccountParams {
  */
 export interface AmazonBedrockLoginAccountParams {
   apiKey: string;
+  /**
+   * Defaults to Amazon Bedrock Mantle when omitted.
+   */
+  providerId?: BedrockProviderId | null;
   region: string;
   type: AmazonBedrockLoginAccountParamsType;
   [k: string]: unknown | undefined;
@@ -3747,6 +4578,10 @@ export interface AmazonBedrockLoginAccountParams {
  */
 export interface AmazonBedrockAccessKeysLoginAccountParams {
   accessKeyId: string;
+  /**
+   * Defaults to Amazon Bedrock Mantle when omitted.
+   */
+  providerId?: BedrockProviderId | null;
   region: string;
   secretAccessKey: string;
   sessionToken?: string | null;
@@ -3770,13 +4605,48 @@ export interface AccountBedrockSetupRequest {
 }
 export interface ProfileBedrockSetupParams {
   profile: string;
+  /**
+   * Defaults to Amazon Bedrock Mantle when omitted.
+   */
+  providerId?: BedrockProviderId | null;
   region: string;
   type: ProfileBedrockSetupParamsType;
   [k: string]: unknown | undefined;
 }
 export interface EnvironmentBedrockSetupParams {
+  /**
+   * Defaults to Amazon Bedrock Mantle when omitted.
+   */
+  providerId?: BedrockProviderId | null;
   region: string;
   type: EnvironmentBedrockSetupParamsType;
+  [k: string]: unknown | undefined;
+}
+export interface AccountGcpSetupRequest {
+  id: RequestId;
+  method: AccountGcpSetupRequestMethod;
+  params: GcpSetupParams;
+  [k: string]: unknown | undefined;
+}
+export interface GcpSetupParams {
+  /**
+   * Absolute path to a credential file on the app-server host. Omit or pass `null` to clear the active user configuration's override and use ADC. If another configuration layer would still supply a credential file, setup fails without saving changes.
+   */
+  credentialFile?: string | null;
+  /**
+   * Vertex AI location. Omission or null selects `global`.
+   */
+  location?: string | null;
+  projectId: string;
+  [k: string]: unknown | undefined;
+}
+export interface AccountBedrockCheckGovCloudRequirementsRequest {
+  id: RequestId;
+  method: AccountBedrockCheckGovCloudRequirementsRequestMethod;
+  params: BedrockCheckGovCloudRequirementsParams;
+  [k: string]: unknown | undefined;
+}
+export interface BedrockCheckGovCloudRequirementsParams {
   [k: string]: unknown | undefined;
 }
 export interface AccountLoginCancelRequest {
@@ -3789,9 +4659,56 @@ export interface CancelLoginAccountParams {
   loginId: string;
   [k: string]: unknown | undefined;
 }
+export interface AccountSessionAddRequest {
+  id: RequestId;
+  method: AccountSessionAddRequestMethod;
+  params: AccountSessionsAddParams;
+  [k: string]: unknown | undefined;
+}
+export interface AccountSessionsAddParams {
+  switchToAddedAccount?: boolean;
+  [k: string]: unknown | undefined;
+}
+export interface AccountSessionListRequest {
+  id: RequestId;
+  method: AccountSessionListRequestMethod;
+  params: AccountSessionsListParams;
+  [k: string]: unknown | undefined;
+}
+export interface AccountSessionsListParams {
+  refreshWorkspaceMetadata?: boolean;
+  [k: string]: unknown | undefined;
+}
+export interface AccountSessionSwitchRequest {
+  id: RequestId;
+  method: AccountSessionSwitchRequestMethod;
+  params: AccountSessionsSwitchParams;
+  [k: string]: unknown | undefined;
+}
+export interface AccountSessionsSwitchParams {
+  /**
+   * Workspace to select within that login; this is not a user identifier.
+   */
+  accountId: string;
+  /**
+   * Allow Core to start browser sign-in if this session needs SSO for the workspace.
+   */
+  allowBrowserLogin?: boolean;
+  /**
+   * Opaque saved-login identifier returned by accountSession/list.
+   */
+  sessionId: string;
+  [k: string]: unknown | undefined;
+}
 export interface AccountLogoutRequest {
   id: RequestId;
   method: AccountLogoutRequestMethod;
+  params?: null;
+  [k: string]: unknown | undefined;
+}
+export interface AccountSecuritySetupReadRequest {
+  id: RequestId;
+  method: AccountSecuritySetupReadRequestMethod;
   params?: null;
   [k: string]: unknown | undefined;
 }
@@ -3802,7 +4719,7 @@ export interface AccountRateLimitsReadRequest {
   [k: string]: unknown | undefined;
 }
 /**
- * Usage-read capabilities of the requesting client, never inferred from its experiment arm.
+ * Provider selection and client capabilities for an account rate-limit read.
  */
 export interface GetAccountRateLimitsParams {
   /**
@@ -3813,6 +4730,10 @@ export interface GetAccountRateLimitsParams {
    * The client supports automatic Luna Reserve fallback. For eligible ChatGPT CLI users, allow the backend to record experiment exposure after ordinary usage is blocked.
    */
   supportsLunaReserve?: boolean;
+  /**
+   * Use the loaded thread's provider for this account-wide read. Omit for the default provider.
+   */
+  threadId?: string | null;
   [k: string]: unknown | undefined;
 }
 export interface AccountRateLimitResetCreditConsumeRequest {
@@ -3845,10 +4766,41 @@ export interface GetAccountTokenUsageParams {
   threadId?: string | null;
   [k: string]: unknown | undefined;
 }
+export interface AccountVoiceSettingsReadRequest {
+  id: RequestId;
+  method: AccountVoiceSettingsReadRequestMethod;
+  params?: AccountVoiceSettingsReadParams | null;
+  [k: string]: unknown | undefined;
+}
+export interface AccountVoiceSettingsReadParams {
+  spokenLanguage?: string | null;
+  [k: string]: unknown | undefined;
+}
+export interface AccountVoiceSettingsWriteRequest {
+  id: RequestId;
+  method: AccountVoiceSettingsWriteRequestMethod;
+  params: AccountVoiceSettingsWriteParams;
+  [k: string]: unknown | undefined;
+}
+export interface AccountVoiceSettingsWriteParams {
+  voice: string;
+  [k: string]: unknown | undefined;
+}
 export interface AccountWorkspaceMessagesReadRequest {
   id: RequestId;
   method: AccountWorkspaceMessagesReadRequestMethod;
   params?: null;
+  [k: string]: unknown | undefined;
+}
+export interface AccountOrganizationMessagesDismissRequest {
+  id: RequestId;
+  method: AccountOrganizationMessagesDismissRequestMethod;
+  params: DismissOrganizationMessageParams;
+  [k: string]: unknown | undefined;
+}
+export interface DismissOrganizationMessageParams {
+  messageId: string;
+  scopeId: string;
   [k: string]: unknown | undefined;
 }
 export interface AccountSendAddCreditsNudgeEmailRequest {
@@ -3871,7 +4823,40 @@ export interface FeedbackUploadParams {
   classification: string;
   extraLogFiles?: string[] | null;
   includeLogs?: boolean;
+  /**
+   * Direct CLI /feedback submission requesting access to available model requests and responses through tags.turn_id in threadId. Sharing is best effort and requires includeLogs to be true and the thread to be loaded. tags.turn_id must be the UUID of a turn that is running or in the available recent history.
+   */
+  modelRequestShare?: FeedbackModelRequestShare | null;
   reason?: string | null;
+  tags?: {
+    [k: string]: string | undefined;
+  } | null;
+  threadId?: string | null;
+  [k: string]: unknown | undefined;
+}
+export interface FeedbackModelRequestShare {
+  chatgptAccountId: string;
+  /**
+   * The user and workspace from account/read when the customer opened feedback.
+   */
+  userId: string;
+  [k: string]: unknown | undefined;
+}
+export interface FeedbackSaveRequest {
+  id: RequestId;
+  method: FeedbackSaveRequestMethod;
+  params: FeedbackSaveParams;
+  [k: string]: unknown | undefined;
+}
+export interface FeedbackSaveParams {
+  classification: string;
+  extraLogFiles?: string[] | null;
+  includeLogs?: boolean;
+  reason?: string | null;
+  /**
+   * Absolute, previously unused ZIP path on the app-server host. The caller owns this file, including after a disconnected RPC.
+   */
+  savePath: LegacyAppPathString;
   tags?: {
     [k: string]: string | undefined;
   } | null;
@@ -4223,6 +5208,10 @@ export interface ConfigReadParams {
    * Optional working directory to resolve project config layers. If specified, return the effective config as seen from that directory (i.e., including any project layers between `cwd` and the project/repo root).
    */
   cwd?: string | null;
+  /**
+   * Return an empty `origins` map when only the configuration values are needed.
+   */
+  excludeOrigins?: boolean | null;
   includeLayers?: boolean;
   [k: string]: unknown | undefined;
 }

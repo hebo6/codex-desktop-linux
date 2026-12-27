@@ -121,8 +121,6 @@ export class AppServerInteractionClient {
       case "applyPatchApproval":
       case "execCommandApproval":
         return this.enqueue(request);
-      case "currentTime/read":
-        return { currentTimeAt: Math.floor(Date.now() / 1000) };
       case "item/tool/call":
         return this.rejectUnsupported(request, "dynamic_tool_unregistered", request.params.threadId);
       case "account/chatgptAuthTokens/refresh":

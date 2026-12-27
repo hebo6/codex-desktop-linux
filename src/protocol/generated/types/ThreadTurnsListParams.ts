@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type TurnItemsView = "notLoaded" | "summary" | "full";
 export type SortDirection = "asc" | "desc";
@@ -10,7 +10,11 @@ export interface ThreadTurnsListParams {
    */
   cursor?: string | null;
   /**
-   * How much item detail to include for each returned turn; defaults to summary.
+   * Replace inline images in paginated turn summaries with references. Defaults to false.
+   */
+  deferImages?: boolean;
+  /**
+   * How much item detail to include for each returned turn; defaults to summary. With experimental API enabled, summary turns can also carry saved metadata.
    */
   itemsView?: TurnItemsView | null;
   /**

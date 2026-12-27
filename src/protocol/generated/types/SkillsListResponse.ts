@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 /**
  * A path that is guaranteed to be absolute and normalized (though it is not guaranteed to be canonicalized or exist on the filesystem).
@@ -7,6 +7,7 @@
  * IMPORTANT: When deserializing an `AbsolutePathBuf`, a base path must be set using [AbsolutePathBufGuard::new]. If no base path is set, the deserialization will fail unless the path being deserialized is already absolute.
  */
 export type AbsolutePathBuf = string;
+export type LegacyAppPathString = string;
 export type SkillScope = "user" | "repo" | "system" | "admin";
 
 export interface SkillsListResponse {
@@ -30,7 +31,7 @@ export interface SkillMetadata {
   enabled: boolean;
   interface?: SkillInterface | null;
   name: string;
-  path: AbsolutePathBuf;
+  path: LegacyAppPathString;
   /**
    * Owning plugin ID, matching `PluginSummary.id`, when known.
    */

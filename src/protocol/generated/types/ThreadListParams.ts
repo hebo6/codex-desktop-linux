@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type ThreadListCwdFilter = string | string[];
 export type SortDirection = "asc" | "desc";
@@ -26,6 +26,14 @@ export interface ThreadListParams {
    */
   archived?: boolean | null;
   /**
+   * Return only persistent threads attached to this thread, including empty threads. Mutually exclusive with parentThreadId and ancestorThreadId. Omitting this filter keeps attached threads hidden from ordinary listings.
+   */
+  attachedToThreadId?: string | null;
+  /**
+   * Show local history visible to the current ChatGPT account. Defaults to false.
+   */
+  currentAccountOnly?: boolean;
+  /**
    * Opaque pagination cursor returned by a previous call.
    */
   cursor?: string | null;
@@ -33,6 +41,18 @@ export interface ThreadListParams {
    * Optional cwd filter or filters; when set, only threads whose session cwd exactly matches one of these paths are returned.
    */
   cwd?: ThreadListCwdFilter | null;
+  /**
+   * Thread IDs to exclude before applying the result limit. Up to 100 entries; invalid IDs or a larger list are rejected, never truncated. Send the same exclusions on each page. Omitted, null, or empty means no exclusions.
+   */
+  excludedThreadIds?: string[] | null;
+  /**
+   * Include persistent threads attached to a parent when searching by title.
+   */
+  includeAttachedThreads?: boolean;
+  /**
+   * Restrict results to up to 100 thread IDs before pagination. Omit or send null for unrestricted results. An empty list matches nothing. Exclusions still apply. Repeat the same IDs on each page. The local store uses indexed metadata for this filter.
+   */
+  includedThreadIds?: string[] | null;
   /**
    * Optional page size; defaults to a reasonable server-side value.
    */
@@ -74,7 +94,7 @@ export interface ThreadListParams {
    */
   sourceKinds?: ThreadSourceKind[] | null;
   /**
-   * If true, return from the state DB without scanning JSONL rollouts to repair thread metadata. Omitted or false preserves scan-and-repair behavior.
+   * If true, the local store returns indexed metadata without scanning JSONL rollouts for repairs. Requests with `includedThreadIds` always use indexed metadata.
    */
   useStateDbOnly?: boolean;
   [k: string]: unknown | undefined;

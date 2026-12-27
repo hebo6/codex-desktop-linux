@@ -1,12 +1,13 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 export type ResponseItem =
+  | AdditionalToolsResponseItem
   | MessageResponseItem
   | AgentMessageResponseItem
   | ReasoningResponseItem
@@ -24,6 +25,7 @@ export type ResponseItem =
   | CompactionTriggerResponseItem
   | ContextCompactionResponseItem
   | OtherResponseItem;
+export type AdditionalToolsResponseItemType = "additional_tools";
 export type ContentItem =
   InputTextContentItem | InputImageContentItem | InputAudioContentItem | OutputTextContentItem;
 export type InputTextContentItemType = "input_text";
@@ -34,14 +36,21 @@ export type InputImageContentItem = {
 } & (ImageUrlContentItem | FileIdContentItem);
 export type ImageDetail = "auto" | "low" | "high" | "original";
 export type InputImageContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioContentItem = {
+  type: InputAudioContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlContentItem | FileIdContentItem1);
 export type InputAudioContentItemType = "input_audio";
 export type OutputTextContentItemType = "output_text";
 /**
- * Classifies an assistant message as interim commentary or final answer text.
+ * Classifies assistant text as commentary, a partial answer, or a terminal answer.
  *
  * Providers do not emit this consistently, so callers must treat `None` as "phase unknown" and keep compatibility behavior for legacy models.
  */
-export type MessagePhase = "commentary" | "final_answer";
+export type MessagePhase = "commentary" | "partial_answer" | "final_answer";
 export type MessageResponseItemType = "message";
 export type AgentMessageInputContent =
   InputTextAgentMessageInputContent | EncryptedContentAgentMessageInputContent;
@@ -76,6 +85,13 @@ export type InputImageFunctionCallOutputContentItem = {
   [k: string]: unknown | undefined;
 } & (ImageUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem);
 export type InputImageFunctionCallOutputContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioFunctionCallOutputContentItem = {
+  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem1);
 export type InputAudioFunctionCallOutputContentItemType = "input_audio";
 export type EncryptedContentFunctionCallOutputContentItemType = "encrypted_content";
 export type FunctionCallOutputResponseItemType = "function_call_output";
@@ -173,6 +189,10 @@ export interface ThreadResumeParams {
   sandbox?: SandboxMode | null;
   serviceTier?: string | null;
   threadId: string;
+  /**
+   * Select MCP with true or native web search with false. If Apps is unavailable or managed settings require standalone search, Core uses native routing, including its existing hosted fallback. Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   [k: string]: unknown | undefined;
 }
 export interface GranularAskForApproval {
@@ -185,12 +205,21 @@ export interface GranularAskForApproval {
     [k: string]: unknown | undefined;
   };
 }
+export interface AdditionalToolsResponseItem {
+  id?: string | null;
+  role: string;
+  tools: unknown[];
+  type: AdditionalToolsResponseItemType;
+  [k: string]: unknown | undefined;
+}
 export interface MessageResponseItem {
   content: ContentItem[];
+  encrypted_content?: string | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   phase?: MessagePhase | null;
   role: string;
+  status?: string | null;
   type: MessageResponseItemType;
   [k: string]: unknown | undefined;
 }
@@ -207,12 +236,17 @@ export interface FileIdContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioContentItem {
+export interface AudioUrlContentItem {
   audio_url: string;
-  type: InputAudioContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface OutputTextContentItem {
+  annotations?: unknown[] | null;
+  logprobs?: unknown[] | null;
   text: string;
   type: OutputTextContentItemType;
   [k: string]: unknown | undefined;
@@ -275,6 +309,7 @@ export interface LocalShellCallResponseItem {
    * Set when using the Responses API.
    */
   call_id?: string | null;
+  encrypted_content?: string | null;
   /**
    * Legacy id field retained for compatibility with older payloads.
    */
@@ -298,17 +333,20 @@ export interface ExecLocalShellAction {
 export interface FunctionCallResponseItem {
   arguments: string;
   call_id: string;
+  encrypted_content?: string | null;
   encrypted_function_args?: string[] | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   name: string;
   namespace?: string | null;
+  status?: string | null;
   type: FunctionCallResponseItemType;
   [k: string]: unknown | undefined;
 }
 export interface ToolSearchCallResponseItem {
   arguments: unknown;
   call_id?: string | null;
+  encrypted_content?: string | null;
   execution: string;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
@@ -339,9 +377,12 @@ export interface FileIdFunctionCallOutputContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioFunctionCallOutputContentItem {
+export interface AudioUrlFunctionCallOutputContentItem {
   audio_url: string;
-  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdFunctionCallOutputContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface EncryptedContentFunctionCallOutputContentItem {
@@ -351,6 +392,7 @@ export interface EncryptedContentFunctionCallOutputContentItem {
 }
 export interface CustomToolCallResponseItem {
   call_id: string;
+  encrypted_content?: string | null;
   id?: string | null;
   input: string;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
@@ -381,6 +423,7 @@ export interface ToolSearchOutputResponseItem {
 }
 export interface WebSearchCallResponseItem {
   action?: ResponsesApiWebSearchAction | null;
+  encrypted_content?: string | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   status?: string | null;
@@ -409,6 +452,7 @@ export interface OtherResponsesApiWebSearchAction {
   [k: string]: unknown | undefined;
 }
 export interface ImageGenerationCallResponseItem {
+  encrypted_content?: string | null;
   id?: string | null;
   internal_chat_message_metadata_passthrough?: InternalChatMessageMetadataPassthrough | null;
   result: string;

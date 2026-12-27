@@ -1,10 +1,15 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 /**
- * Requested cyber treatment for a ChatGPT-authenticated Codex turn. Authorization and model-tier restrictions remain server-owned.
+ * Requested cyber treatment for an OpenAI model turn. Authorization and model-tier restrictions remain server-owned.
  */
 export type CyberAccessProgram = "standard" | "daybreakBlue" | "daybreakRed";
+/**
+ * Server-resolved Daybreak availability for this caller and model.
+ */
+export type DaybreakAvailability =
+  "available" | "enrollmentRequired" | "unavailableForModel" | "default";
 /**
  * A non-empty reasoning effort value advertised by the model.
  */
@@ -68,13 +73,17 @@ export interface ModelAvailabilityNux {
   [k: string]: unknown | undefined;
 }
 /**
- * Caller-specific explicit access programs advertised by model discovery.
+ * Caller-specific access programs and Daybreak availability from model discovery.
  */
 export interface ModelAccessPrograms {
   /**
    * Accepted explicit selections.
    */
   cyber: CyberAccessProgram[];
+  /**
+   * Server-resolved Daybreak availability for this caller and model.
+   */
+  daybreakAvailability?: DaybreakAvailability & string;
   [k: string]: unknown | undefined;
 }
 export interface ModelServiceTier {

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { AppServerThreadClient } from "../appServer";
-import type { Turn } from "../protocol/generated/types/ThreadTurnsListResponse";
+import type { ThreadTurnsListResponse } from "../protocol/generated";
 import type { SubAgentStatus } from "./subAgentState";
+
+type Turn = ThreadTurnsListResponse["data"][number];
 
 export type SubAgentDetailsClient = Pick<AppServerThreadClient, "listLatestThreadTurn">;
 

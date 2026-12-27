@@ -1,10 +1,9 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 export const KNOWN_SERVER_REQUEST_METHODS = [
   "account/chatgptAuthTokens/refresh",
   "applyPatchApproval",
   "attestation/generate",
-  "currentTime/read",
   "execCommandApproval",
   "item/commandExecution/requestApproval",
   "item/fileChange/requestApproval",
@@ -79,8 +78,10 @@ export const KNOWN_SERVER_NOTIFICATION_METHODS = [
   "thread/goal/cleared",
   "thread/goal/updated",
   "thread/name/updated",
+  "thread/prediction/updated",
   "thread/project/updated",
   "thread/queue/changed",
+  "thread/readState/changed",
   "thread/realtime/closed",
   "thread/realtime/error",
   "thread/realtime/item/completed",
@@ -93,6 +94,9 @@ export const KNOWN_SERVER_NOTIFICATION_METHODS = [
   "thread/realtime/transcript/delta",
   "thread/realtime/transcript/done",
   "thread/reverted",
+  "thread/sample/textDelta",
+  "thread/search/partial",
+  "thread/section/changed",
   "thread/settings/updated",
   "thread/started",
   "thread/status/changed",

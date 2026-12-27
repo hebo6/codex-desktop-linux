@@ -1,9 +1,9 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 /**
@@ -28,6 +28,10 @@ export interface ThreadForkParams {
    * Override where approval requests are routed for review on this thread and subsequent turns.
    */
   approvalsReviewer?: ApprovalsReviewer | null;
+  /**
+   * Persist the fork as an attached thread of its resolved source, hidden from ordinary lists. The source cannot be deleted while attached threads exist. Requires a paginated source and local storage; incompatible with ephemeral and deferGoalContinuation. Omitted or false creates an ordinary fork.
+   */
+  attachToSource?: boolean;
   baseInstructions?: string | null;
   /**
    * Optional turn id to fork before, excluding that turn and all later turns. Cannot be combined with `last_turn_id`.
@@ -47,6 +51,14 @@ export interface ThreadForkParams {
    * When true, return only thread metadata and live fork state without populating `thread.turns`. This is useful when the client plans to call `thread/turns/list` immediately after forking. Full-history hydration is deprecated for paginated threads; use this with `thread/turns/list` and `thread/items/list` instead.
    */
   excludeTurns?: boolean;
+  /**
+   * Disable MCP servers in prediction mode when the inherited window uses incremental tools on Responses Lite. Requires `experimentalPredictionMode: true`.
+   */
+  experimentalDisablePredictionMcp?: boolean;
+  /**
+   * Start from the loaded parent's effective config, tools, environments, and persisted history to maximize prompt-cache reuse. Requires a loaded, persisted parent and `ephemeral: true`. Enables `features.reasoning_effort_override` on the fork. Only `config.thread_unload_delay_secs` may override the inherited config. Cannot be combined with `path`, `lastTurnId`, or `beforeTurnId`.
+   */
+  experimentalPredictionMode?: boolean;
   /**
    * Optional last turn id to fork through, inclusive.
    *
@@ -77,6 +89,10 @@ export interface ThreadForkParams {
    * Optional client-supplied analytics source classification for this forked thread.
    */
   threadSource?: ThreadSource | null;
+  /**
+   * Select MCP with true or native web search with false. If Apps is unavailable or managed settings require standalone search, Core uses native routing, including its existing hosted fallback. Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   [k: string]: unknown | undefined;
 }
 export interface GranularAskForApproval {

@@ -76,7 +76,7 @@ describe("useSubAgents", () => {
     });
     act(() => {
       client.emit({ method: "turn/completed", params: {
-        threadId: ROOT.id, turn: turns("completed").data[0]!,
+        threadId: ROOT.id, turn: { id: "turn", items: [], itemsView: "notLoaded", status: "completed" },
       } });
       client.status("child", { type: "active", activeFlags: ["waitingOnApproval"] });
     });

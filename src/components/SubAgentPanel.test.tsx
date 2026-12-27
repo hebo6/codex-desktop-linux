@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SubAgentSummary } from "../app/subAgentState";
 import { useSubAgentDetails, type SubAgentDetailsClient } from "../app/useSubAgentDetails";
-import type { Turn } from "../protocol/generated/types/ThreadTurnsListResponse";
+import type { ThreadTurnsListResponse } from "../protocol/generated";
 import { ComposerAccessoryPanel } from "./ComposerAccessoryPanel";
 import { SubAgentPanel } from "./SubAgentPanel";
+
+type Turn = ThreadTurnsListResponse["data"][number];
 
 vi.mock("../app/useSubAgentDetails", () => ({ useSubAgentDetails: vi.fn() }));
 

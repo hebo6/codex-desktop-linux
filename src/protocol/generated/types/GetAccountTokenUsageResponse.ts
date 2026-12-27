@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export interface GetAccountTokenUsageResponse {
   dailyUsageBuckets?: AccountTokenUsageDailyBucket[] | null;
@@ -27,6 +27,10 @@ export interface ThreadUsage {
   estimatedUsageCreditsMicros: number;
   estimatedUsageUsdMicros?: number | null;
   groups: ThreadUsageBreakdownGroup[];
+  /**
+   * Native dollar usage, independent of credit estimates. None means unknown, not zero.
+   */
+  nativeUsageUsdMicros?: number | null;
   threadId: string;
   [k: string]: unknown | undefined;
 }

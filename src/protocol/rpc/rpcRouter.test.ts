@@ -167,7 +167,7 @@ class StrictBoundary implements ProtocolBoundary {
     message: JSONRPCMessage,
   ): MethodValidationResult<ServerRequest> {
     const record = recordOf(message);
-    if (record?.method !== "currentTime/read") {
+    if (record?.method !== "item/fileChange/requestApproval") {
       return { kind: "unknown_method", validation: SAFE_UNKNOWN_METHOD };
     }
 
@@ -872,17 +872,17 @@ describe("RpcRouter 入站路由", () => {
     const epoch = router.open(writer);
     await establishConnection(router, writer, epoch);
     writer.messages.length = 0;
-    router.registerServerRequestHandler("currentTime/read", (request) => {
+    router.registerServerRequestHandler("item/fileChange/requestApproval", (request) => {
       const params = recordOf(recordOf(request)?.params);
       if (params?.threadId === "throw") {
         throw new Error("private handler detail");
       }
-      return { unixSeconds: 123 };
+      return { decision: "accept" };
     });
 
     await router.handleIncoming(epoch, {
       id: 1,
-      method: "currentTime/read",
+      method: "item/fileChange/requestApproval",
       params: { threadId: "thread-1" },
     });
     await router.handleIncoming(epoch, {
@@ -892,27 +892,27 @@ describe("RpcRouter 入站路由", () => {
     });
     await router.handleIncoming(epoch, {
       id: 3,
-      method: "currentTime/read",
+      method: "item/fileChange/requestApproval",
       params: { threadId: 3 },
     });
     await router.handleIncoming(epoch, {
       id: 4,
-      method: "currentTime/read",
+      method: "item/fileChange/requestApproval",
       params: { threadId: "throw" },
     });
     const remove = router.registerServerRequestHandler(
-      "currentTime/read",
+      "item/fileChange/requestApproval",
       () => ({ unused: true }),
     );
     remove();
     await router.handleIncoming(epoch, {
       id: 5,
-      method: "currentTime/read",
+      method: "item/fileChange/requestApproval",
       params: { threadId: "unimplemented" },
     });
 
     expect(writer.messages).toEqual([
-      { id: 1, result: { unixSeconds: 123 } },
+      { id: 1, result: { decision: "accept" } },
       {
         id: "DO_NOT_LOG_SERVER_ID",
         error: { code: -32601, message: "Method not found" },
@@ -943,12 +943,12 @@ describe("RpcRouter 入站路由", () => {
     const epoch = router.open(writer);
     await establishConnection(router, writer, epoch);
     writer.messages.length = 0;
-    router.registerServerRequestHandler("currentTime/read", () => {
+    router.registerServerRequestHandler("item/fileChange/requestApproval", () => {
       throw new RpcServerRequestError(-32601, "客户端不支持该能力");
     });
 
     await router.handleIncoming(epoch, {
-      id: "safe-error", method: "currentTime/read", params: { threadId: "thread-1" },
+      id: "safe-error", method: "item/fileChange/requestApproval", params: { threadId: "thread-1" },
     });
 
     expect(writer.messages).toEqual([{
@@ -956,7 +956,7 @@ describe("RpcRouter 入站路由", () => {
     }]);
     expect(diagnostics).toContainEqual({
       code: "server_request_handler_failed", direction: "inbound", epoch,
-      method: "currentTime/read", errorCode: -32601,
+      method: "item/fileChange/requestApproval", errorCode: -32601,
     });
     expect(JSON.stringify(diagnostics)).not.toContain("客户端不支持该能力");
   });
@@ -998,7 +998,7 @@ describe("RpcRouter 入站路由", () => {
     const epoch = router.open(writer);
     await establishConnection(router, writer, epoch);
     writer.messages.length = 0;
-    router.registerServerRequestHandler("currentTime/read", () => ({ unixSeconds: 1 }));
+    router.registerServerRequestHandler("item/fileChange/requestApproval", () => ({ decision: "accept" }));
     const pending = router.sendRequest({
       method: "thread/read",
       validateResult: stringResult,
@@ -1008,21 +1008,21 @@ describe("RpcRouter 入站路由", () => {
 
     await expect(router.handleIncoming(epoch, {
       id: "external-id",
-      method: "currentTime/read",
+      method: "item/fileChange/requestApproval",
       params: { threadId: "thread-1" },
     })).resolves.toBeUndefined();
     await expect(taskFailed).resolves.toBe(epoch);
     await pendingRejected;
     expect(writer.messages).toEqual([
       expect.objectContaining({ method: "thread/read" }),
-      { id: "external-id", result: { unixSeconds: 1 } },
+      { id: "external-id", result: { decision: "accept" } },
     ]);
     expect(diagnostics).toEqual([
       {
         code: "write_failed",
         direction: "outbound",
         epoch,
-        method: "currentTime/read",
+        method: "item/fileChange/requestApproval",
       },
     ]);
     expect(() =>
@@ -1072,19 +1072,19 @@ describe("RpcRouter 入站路由", () => {
     firstWriter.messages.length = 0;
     let resolveApproval!: (result: unknown) => void;
     let rejectApproval!: (error: Error) => void;
-    router.registerServerRequestHandler("currentTime/read", (request) => new Promise((resolve, reject) => {
+    router.registerServerRequestHandler("item/fileChange/requestApproval", (request) => new Promise((resolve, reject) => {
       if (request.id === "resolve") resolveApproval = resolve;
       else rejectApproval = reject;
     }));
-    await router.handleIncoming(firstEpoch, { id: "resolve", method: "currentTime/read", params: { threadId: "thread-1" } });
-    await router.handleIncoming(firstEpoch, { id: "reject", method: "currentTime/read", params: { threadId: "thread-1" } });
+    await router.handleIncoming(firstEpoch, { id: "resolve", method: "item/fileChange/requestApproval", params: { threadId: "thread-1" } });
+    await router.handleIncoming(firstEpoch, { id: "reject", method: "item/fileChange/requestApproval", params: { threadId: "thread-1" } });
     router.close(firstEpoch);
     const secondWriter = new RecordingWriter();
     const secondEpoch = router.open(secondWriter);
     await establishConnection(router, secondWriter, secondEpoch);
     secondWriter.messages.length = 0;
 
-    resolveApproval({ currentTimeAt: 1 });
+    resolveApproval({ decision: "accept" });
     rejectApproval(new Error("private old error"));
     await flushMicrotasks();
     expect(firstWriter.messages).toEqual([]);
@@ -1100,20 +1100,20 @@ describe("RpcRouter 入站路由", () => {
     writer.messages.length = 0;
     let release!: (result: unknown) => void;
     const handled: Array<string | number> = [];
-    router.registerServerRequestHandler("currentTime/read", (request) => {
+    router.registerServerRequestHandler("item/fileChange/requestApproval", (request) => {
       handled.push(request.id);
       return new Promise((resolve) => { release = resolve; });
     });
-    await router.handleIncoming(epoch, { id: 1, method: "currentTime/read", params: { threadId: "thread-1" } });
-    await router.handleIncoming(epoch, { id: 2, method: "currentTime/read", params: { threadId: "thread-1" } });
+    await router.handleIncoming(epoch, { id: 1, method: "item/fileChange/requestApproval", params: { threadId: "thread-1" } });
+    await router.handleIncoming(epoch, { id: 2, method: "item/fileChange/requestApproval", params: { threadId: "thread-1" } });
     expect(handled).toEqual([1]);
     expect(writer.messages).toEqual([{ id: 2, error: { code: -32000, message: "Too many pending client requests" } }]);
     expect(diagnostics).toContainEqual({ code: "server_request_handler_failed", direction: "inbound", epoch, errorCode: -32000 });
-    release({ currentTimeAt: 1 });
+    release({ decision: "accept" });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await router.handleIncoming(epoch, { id: 3, method: "currentTime/read", params: { threadId: "thread-1" } });
+    await router.handleIncoming(epoch, { id: 3, method: "item/fileChange/requestApproval", params: { threadId: "thread-1" } });
     expect(handled).toEqual([1, 3]);
-    release({ currentTimeAt: 2 });
+    release({ decision: "decline" });
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
@@ -1131,17 +1131,17 @@ describe("RpcRouter 入站路由", () => {
     writer.messages.length = 0;
     let release!: (result: unknown) => void;
     let handled = 0;
-    router.registerServerRequestHandler("currentTime/read", () => {
+    router.registerServerRequestHandler("item/fileChange/requestApproval", () => {
       handled += 1;
       return new Promise((resolve) => { release = resolve; });
     });
-    const request = { id: "approval", method: "currentTime/read", params: { threadId: "thread-1" } };
+    const request = { id: "approval", method: "item/fileChange/requestApproval", params: { threadId: "thread-1" } };
     await router.handleIncoming(epoch, request);
     await router.handleIncoming(epoch, request);
     expect(handled).toBe(1);
     expect(failedEpochs).toEqual([epoch]);
     expect(diagnostics).toContainEqual({ code: "invalid_server_request", direction: "inbound", epoch, errorCode: -32600 });
-    release({ currentTimeAt: 1 });
+    release({ decision: "accept" });
     await flushMicrotasks();
     expect(writer.messages).toEqual([]);
     expect(() => router.sendRequest({ method: "thread/list", validateResult: stringResult })).toThrow(RpcConnectionError);

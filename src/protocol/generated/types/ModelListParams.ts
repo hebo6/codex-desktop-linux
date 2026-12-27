@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export interface ModelListParams {
   /**
@@ -14,5 +14,9 @@ export interface ModelListParams {
    * Optional page size; defaults to a reasonable server-side value.
    */
   limit?: number | null;
+  /**
+   * List models for this configured provider instead of the app-server default.
+   */
+  modelProvider?: string | null;
   [k: string]: unknown | undefined;
 }

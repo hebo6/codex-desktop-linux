@@ -1,9 +1,9 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type AskForApproval = ("untrusted" | "on-request" | "never") | GranularAskForApproval;
 /**
- * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
+ * Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 export type ForcedLoginMethod = "chatgpt" | "api";
@@ -11,6 +11,7 @@ export type SandboxMode = "read-only" | "workspace-write" | "danger-full-access"
 export type WebSearchMode = "disabled" | "cached" | "indexed" | "live";
 export type WindowsSandboxImplementation = "elevated" | "unelevated" | "mxc";
 export type NetworkDomainPermission = ("allow" | "deny") | undefined;
+export type LegacyAppPathString = string;
 export type AllowDenyRequirement = "allow" | "deny";
 export type BrowserUseAccessApprovalLifetime = "turn" | "thread";
 export type CliAuthCredentialsStoreMode = "file" | "keyring" | "auto" | "ephemeral";
@@ -20,6 +21,7 @@ export type ConfiguredHookHandler =
   | McpToolConfiguredHookHandler
   | PromptConfiguredHookHandler
   | AgentConfiguredHookHandler;
+export type ConfiguredHookFailurePolicy = "continue" | "block";
 export type CommandConfiguredHookHandlerType = "command";
 export type McpToolConfiguredHookHandlerType = "mcp_tool";
 export type PromptConfiguredHookHandlerType = "prompt";
@@ -29,18 +31,29 @@ export type AgentConfiguredHookHandlerType = "agent";
  */
 export type ReasoningEffort = string;
 export type NetworkUnixSocketPermission = ("allow" | "deny") | undefined;
+export type OtelExporter =
+  ("none" | "statsig") | "gateway" | OtlpHttpOtelExporter | OtlpGrpcOtelExporter;
+export type OtelHttpProtocol = "binary" | "json";
 
 export interface ConfigRequirementsReadResponse {
   /**
    * Null if no requirements are configured (e.g. no requirements.toml/MDM entries).
    */
   requirements?: ConfigRequirements | null;
+  /**
+   * Whether Fast and Ultra Fast requirements are enforced independently. Older servers omit this field and use Fast mode as a shared speed gate.
+   */
+  supportsIndependentSpeedModes?: boolean | null;
   [k: string]: unknown | undefined;
 }
 export interface ConfigRequirements {
   additionalDeveloperInstructions?: string | null;
   allowAppshots?: boolean | null;
   allowBrowserAndComputerUse?: boolean | null;
+  /**
+   * Whether managed requirements allow local Codex sessions. Defaults to true, including when an older server omits this field.
+   */
+  allowLocal?: boolean;
   allowLoginShell?: boolean | null;
   allowManagedHooksOnly?: boolean | null;
   allowRemoteControl?: boolean | null;
@@ -50,6 +63,10 @@ export interface ConfigRequirements {
    * Effective login methods after managed, forced-login, and workspace restrictions. An empty list permits no login method. Older servers may omit this field.
    */
   allowedLoginMethods?: ForcedLoginMethod[] | null;
+  /**
+   * Permitted inference provider IDs. An empty list permits no inference.
+   */
+  allowedModelProviders?: string[] | null;
   allowedPermissionProfiles?: {
     [k: string]: boolean | undefined;
   } | null;
@@ -85,7 +102,12 @@ export interface ConfigRequirements {
   } | null;
   models?: ModelsRequirements | null;
   network?: NetworkRequirements | null;
+  otel?: OtelRequirements | null;
   sqliteHome?: string | null;
+  /**
+   * Managed workspace announcements in display order.
+   */
+  workspaceAnnouncements?: WorkspaceAnnouncement[] | null;
   [k: string]: unknown | undefined;
 }
 export interface GranularAskForApproval {
@@ -100,6 +122,7 @@ export interface GranularAskForApproval {
 }
 export interface ApplicationRequirements {
   network?: ApplicationNetworkRequirements | null;
+  storage?: ApplicationStorageRequirements | null;
   [k: string]: unknown | undefined;
 }
 export interface ApplicationNetworkRequirements {
@@ -110,6 +133,14 @@ export interface ApplicationNetworkRequirements {
    * When enabled, only explicitly allowed exact domains may be contacted.
    */
   enabled: boolean;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Managed storage settings for new Desktop workspaces, not filesystem access restrictions.
+ */
+export interface ApplicationStorageRequirements {
+  defaultProjectParent?: LegacyAppPathString | null;
+  projectlessWorkspaceRoot?: LegacyAppPathString | null;
   [k: string]: unknown | undefined;
 }
 export interface AutoReviewRequirements {
@@ -123,6 +154,7 @@ export interface BrowserUseRequirements {
   allowWebmcp?: boolean | null;
   defaultOriginPolicy?: BrowserUseOriginPolicy | null;
   disableAutoReview?: boolean | null;
+  extension?: BrowserUseExtensionRequirements | null;
   origins?: {
     [k: string]: BrowserUseOriginPolicy;
   } | null;
@@ -136,6 +168,15 @@ export interface BrowserUseOriginPolicy {
   fullCdpAccess?: AllowDenyRequirement | null;
   persistentApproval?: boolean | null;
   uploads?: AllowDenyRequirement | null;
+  [k: string]: unknown | undefined;
+}
+export interface BrowserUseExtensionRequirements {
+  requestHeaders?: RequestHeader[] | null;
+  [k: string]: unknown | undefined;
+}
+export interface RequestHeader {
+  name: string;
+  value: string;
   [k: string]: unknown | undefined;
 }
 export interface ComputerUseRequirements {
@@ -174,8 +215,10 @@ export interface ManagedHooksRequirements {
   Interrupt?: ConfiguredHookMatcherGroup[];
   PermissionRequest: ConfiguredHookMatcherGroup[];
   PostCompact: ConfiguredHookMatcherGroup[];
+  PostModelRequest?: ConfiguredHookMatcherGroup[];
   PostToolUse: ConfiguredHookMatcherGroup[];
   PreCompact: ConfiguredHookMatcherGroup[];
+  PreModelRequest?: ConfiguredHookMatcherGroup[];
   PreToolUse: ConfiguredHookMatcherGroup[];
   SessionEnd?: ConfiguredHookMatcherGroup[];
   SessionStart: ConfiguredHookMatcherGroup[];
@@ -200,15 +243,29 @@ export interface CommandConfiguredHookHandler {
   async: boolean;
   command: string;
   commandWindows?: string | null;
+  /**
+   * Request authoritative workspace roots in supported hook events.
+   */
+  includeWorkspaceRoots?: boolean;
+  onFailure?: ConfiguredHookFailurePolicy | null;
   statusMessage?: string | null;
   timeoutSec?: number | null;
   type: CommandConfiguredHookHandlerType;
   [k: string]: unknown | undefined;
 }
 export interface McpToolConfiguredHookHandler {
+  /**
+   * Approximate token threshold for spilling plaintext `additionalContext` to disk. Defaults to 2,500. For MCP hooks, `0` and values above 10,000 trigger a warning and use 10,000. Command hooks can disable spilling with `0` or set a higher threshold. The MCP ceiling mirrors the current default tool-output budget and may change in the future. Encrypted hook output has a separate byte limit.
+   */
+  additionalContextLimit?: number | null;
+  /**
+   * Request authoritative workspace roots in supported hook events.
+   */
+  includeWorkspaceRoots?: boolean;
   input: {
     [k: string]: unknown | undefined;
   };
+  onFailure?: ConfiguredHookFailurePolicy | null;
   server: string;
   statusMessage?: string | null;
   timeoutSec?: number | null;
@@ -256,7 +313,7 @@ export interface NetworkRequirements {
    */
   deniedDomains?: string[] | null;
   /**
-   * Canonical network permission map for `experimental_network`.
+   * Canonical managed network permission map.
    */
   domains?: {
     [k: string]: NetworkDomainPermission | undefined;
@@ -267,12 +324,87 @@ export interface NetworkRequirements {
    * When true, only managed allowlist entries are respected while managed network enforcement is active.
    */
   managedAllowedDomainsOnly?: boolean | null;
+  /**
+   * Host patterns routed to network approval before ordinary allow rules.
+   */
+  reviewDomains?: string[] | null;
   socksPort?: number | null;
   /**
-   * Canonical unix socket permission map for `experimental_network`.
+   * Canonical managed unix socket permission map.
    */
   unixSockets?: {
     [k: string]: NetworkUnixSocketPermission | undefined;
   } | null;
+  [k: string]: unknown | undefined;
+}
+export interface OtelRequirements {
+  environment?: string | null;
+  exporter?: OtelExporter | null;
+  headers_helper?: string | null;
+  headers_helper_refresh_interval_ms?: number | null;
+  log_agent_responses?: boolean | null;
+  log_guardian_assessments?: boolean | null;
+  log_sse_deltas?: boolean | null;
+  log_user_prompt?: boolean | null;
+  metrics_exporter?: OtelExporter | null;
+  resource_attributes?: {
+    [k: string]: string | undefined;
+  } | null;
+  span_attributes?: {
+    [k: string]: string | undefined;
+  } | null;
+  tool_result?: OtelToolResultLogConfig | null;
+  trace_exporter?: OtelExporter | null;
+  tracestate?: {
+    [k: string]:
+      | {
+          [k: string]: string | undefined;
+        }
+      | undefined;
+  } | null;
+  [k: string]: unknown | undefined;
+}
+export interface OtlpHttpOtelExporter {
+  "otlp-http": {
+    endpoint: string;
+    /**
+     * Header names are retained; values are redacted by the server.
+     */
+    headers: {
+      [k: string]: string | undefined;
+    };
+    protocol: OtelHttpProtocol;
+    tls?: OtelTlsConfig | null;
+    [k: string]: unknown | undefined;
+  };
+}
+export interface OtelTlsConfig {
+  "ca-certificate"?: string | null;
+  "client-certificate"?: string | null;
+  "client-private-key"?: string | null;
+  [k: string]: unknown | undefined;
+}
+export interface OtlpGrpcOtelExporter {
+  "otlp-grpc": {
+    endpoint: string;
+    /**
+     * Header names are retained; values are redacted by the server.
+     */
+    headers: {
+      [k: string]: string | undefined;
+    };
+    tls?: OtelTlsConfig | null;
+    [k: string]: unknown | undefined;
+  };
+}
+export interface OtelToolResultLogConfig {
+  max_bytes: number;
+  [k: string]: unknown | undefined;
+}
+export interface WorkspaceAnnouncement {
+  buttonLabel?: string | null;
+  id: string;
+  message: string;
+  title?: string | null;
   [k: string]: unknown | undefined;
 }

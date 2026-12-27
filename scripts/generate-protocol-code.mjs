@@ -375,6 +375,7 @@ const numericFormats = Object.freeze({
   int32: { minimum: -2_147_483_648, maximum: 2_147_483_647 },
   int64: { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
   uint: { minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  uint8: { minimum: 0, maximum: 255 },
   uint16: { minimum: 0, maximum: 65_535 },
   uint32: { minimum: 0, maximum: 4_294_967_295 },
   uint64: { minimum: 0, maximum: Number.MAX_SAFE_INTEGER },

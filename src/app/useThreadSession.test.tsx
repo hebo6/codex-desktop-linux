@@ -114,21 +114,23 @@ describe("useThreadSession", () => {
   });
 
   it("先恢复回合摘要，再按点击逐页加载对应回合项目", async () => {
+    type ResumeTurn = ThreadResumeResponse["thread"]["turns"][number];
+    type ResumeItem = ResumeTurn["items"][number];
     const userMessage = (id: string, text: string) => ({
       content: [{ text, type: "text" as const }],
       id,
       type: "userMessage" as const,
-    }) satisfies ThreadItemsListResponse["data"][number]["item"];
+    }) satisfies ResumeItem;
     const agentMessage = {
       id: "agent-3",
       phase: "final_answer",
       text: "已完成",
       type: "agentMessage",
-    } satisfies ThreadItemsListResponse["data"][number]["item"];
+    } satisfies ResumeItem;
     const turn = (
       id: string,
-      items: ThreadTurnsListResponse["data"][number]["items"] = [],
-    ): ThreadTurnsListResponse["data"][number] => ({
+      items: ResumeTurn["items"] = [],
+    ): ResumeTurn => ({
       id,
       items,
       itemsView: "summary",

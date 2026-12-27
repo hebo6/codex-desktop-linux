@@ -1,7 +1,7 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
-export type ReviewDelivery = "inline" | "detached";
+export type ReviewDelivery = "inline";
 export type ReviewTarget =
   UncommittedChangesReviewTarget | BaseBranchReviewTarget | CommitReviewTarget | CustomReviewTarget;
 export type UncommittedChangesReviewTargetType = "uncommittedChanges";
@@ -11,7 +11,7 @@ export type CustomReviewTargetType = "custom";
 
 export interface ReviewStartParams {
   /**
-   * Where to run the review: inline (default) on the current thread or detached on a new thread (returned in `reviewThreadId`). Detached delivery is deprecated and emits `deprecationNotice`. Use `thread/start` followed by an inline review for a separate review thread.
+   * Reviews run inline on the supplied thread. Omit this field or pass `inline`. To review on a separate thread, start a thread first and use its id.
    */
   delivery?: ReviewDelivery | null;
   target: ReviewTarget;

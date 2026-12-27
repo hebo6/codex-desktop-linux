@@ -399,13 +399,6 @@
       "params": {}
     },
     {
-      "id": "server-9",
-      "method": "currentTime/read",
-      "params": {
-        "threadId": "thread-redacted"
-      }
-    },
-    {
       "id": "server-10",
       "method": "applyPatchApproval",
       "params": {

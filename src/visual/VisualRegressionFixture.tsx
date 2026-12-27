@@ -319,7 +319,7 @@ function createThread(
   id: string,
   preview: string,
   recencyIndex: number,
-  turns: readonly ThreadTurn[] = [],
+  turns: readonly ThreadSummary["turns"][number][] = [],
 ): ThreadSummary {
   return {
     cliVersion: "0.144.0",

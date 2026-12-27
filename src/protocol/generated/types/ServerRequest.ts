@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 /**
  * Request initiated from the server and sent to the client.
@@ -13,7 +13,6 @@ export type ServerRequest =
   | ItemToolCallRequest
   | AccountChatgptAuthTokensRefreshRequest
   | AttestationGenerateRequest
-  | CurrentTimeReadRequest
   | ApplyPatchApprovalRequest
   | ExecCommandApprovalRequest;
 export type RequestId = string | number;
@@ -54,12 +53,16 @@ export type UnknownCommandActionType = "unknown";
 /**
  * Distinguishes a command approval from input sent to an existing terminal.
  */
-export type CommandExecutionApprovalKind = "command" | "writeStdin";
+export type CommandExecutionApprovalKind = ("command" | "writeStdin") | "humanCommand";
 export type NetworkApprovalProtocol = "http" | "https" | "socks5Tcp" | "socks5Udp";
 export type ItemFileChangeRequestApprovalRequestMethod = "item/fileChange/requestApproval";
 export type ItemToolRequestUserInputRequestMethod = "item/tool/requestUserInput";
 export type McpServerElicitationRequestRequestMethod = "mcpServer/elicitation/request";
 export type McpServerElicitationRequestParams = {
+  /**
+   * Registration scope, not necessarily the server's execution environment.
+   */
+  environmentId?: string | null;
   serverName: string;
   threadId: string;
   /**
@@ -132,10 +135,10 @@ export type McpElicitationBooleanType = "boolean";
 export type McpElicitationObjectType = "object";
 export type ItemPermissionsRequestApprovalRequestMethod = "item/permissions/requestApproval";
 export type ItemToolCallRequestMethod = "item/tool/call";
+export type DynamicToolResultFormat = "structuredContent";
 export type AccountChatgptAuthTokensRefreshRequestMethod = "account/chatgptAuthTokens/refresh";
 export type ChatgptAuthTokensRefreshReason = "unauthorized";
 export type AttestationGenerateRequestMethod = "attestation/generate";
-export type CurrentTimeReadRequestMethod = "currentTime/read";
 export type ApplyPatchApprovalRequestMethod = "applyPatchApproval";
 export type ThreadId = string;
 export type FileChange = (AddFileChange | DeleteFileChange | UpdateFileChange) | undefined;
@@ -167,7 +170,7 @@ export interface CommandExecutionRequestApprovalParams {
   /**
    * Unique identifier for this specific approval callback.
    *
-   * For regular shell/unified_exec approvals, this is null.
+   * A regular initial command approval uses null. A sandbox retry keeps the same `itemId` and gets its own opaque `approvalId`.
    *
    * For zsh-exec-bridge subcommand approvals, multiple callbacks can belong to one parent `itemId`, so `approvalId` is a distinct opaque callback id (a UUID) used to disambiguate routing. Stdin approvals also use a distinct callback id; inspect `kind` to distinguish them.
    */
@@ -547,6 +550,10 @@ export interface DynamicToolCallParams {
   arguments: unknown;
   callId: string;
   namespace?: string | null;
+  /**
+   * Optional response format supported by the runtime serving this call.
+   */
+  supportedResultFormat?: DynamicToolResultFormat | null;
   threadId: string;
   tool: string;
   turnId: string;
@@ -580,19 +587,6 @@ export interface AttestationGenerateRequest {
   [k: string]: unknown | undefined;
 }
 export interface AttestationGenerateParams {
-  [k: string]: unknown | undefined;
-}
-/**
- * Read the current time from an external clock owned by the client.
- */
-export interface CurrentTimeReadRequest {
-  id: RequestId;
-  method: CurrentTimeReadRequestMethod;
-  params: CurrentTimeReadParams;
-  [k: string]: unknown | undefined;
-}
-export interface CurrentTimeReadParams {
-  threadId: string;
   [k: string]: unknown | undefined;
 }
 /**

@@ -1683,6 +1683,8 @@ fn is_global_thread_notification(method: &str) -> bool {
             | "thread/name/updated"
             | "thread/reverted"
             | "thread/project/updated"
+            | "thread/readState/changed"
+            | "thread/section/changed"
             | "thread/goal/updated"
             | "thread/goal/cleared"
     )
@@ -2666,9 +2668,12 @@ mod tests {
 
         for (method, global) in [
             ("thread/project/updated", true),
+            ("thread/readState/changed", true),
+            ("thread/section/changed", true),
             ("thread/goal/updated", true),
             ("thread/goal/cleared", true),
             ("thread/reverted", true),
+            ("thread/prediction/updated", false),
             ("thread/queue/changed", false),
             ("thread/settings/updated", false),
         ] {

@@ -78,8 +78,10 @@ export const SERVER_NOTIFICATION_POLICIES = {
   "thread/goal/cleared": policy("serverEvents", "清除目标快照", "thread/goal/get"),
   "thread/goal/updated": policy("serverEvents", "替换目标、预算与用量快照", "thread/goal/get"),
   "thread/name/updated": policy("conversation", "替换会话名称", "thread/read"),
+  "thread/prediction/updated": policy("serverEvents", "按会话和来源回合记录预测建议结果", transient),
   "thread/project/updated": policy("serverEvents", "替换项目归属，null表示解除关联", "thread/read"),
   "thread/queue/changed": policy("serverEvents", "递增队列版本并查询全量队列", "thread/queue/list"),
+  "thread/readState/changed": policy("serverEvents", "记录会话未读位置与版本变化", "thread/read"),
   "thread/realtime/closed": policy("serverEvents", "结束实时流并保存关闭原因", "重新建立实时会话"),
   "thread/realtime/error": policy("serverEvents", "标记实时流失败并保存原因", "重新建立实时会话"),
   "thread/realtime/item/completed": policy("serverEvents", "以规范时间线条目替换最终记录，不重复合入扁平转写流", "thread/timeline/list"),
@@ -92,6 +94,9 @@ export const SERVER_NOTIFICATION_POLICIES = {
   "thread/realtime/transcript/delta": policy("serverEvents", "按role追加当前转写片段", "转写瞬时增量无法重放"),
   "thread/realtime/transcript/done": policy("serverEvents", "用完整文本替换对应role的当前片段", "保留已完成片段"),
   "thread/reverted": policy("serverEvents", "清除无法定位保留回合的派生快照并重新读取历史", "thread/read"),
+  "thread/sample/textDelta": policy("serverEvents", "按requestId追加采样流式文本，不写入主会话历史", transient),
+  "thread/search/partial": policy("serverEvents", "按requestId记录流式会话搜索的阶段性匹配批次", "重新发起thread/search/stream"),
+  "thread/section/changed": policy("serverEvents", "记录会话分组变更，null表示移出分组", "thread/list"),
   "thread/settings/updated": policy("conversation", "替换会话设置", "thread/read"),
   "thread/started": policy("conversation", "接收会话初始快照", "thread/read"),
   "thread/status/changed": policy("conversation", "替换会话运行状态", "thread/read"),
@@ -264,6 +269,48 @@ export class ServerEventStore {
         const p = notification.params;
         this.patch({ projectsByThread: put(this.snapshot.projectsByThread, p.threadId, p.projectId) });
         this.record(notification, "会话项目更新", p.projectId === null ? "已解除项目关联" : p.projectId, "info", keyOf("project-thread", p.threadId), p.threadId);
+        break;
+      }
+      case "thread/section/changed": {
+        const p = notification.params;
+        this.record(notification, "会话分组更新", p.sectionId === null ? "已移出分组" : p.sectionId, "info", keyOf("section-thread", p.threadId), p.threadId);
+        break;
+      }
+      case "thread/readState/changed": {
+        const p = notification.params;
+        const unread = p.readState.firstUnread;
+        const detail = unread === null || unread === undefined
+          ? "已标记为已读"
+          : unread.type === "threadStart"
+            ? "未读 · 会话起始"
+            : `未读 · 回合 ${unread.turnId}`;
+        this.record(notification, "会话已读状态更新", detail, "info", keyOf("read-state", p.threadId), p.threadId);
+        break;
+      }
+      case "thread/prediction/updated": {
+        const p = notification.params;
+        this.record(
+          notification,
+          "会话预测更新",
+          p.result.type === "completed" ? p.result.text?.trim() || "预测已完成" : "预测失败",
+          p.result.type === "completed" ? "completed" : "failed",
+          keyOf("prediction", p.threadId, p.sourceTurnId),
+          p.threadId,
+          p.sourceTurnId,
+        );
+        break;
+      }
+      case "thread/sample/textDelta": {
+        const p = notification.params;
+        const id = keyOf("sample", String(p.requestId));
+        const text = (this.snapshot.records.find((entry) => entry.id === id)?.text ?? "") + p.delta;
+        this.record(notification, "会话采样输出", `请求 ${String(p.requestId)}`, "running", id, undefined, undefined, text, false);
+        break;
+      }
+      case "thread/search/partial": {
+        const p = notification.params;
+        const id = keyOf("thread-search", String(p.requestId));
+        this.record(notification, "会话流式搜索", `请求 ${String(p.requestId)} · 收到 ${p.data.length} 条匹配`, "running", id, undefined, undefined, undefined, false);
         break;
       }
       case "thread/environment/connected":

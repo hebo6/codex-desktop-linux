@@ -325,4 +325,22 @@ describe("ServerEventStore", () => {
     store.clear();
     expect(listener).toHaveBeenCalledOnce();
   });
+
+  it("消费新增会话分组、已读、预测、采样和流式搜索通知", () => {
+    const store = new ServerEventStore();
+    store.consume({ method: "thread/section/changed", params: { threadId: "t", sectionId: "sec-1" } });
+    store.consume({ method: "thread/section/changed", params: { threadId: "t", sectionId: null } });
+    store.consume({ method: "thread/readState/changed", params: { threadId: "t", readState: { firstUnread: { type: "turn", turnId: "turn-1" }, revision: "r1" } } });
+    store.consume({ method: "thread/prediction/updated", params: { threadId: "t", sourceTurnId: "turn-1", result: { type: "completed", text: "下一步建议" } } });
+    store.consume({ method: "thread/sample/textDelta", params: { requestId: "req-1", delta: "片段1" } });
+    store.consume({ method: "thread/sample/textDelta", params: { requestId: "req-1", delta: "片段2" } });
+    store.consume({ method: "thread/search/partial", params: { requestId: 9, data: [] } });
+
+    const records = store.getSnapshot().records;
+    expect(records.find((entry) => entry.method === "thread/section/changed")).toMatchObject({ detail: "已移出分组", threadId: "t" });
+    expect(records.find((entry) => entry.method === "thread/readState/changed")).toMatchObject({ detail: "未读 · 回合 turn-1", threadId: "t" });
+    expect(records.find((entry) => entry.method === "thread/prediction/updated")).toMatchObject({ detail: "下一步建议", status: "completed", threadId: "t", turnId: "turn-1" });
+    expect(records.find((entry) => entry.method === "thread/sample/textDelta")).toMatchObject({ text: "片段1片段2", status: "running" });
+    expect(records.find((entry) => entry.method === "thread/search/partial")).toMatchObject({ detail: "请求 9 · 收到 0 条匹配", status: "running" });
+  });
 });

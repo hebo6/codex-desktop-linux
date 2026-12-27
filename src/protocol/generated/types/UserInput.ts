@@ -1,5 +1,5 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
 export type UserInput =
   | TextUserInput
@@ -18,6 +18,10 @@ export type ImageUserInput = {
 export type ImageDetail = "auto" | "low" | "high" | "original";
 export type ImageUserInputType = "image";
 export type LocalImageUserInputType = "localImage";
+export type AudioUserInput = {
+  type: AudioUserInputType;
+  [k: string]: unknown | undefined;
+} & (UrlUserInput1 | FileIdUserInput1);
 export type AudioUserInputType = "audio";
 export type LocalAudioUserInputType = "localAudio";
 export type SkillUserInputType = "skill";
@@ -62,9 +66,12 @@ export interface LocalImageUserInput {
   type: LocalImageUserInputType;
   [k: string]: unknown | undefined;
 }
-export interface AudioUserInput {
-  type: AudioUserInputType;
+export interface UrlUserInput1 {
   url: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdUserInput1 {
+  fileId: string;
   [k: string]: unknown | undefined;
 }
 export interface LocalAudioUserInput {

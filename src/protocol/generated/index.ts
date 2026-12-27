@@ -1,6 +1,6 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
-export const APP_SERVER_SCHEMA_CODEX_VERSION = "codex-cli 0.157.1" as const;
+// Codex CLI 版本：codex-cli 0.180.0
+export const APP_SERVER_SCHEMA_CODEX_VERSION = "codex-cli 0.180.0" as const;
 
 export type { JSONRPCMessage } from "./types/JSONRPCMessage";
 export type { ClientRequest } from "./types/ClientRequest";

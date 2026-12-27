@@ -125,7 +125,7 @@ function restored(turns: readonly ThreadTurn[]): RestoredThread {
       sessionId: "session-1",
       source: "appServer",
       status: { type: "active", activeFlags: [] },
-      turns: [...turns],
+      turns: [],
       updatedAt: 200,
     },
     modelSettings: { effort: "medium", model: "gpt-5", serviceTier: null },

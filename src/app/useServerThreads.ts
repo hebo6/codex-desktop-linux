@@ -20,7 +20,7 @@ import type {
 
 export type ServerThreadsPhase = "idle" | "loading" | "ready" | "error";
 export type ThreadSummary = ThreadListResponse["data"][number];
-type ServerThreadTurn = ThreadResumeResponse["thread"]["turns"][number];
+type ServerThreadTurn = ThreadTurnsListResponse["data"][number];
 export type ThreadTurn = ServerThreadTurn & {
   readonly clientItemsView?: "partial";
 };

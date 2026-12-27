@@ -127,7 +127,11 @@ function snapshotWindows(
       windowDurationMins: snapshot.secondary.windowDurationMins ?? null,
     });
   }
-  if (snapshot.individualLimit !== null && snapshot.individualLimit !== undefined) {
+  if (
+    snapshot.individualLimit !== null
+    && snapshot.individualLimit !== undefined
+    && snapshot.individualLimit.limit !== "unlimited"
+  ) {
     windows.push({
       id: `${bucketId}:individual`,
       limitId: bucketId,

@@ -1,6 +1,9 @@
 // 此文件由 scripts/generate-protocol-code.mjs 自动生成，请勿手动修改
-// Codex CLI 版本：codex-cli 0.157.1
+// Codex CLI 版本：codex-cli 0.180.0
 
+export type ThreadUnreadPosition = ThreadStartThreadUnreadPosition | TurnThreadUnreadPosition;
+export type ThreadStartThreadUnreadPositionType = "threadStart";
+export type TurnThreadUnreadPositionType = "turn";
 /**
  * A path that is guaranteed to be absolute and normalized (though it is not guaranteed to be canonicalized or exist on the filesystem).
  *
@@ -39,10 +42,19 @@ export type CodexErrorInfo =
       | "contextWindowExceeded"
       | "sessionBudgetExceeded"
       | "usageLimitExceeded"
+      | "apiKeySpendLimitExceeded"
+      | "projectSpendLimitExceeded"
+      | "organizationSpendLimitExceeded"
+      | "gatewaySpendLimitExceeded"
       | "rateLimitExceeded"
+      | "flexUnavailable"
       | "serverOverloaded"
+      | "modelNotFound"
+      | "policyCapacityUnavailable"
       | "cyberPolicy"
+      | "bioPolicy"
       | "misalignmentPolicyViolation"
+      | "tooManyDenials"
       | "internalServerError"
       | "unauthorized"
       | "badRequest"
@@ -50,13 +62,34 @@ export type CodexErrorInfo =
       | "sandboxError"
       | "other"
     )
+  | "inferenceHookDenied"
   | HttpConnectionFailedCodexErrorInfo
   | ResponseStreamConnectionFailedCodexErrorInfo
   | ResponseStreamDisconnectedCodexErrorInfo
   | ResponseTooManyFailedAttemptsCodexErrorInfo
-  | ActiveTurnNotSteerableCodexErrorInfo;
+  | ActiveTurnNotSteerableCodexErrorInfo
+  | (
+      | string
+      | {
+          [k: string]: unknown | undefined;
+        }
+    );
 export type NonSteerableTurnKind = "review" | "compact";
-export type ThreadItem =
+/**
+ * A thread item and its recorded lifecycle times. The payload stays flat on the wire.
+ */
+export type ThreadItem = {
+  /**
+   * Unix timestamp in milliseconds when the item completed, if recorded.
+   */
+  completedAtMs?: number | null;
+  /**
+   * Unix timestamp in milliseconds when the item started, if recorded.
+   */
+  startedAtMs?: number | null;
+  [k: string]: unknown | undefined;
+} & ThreadItem1;
+export type ThreadItem1 =
   | UserMessageThreadItem
   | HookPromptThreadItem
   | AgentMessageThreadItem
@@ -93,6 +126,10 @@ export type ImageUserInput = {
 export type ImageDetail = "auto" | "low" | "high" | "original";
 export type ImageUserInputType = "image";
 export type LocalImageUserInputType = "localImage";
+export type AudioUserInput = {
+  type: AudioUserInputType;
+  [k: string]: unknown | undefined;
+} & (UrlUserInput1 | FileIdUserInput1);
 export type AudioUserInputType = "audio";
 export type LocalAudioUserInputType = "localAudio";
 export type SkillUserInputType = "skill";
@@ -101,12 +138,57 @@ export type UserMessageThreadItemType = "userMessage";
 export type HookPromptThreadItemType = "hookPrompt";
 export type AgentMessageDelivery = "async";
 /**
- * Classifies an assistant message as interim commentary or final answer text.
+ * How Chat should present a recovered answer.
+ */
+export type AgentMessageDisplay =
+  | {
+      annotation?: AnswerAnnotation | null;
+      mode: "show";
+      trustedContacts: TrustedContacts;
+      version: 1;
+      [k: string]: unknown | undefined;
+    }
+  | {
+      mode: "hide";
+      replacement: AnswerReplacement;
+      version: 1;
+      [k: string]: unknown | undefined;
+    }
+  | {
+      mode: "block";
+      reason: BlockReason;
+      version: 1;
+      [k: string]: unknown | undefined;
+    };
+export type AnswerAnnotation = {
+  kind: "wellbeingHelpline";
+  subject: HelplineSubject;
+  [k: string]: unknown | undefined;
+};
+export type HelplineSubject = "answer" | "prompt";
+export type TrustedContacts = "check" | "skip";
+export type AnswerReplacement = WellbeingPromptHelplineAnswerReplacement;
+export type BlockReason =
+  | {
+      kind: "protection";
+      /**
+       * Identifies the same moderation row that Chat writes on the live path.
+       */
+      protectionType: string;
+      [k: string]: unknown | undefined;
+    }
+  | KindBlockReason;
+/**
+ * Classifies assistant text as commentary, a partial answer, or a terminal answer.
  *
  * Providers do not emit this consistently, so callers must treat `None` as "phase unknown" and keep compatibility behavior for legacy models.
  */
-export type MessagePhase = "commentary" | "final_answer";
+export type MessagePhase = "commentary" | "partial_answer" | "final_answer";
 export type AgentMessageThreadItemType = "agentMessage";
+/**
+ * How the sender classifies a tool output for display. This grants no authority.
+ */
+export type FunctionCallOutputKind = "toolResult" | "delegation" | "automation";
 export type FunctionCallOutputBody = string | FunctionCallOutputContentItem[];
 /**
  * Responses API compatible content items that can be returned by a tool call. This is a subset of ContentItem with the types we support as function call outputs.
@@ -123,6 +205,13 @@ export type InputImageFunctionCallOutputContentItem = {
   [k: string]: unknown | undefined;
 } & (ImageUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem);
 export type InputImageFunctionCallOutputContentItemType = "input_image";
+/**
+ * Inline audio data or an uploaded file loaded by the Responses API.
+ */
+export type InputAudioFunctionCallOutputContentItem = {
+  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+} & (AudioUrlFunctionCallOutputContentItem | FileIdFunctionCallOutputContentItem1);
 export type InputAudioFunctionCallOutputContentItemType = "input_audio";
 export type EncryptedContentFunctionCallOutputContentItemType = "encrypted_content";
 export type FunctionCallOutputThreadItemType = "functionCallOutput";
@@ -184,6 +273,35 @@ export type OtherWebSearchActionType = "other";
 export type WebSearchThreadItemType = "webSearch";
 export type ImageViewThreadItemType = "imageView";
 export type SleepThreadItemType = "sleep";
+/**
+ * Either inline generated-image data or its durable attachment-store identity.
+ *
+ * `File` must remain first so rollouts written during the migration, which contain both an empty `result` and a `fileId`, retain the file reference when deserialized.
+ */
+export type ImageGenerationThreadItem = {
+  failure?: ImageGenerationFailure | null;
+  /**
+   * Image generation identifier for the generated image, when provided by the image backend.
+   */
+  generationId?: string | null;
+  id: string;
+  /**
+   * Per-image metadata selected by the backend for the receiving surface.
+   */
+  imageMetadata?: {
+    [k: string]: unknown | undefined;
+  };
+  /**
+   * Observed file inputs for a completed generation, absent on older items.
+   */
+  inputImages?: ImageGenerationInputImage[];
+  revisedPrompt?: string | null;
+  savedPath?: AbsolutePathBuf | null;
+  status: string;
+  transparentBackground?: boolean | null;
+  type: ImageGenerationThreadItemType;
+  [k: string]: unknown | undefined;
+} & (FileIdThreadItem | ResultThreadItem);
 export type ImageGenerationFailure = UsageLimitExceededImageGenerationFailure;
 export type UsageLimitExceededImageGenerationFailureType = "usageLimitExceeded";
 export type ImageGenerationThreadItemType = "imageGeneration";
@@ -194,7 +312,34 @@ export type TurnItemsView = "notLoaded" | "summary" | "full";
 export type TurnStatus = "completed" | "interrupted" | "failed" | "inProgress";
 
 export interface ThreadReadResponse {
+  /**
+   * Local receipt. Null means this thread's durable read state is unavailable.
+   */
+  readState?: ThreadReadState | null;
   thread: Thread;
+  [k: string]: unknown | undefined;
+}
+/**
+ * The first unread position in a durable local thread. A null position means read. The opaque revision guards edits against activity or marks the caller has not seen.
+ */
+export interface ThreadReadState {
+  firstUnread?: ThreadUnreadPosition | null;
+  revision: string;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Explicitly marked unread, including when the thread has no turns.
+ */
+export interface ThreadStartThreadUnreadPosition {
+  type: ThreadStartThreadUnreadPositionType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * The earliest completed result needing attention.
+ */
+export interface TurnThreadUnreadPosition {
+  turnId: string;
+  type: TurnThreadUnreadPositionType;
   [k: string]: unknown | undefined;
 }
 export interface Thread {
@@ -206,6 +351,10 @@ export interface Thread {
    * Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
    */
   agentRole?: string | null;
+  /**
+   * Parent that owns this persisted attached thread, independent of fork or spawn lineage.
+   */
+  attachedToThreadId?: string | null;
   /**
    * Whether the app server accepts direct turn input for this loaded thread. `None` means the capability is unavailable, such as for an unloaded stored thread.
    */
@@ -227,7 +376,11 @@ export interface Thread {
    */
   daybreakEnabled?: boolean | null;
   /**
-   * Current environments for a loaded thread, in priority order, primary first. `null` means the thread is not loaded or the server does not expose its selection. An empty list means no environments are selected. This does not report connection status.
+   * For older clients, whether Daybreak propagation was enabled at session startup. Null when only stored metadata is available. Older servers can omit this field.
+   */
+  daybreakProgramPropagationEnrolled?: boolean | null;
+  /**
+   * Current environments for a loaded thread. Only a sole selection is the default. `null` means the thread is not loaded or the server does not expose its selection. An empty list means no environments are selected. This does not report connection status.
    */
   environments?: ThreadEnvironment[] | null;
   /**
@@ -413,6 +566,10 @@ export interface ActiveThreadStatus {
 }
 export interface Turn {
   /**
+   * Opaque identifier supplied by the caller when starting this turn, if any.
+   */
+  clientTurnId?: string | null;
+  /**
    * Unix timestamp (in seconds) when the turn completed.
    */
   completedAt?: number | null;
@@ -421,7 +578,7 @@ export interface Turn {
    */
   durationMs?: number | null;
   /**
-   * Only populated when the Turn's status is failed.
+   * Error associated with a failed or interrupted turn.
    */
   error?: TurnError | null;
   /**
@@ -436,6 +593,10 @@ export interface Turn {
    * Describes how much of `items` has been loaded for this turn.
    */
   itemsView?: TurnItemsView & string;
+  /**
+   * ID of the first turn in the chain of work that led to this turn. Pass this as `rootTurnId` when starting work on behalf of this turn. May be null in older history or a `review/start` response.
+   */
+  rootTurnId?: string | null;
   /**
    * Unix timestamp (in seconds) when the turn started.
    */
@@ -505,6 +666,10 @@ export interface MisalignmentErrorDetails {
    */
   errorType?: string | null;
   /**
+   * Opaque server-issued block target. Presence alone does not enable target-based continuation.
+   */
+  reviewTarget?: string | null;
+  /**
    * Instruction to submit as the next turn's user input if continuation is confirmed.
    */
   steer?: MisalignmentSteer | null;
@@ -560,9 +725,12 @@ export interface LocalImageUserInput {
   type: LocalImageUserInputType;
   [k: string]: unknown | undefined;
 }
-export interface AudioUserInput {
-  type: AudioUserInputType;
+export interface UrlUserInput1 {
   url: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdUserInput1 {
+  fileId: string;
   [k: string]: unknown | undefined;
 }
 export interface LocalAudioUserInput {
@@ -595,12 +763,32 @@ export interface HookPromptFragment {
 }
 export interface AgentMessageThreadItem {
   delivery?: AgentMessageDelivery | null;
+  /**
+   * File location captured with this message. Older history may lack this information.
+   */
+  fileEnvironment?: MessageFileEnvironment | null;
   id: string;
   memoryCitation?: MemoryCitation | null;
+  moderation?: AgentMessageModeration | null;
   phase?: MessagePhase | null;
   questions?: AsyncUserInputQuestion[] | null;
   text: string;
   type: AgentMessageThreadItemType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Environment selected for resolving file links when an assistant message was written. These paths describe the originating computer and confer no access to its files.
+ */
+export interface MessageFileEnvironment {
+  /**
+   * Working directory of the originating step, used to resolve relative links. Earlier messages may contain only workspace roots.
+   */
+  cwd?: LegacyAppPathString | null;
+  environmentId: string;
+  /**
+   * Absolute workspace roots in the originating computer's native path format.
+   */
+  workspaceRoots: LegacyAppPathString[];
   [k: string]: unknown | undefined;
 }
 export interface MemoryCitation {
@@ -615,12 +803,46 @@ export interface MemoryCitationEntry {
   path: string;
   [k: string]: unknown | undefined;
 }
+export interface AgentMessageModeration {
+  display?: AgentMessageDisplay | null;
+  moderated: boolean;
+  promptWellbeingResults?: PromptWellbeingResult[] | null;
+  [k: string]: unknown | undefined;
+}
+export interface WellbeingPromptHelplineAnswerReplacement {
+  kind: "wellbeingPromptHelpline";
+  [k: string]: unknown | undefined;
+}
+export interface KindBlockReason {
+  kind: "cyber";
+  trustedAccess?: boolean | null;
+  [k: string]: unknown | undefined;
+}
+/**
+ * Wellbeing results for a single scored input item.
+ */
+export interface PromptWellbeingResult {
+  inputItemId: string;
+  labels: string[];
+  scores: {
+    [k: string]: number | undefined;
+  };
+  [k: string]: unknown | undefined;
+}
 export interface AsyncUserInputQuestion {
   options?: string[] | null;
   title: string;
 }
 export interface FunctionCallOutputThreadItem {
   id: string;
+  /**
+   * A delivery to an active turn can be a prompt, but cannot open its summary.
+   */
+  isSteer?: boolean;
+  /**
+   * Sender-provided classification. Absent or null for unclassified outputs.
+   */
+  kind?: FunctionCallOutputKind | null;
   name: string;
   namespace?: string | null;
   output: FunctionCallOutputBody;
@@ -640,9 +862,12 @@ export interface FileIdFunctionCallOutputContentItem {
   file_id: string;
   [k: string]: unknown | undefined;
 }
-export interface InputAudioFunctionCallOutputContentItem {
+export interface AudioUrlFunctionCallOutputContentItem {
   audio_url: string;
-  type: InputAudioFunctionCallOutputContentItemType;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdFunctionCallOutputContentItem1 {
+  file_id: string;
   [k: string]: unknown | undefined;
 }
 export interface EncryptedContentFunctionCallOutputContentItem {
@@ -767,6 +992,10 @@ export interface McpToolCallThreadItem {
    * The duration of the MCP tool call in milliseconds.
    */
   durationMs?: number | null;
+  /**
+   * Registration scope, not necessarily the server's execution environment.
+   */
+  environmentId?: string | null;
   error?: McpToolCallError | null;
   id: string;
   /**
@@ -894,6 +1123,14 @@ export interface SubAgentActivityThreadItem {
   agentThreadId: string;
   id: string;
   kind: SubAgentActivityKind;
+  /**
+   * Resolved model at sub-agent creation; absent from older records and other activities.
+   */
+  model?: string | null;
+  /**
+   * Resolved reasoning effort at sub-agent creation, when known.
+   */
+  reasoningEffort?: ReasoningEffort | null;
   type: SubAgentActivityThreadItemType;
   [k: string]: unknown | undefined;
 }
@@ -946,21 +1183,29 @@ export interface SleepThreadItem {
   type: SleepThreadItemType;
   [k: string]: unknown | undefined;
 }
-export interface ImageGenerationThreadItem {
-  failure?: ImageGenerationFailure | null;
-  id: string;
-  result: string;
-  revisedPrompt?: string | null;
-  savedPath?: AbsolutePathBuf | null;
-  status: string;
-  transparentBackground?: boolean | null;
-  type: ImageGenerationThreadItemType;
-  [k: string]: unknown | undefined;
-}
 export interface UsageLimitExceededImageGenerationFailure {
   limitId: string;
   resetsAt?: number | null;
   type: UsageLimitExceededImageGenerationFailureType;
+  [k: string]: unknown | undefined;
+}
+/**
+ * An image file read for this request, with the path as it appears on the source computer.
+ */
+export interface ImageGenerationInputImage {
+  path: LegacyAppPathString;
+  /**
+   * Lowercase SHA-256 of the file bytes read before image normalization.
+   */
+  sha256: string;
+  [k: string]: unknown | undefined;
+}
+export interface FileIdThreadItem {
+  fileId: string;
+  [k: string]: unknown | undefined;
+}
+export interface ResultThreadItem {
+  result: string;
   [k: string]: unknown | undefined;
 }
 export interface EnteredReviewModeThreadItem {

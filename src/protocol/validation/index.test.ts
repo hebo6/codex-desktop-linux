@@ -414,6 +414,82 @@ describe("协议运行时边界", () => {
     ).toBe(false);
   });
 
+  it("接受 fileId 与延迟引用的图片生成条目，并按 uint8 校验显示版本", () => {
+    expect(
+      validateThreadItemsListResponse({
+        data: [
+          {
+            item: {
+              fileId: "file-generated-1",
+              id: "gen-file",
+              status: "completed",
+              type: "imageGeneration",
+            },
+            turnId: "turn-1",
+          },
+          {
+            item: {
+              id: "gen-deferred",
+              imageRef: { index: 0, itemId: "gen-deferred", turnId: "turn-1" },
+              status: "completed",
+              type: "imageGeneration",
+            },
+            turnId: "turn-1",
+          },
+        ],
+        nextCursor: null,
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateServerNotification({
+        method: "item/completed",
+        params: {
+          completedAtMs: 1,
+          item: {
+            id: "msg-1",
+            moderation: {
+              display: {
+                mode: "show",
+                trustedContacts: "skip",
+                version: 1,
+              },
+              moderated: true,
+            },
+            text: "ok",
+            type: "agentMessage",
+          },
+          threadId: "thread-1",
+          turnId: "turn-1",
+        },
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateServerNotification({
+        method: "item/completed",
+        params: {
+          completedAtMs: 1,
+          item: {
+            id: "msg-1",
+            moderation: {
+              display: {
+                mode: "show",
+                trustedContacts: "skip",
+                version: 256,
+              },
+              moderated: true,
+            },
+            text: "ok",
+            type: "agentMessage",
+          },
+          threadId: "thread-1",
+          turnId: "turn-1",
+        },
+      }).ok,
+    ).toBe(false);
+  });
+
   it("double 拒绝非有限数", () => {
     expect(
       validateServerRequest({
