@@ -190,21 +190,23 @@ describe("ServerActivityPanel", () => {
     expect(screen.queryByRole("button", { name: /^运行状态/u })).not.toBeInTheDocument();
   });
 
-  it("上下文和目标预算均以剩余量绘制", () => {
+  it("上下文用量交给底栏指示器展示，仅目标预算触发运行状态并以剩余量绘制", () => {
     const store = new ServerEventStore();
     const breakdown = { cachedInputTokens: 10, inputTokens: 150, outputTokens: 50, reasoningOutputTokens: 20, totalTokens: 200 };
     store.consume({ method: "thread/tokenUsage/updated", params: {
       threadId: "thread-1", turnId: "turn-1", tokenUsage: { last: breakdown, total: { ...breakdown, totalTokens: 2_000 }, modelContextWindow: 1_000 },
     } });
+    const { rerender } = render(<ServerActivityPanel store={store} threadId="thread-1" />);
+    expect(screen.queryByRole("button", { name: /^运行状态/u })).not.toBeInTheDocument();
+
     store.consume({ method: "thread/goal/updated", params: {
       threadId: "thread-1", goal: { threadId: "thread-1", objective: "完成协议接入", status: "active", tokenBudget: 500, tokensUsed: 100, timeUsedSeconds: 15, createdAt: 1, updatedAt: 2 },
     } });
-    render(<ServerActivityPanel store={store} threadId="thread-1" />);
-    expect(screen.getByRole("button", { name: "运行状态 · 上下文剩余 80%" })).toBeVisible();
+    rerender(<ServerActivityPanel store={store} threadId="thread-1" />);
+    expect(screen.getByRole("button", { name: "运行状态" })).toBeVisible();
     openPanel();
-    expect(screen.getByRole("meter", { name: "上下文剩余" })).toHaveAttribute("aria-valuenow", "800");
+    expect(screen.queryByRole("meter", { name: "上下文剩余" })).not.toBeInTheDocument();
     expect(screen.getByRole("meter", { name: "目标预算剩余" })).toHaveAttribute("aria-valuenow", "400");
-    expect(screen.getByText("2K")).toBeVisible();
   });
 
   it.each(["complete", "cleared"] as const)("目标结束后隐藏卡片及收尾记录（%s），再次激活时恢复", (ending) => {

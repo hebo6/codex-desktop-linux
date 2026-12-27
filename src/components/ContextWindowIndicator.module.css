@@ -1,0 +1,229 @@
+.root {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.trigger {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  background: var(--color-fill-hover);
+  color: var(--color-text-primary);
+}
+
+.ring {
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+}
+
+.track,
+.value {
+  fill: none;
+  stroke-width: 2.2;
+}
+
+.track {
+  stroke: var(--color-divider-subtle);
+}
+
+.value {
+  stroke: var(--color-text-tertiary);
+  stroke-linecap: round;
+  transition: stroke-dasharray 220ms var(--ease-standard), stroke 150ms ease;
+}
+
+.trigger[data-attention="warning"] .value,
+.remaining[data-attention="warning"] .progress span {
+  stroke: var(--color-status-warning);
+  background: var(--color-status-warning);
+}
+
+.trigger[data-attention="danger"] .value,
+.remaining[data-attention="danger"] .progress span {
+  stroke: var(--color-status-danger);
+  background: var(--color-status-danger);
+}
+
+.trigger[data-attention="unknown"] .value {
+  stroke-dasharray: 2 5;
+  stroke-linecap: butt;
+}
+
+.popover {
+  position: absolute;
+  z-index: var(--z-popover);
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: grid;
+  width: min(300px, calc(100vw - 32px));
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: 16px;
+  color: var(--color-text-primary);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  transform-origin: bottom right;
+  animation: context-popover-in 160ms var(--ease-spring);
+}
+
+.popover > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.popover > header strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.popover > header button {
+  min-height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-divider-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.popover > header button:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+}
+
+.popover > header button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.remaining {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.remainingHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.remainingHeading strong {
+  flex: none;
+  font-weight: 650;
+}
+
+.remaining[data-attention="warning"] .remainingHeading strong {
+  color: var(--color-status-warning);
+}
+
+.remaining[data-attention="danger"] .remainingHeading strong {
+  color: var(--color-status-danger);
+}
+
+.progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-divider-subtle);
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-text-tertiary);
+  transition: width 220ms var(--ease-standard), background 150ms ease;
+}
+
+.muted,
+.stale {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.muted {
+  color: var(--color-text-tertiary);
+}
+
+.stale {
+  color: var(--color-status-warning);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-divider-subtle);
+}
+
+.metrics > div {
+  display: grid;
+  gap: 2px;
+}
+
+.metrics dt {
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+}
+
+.metrics dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes context-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover {
+    animation: none;
+  }
+
+  .value,
+  .progress span {
+    transition: none;
+  }
+}

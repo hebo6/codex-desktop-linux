@@ -74,23 +74,6 @@
   display: none;
 }
 
-.metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-}
-
-.metrics dt {
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-}
-
-.metrics dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
 .remaining {
   display: grid;
   gap: var(--space-1);

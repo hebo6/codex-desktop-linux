@@ -4,7 +4,7 @@ import { useServerEvents } from "../app/useServerEvents";
 import type { ThreadTurn } from "../app/useServerThreads";
 import type { ServerEventRecord, ServerEventSnapshot, ServerEventStore } from "../appServer/serverEventState";
 import { parseTurnDiff } from "../content/turnDiff";
-import type { ThreadGoal, ThreadRealtimeAudioChunk, ThreadTokenUsage } from "../protocol/generated/types/ServerNotification";
+import type { ThreadGoal, ThreadRealtimeAudioChunk } from "../protocol/generated/types/ServerNotification";
 import { ComposerAccessoryDisclosure } from "./ComposerAccessoryPanel";
 import { commandActivityTitle } from "./commandDisplay";
 import { formatTokenCount } from "./formatTokenCount";
@@ -47,7 +47,6 @@ export function ServerActivityPanel({ store, threadId, turns = EMPTY_TURNS, fail
 
   const threadRecords = snapshot?.records.filter((record) => record.threadId === threadId && record.status !== "completed" && !SPECIALIZED_METHODS.has(record.method)) ?? [];
   const threadFailures = failures.filter((failure) => failure.threadId === threadId);
-  const usage = snapshot?.tokenUsageByThread[threadId];
   const goal = snapshot?.goalsByThread[threadId];
   const diffs = Object.values(snapshot?.diffsByTurn ?? {}).filter((diff) => diff.threadId === threadId);
   const realtime = snapshot?.realtimeByThread[threadId];
@@ -55,15 +54,11 @@ export function ServerActivityPanel({ store, threadId, turns = EMPTY_TURNS, fail
   const hasRealtime = realtime !== undefined && (realtime.status !== "completed" || realtime.transcripts.length > 0 || realtime.chunks.length > 0);
   const attention = threadRecords.filter((record) => record.status === "warning" || record.status === "failed").length
     + threadFailures.length;
-  const hasThread = threadRecords.length > 0 || threadFailures.length > 0 || usage !== undefined || hasGoal || diffs.length > 0 || hasRealtime;
+  const hasThread = threadRecords.length > 0 || threadFailures.length > 0 || hasGoal || diffs.length > 0 || hasRealtime;
 
   if (!hasThread) return null;
 
-  const window = usage?.tokenUsage.modelContextWindow;
-  const contextSummary = usage !== undefined && window != null && window > 0
-    ? `上下文剩余 ${Math.round(remainingRatio(usage.tokenUsage.last.totalTokens, window) * 100)}%`
-    : null;
-  const summary = ["运行状态", contextSummary, attention > 0 ? `${attention} 项需注意` : null].filter(Boolean).join(" · ");
+  const summary = ["运行状态", attention > 0 ? `${attention} 项需注意` : null].filter(Boolean).join(" · ");
 
   return (
     <ComposerAccessoryDisclosure
@@ -76,7 +71,6 @@ export function ServerActivityPanel({ store, threadId, turns = EMPTY_TURNS, fail
       <div className={styles.content}>
         <section aria-label="当前会话状态" className={styles.scope}>
           <h3>当前会话</h3>
-          {usage === undefined ? null : <TokenUsage usage={usage.tokenUsage} stale={usage.stale} />}
           {hasGoal ? <GoalStatus goal={goal.goal} stale={goal.stale} /> : null}
           {diffs.map((diff) => <TurnDiffSummary diff={diff} key={`${threadId}:${diff.turnId}`} {...(onOpenDiff === undefined ? {} : { onOpenDiff })} />)}
           {hasRealtime ? <RealtimeStatus key={threadId} realtime={realtime} /> : null}
@@ -132,23 +126,6 @@ function DiffStats({ additions, deletions }: { readonly additions: number; reado
   </span>;
 }
 
-function TokenUsage({ usage, stale }: { readonly usage: ThreadTokenUsage; readonly stale: boolean }) {
-  return <article className={styles.card}>
-    <h4>上下文与 Token</h4>
-    {stale ? <p className={styles.muted}>连接已断开，显示最后收到的用量</p> : null}
-    {usage.modelContextWindow != null && usage.modelContextWindow > 0
-      ? <Remaining label="上下文" used={usage.last.totalTokens} total={usage.modelContextWindow} />
-      : <p className={styles.muted}>服务器未提供上下文窗口大小</p>}
-    <dl className={styles.metrics}>
-      <Metric label="最近一次输入" value={usage.last.inputTokens} />
-      <Metric label="最近一次输出" value={usage.last.outputTokens} />
-      <Metric label="缓存输入" value={usage.last.cachedInputTokens} />
-      <Metric label="推理输出" value={usage.last.reasoningOutputTokens} />
-      <Metric label="累计 Token" value={usage.total.totalTokens} />
-    </dl>
-  </article>;
-}
-
 function GoalStatus({ goal, stale }: { readonly goal: ThreadGoal; readonly stale: boolean }) {
   return <article className={styles.card}>
     <header><h4>会话目标</h4><span>{GOAL_LABELS[goal.status]}</span></header>
@@ -170,10 +147,6 @@ function Remaining({ label, used, total }: { readonly label: string; readonly us
       <div className={styles.fill} style={{ width: `${percent}%` }} />
     </div>
   </div>;
-}
-
-function Metric({ label, value }: { readonly label: string; readonly value: number }) {
-  return <div><dt>{label}</dt><dd>{formatTokenCount(value)}</dd></div>;
 }
 
 function RealtimeStatus({ realtime }: { readonly realtime: ServerEventSnapshot["realtimeByThread"][string] }) {

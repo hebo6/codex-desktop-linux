@@ -13,6 +13,7 @@ import { useConversation } from "./app/useConversation";
 import { useQueueMessageEditing } from "./app/useQueueMessageEditing";
 import { recentAsyncQuestion } from "./app/asyncQuestions";
 import { useBackgroundTerminals } from "./app/useBackgroundTerminals";
+import { ContextWindowIndicator } from "./components/ContextWindowIndicator";
 import { ServerActivityPanel } from "./components/ServerActivityPanel";
 import { ThreadQueuePanel } from "./components/ThreadQueuePanel";
 import { useComposerCapabilities } from "./app/useComposerCapabilities";
@@ -2299,6 +2300,19 @@ export function App({
                         turns={displayedRestoredThread?.turns ?? []}
                       />
                     </>
+                  }
+                  contextIndicator={
+                    <ContextWindowIndicator
+                      compactDisabled={
+                        currentThreadId === null ||
+                        conversation.activeTurnId !== null ||
+                        conversationBusy ||
+                        conversation.stopping
+                      }
+                      onCompact={() => conversation.runImmediateCommand("compact")}
+                      store={connection.serverEvents}
+                      threadId={currentThreadId}
+                    />
                   }
                   interactionPanel={
                     <ApprovalPanel

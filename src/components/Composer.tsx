@@ -148,6 +148,7 @@ export interface ComposerProps {
   readonly mentionsLoading?: boolean;
   readonly mentionsError?: string | null;
   readonly accessoryPanel?: ReactNode;
+  readonly contextIndicator?: ReactNode;
   readonly interactionPanel?: ReactNode;
   readonly inputHidden?: boolean;
   readonly onDismiss?: () => void;
@@ -212,6 +213,7 @@ export function Composer({
   mentionsLoading = false,
   mentionsError = null,
   accessoryPanel,
+  contextIndicator,
   interactionPanel,
   inputHidden = false,
   onDismiss,
@@ -1923,6 +1925,7 @@ export function Composer({
               <span>Fast</span>
             </button>
           )}
+          {contextIndicator}
           <div className={styles.actions}>
             {activeTurn && (canSend || shellMode) ? (
               <button
