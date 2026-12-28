@@ -79,6 +79,20 @@ const schemaDeclarations = [
     validatorName: "validateThreadItemsListResponse",
   },
   {
+    typeName: "ThreadImageReadParams",
+    schemaPath: "v2/ThreadImageReadParams.json",
+  },
+  {
+    typeName: "ThreadImageReadResponse",
+    schemaPath: "v2/ThreadImageReadResponse.json",
+    validatorName: "validateThreadImageReadResponse",
+  },
+  {
+    typeName: "ThreadImageRef",
+    schemaPath: "v2/ThreadTurnsListResponse.json",
+    definitionName: "ThreadImageRef",
+  },
+  {
     typeName: "ThreadUnsubscribeParams",
     schemaPath: "v2/ThreadUnsubscribeParams.json",
   },

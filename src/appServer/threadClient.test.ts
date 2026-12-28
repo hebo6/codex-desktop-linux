@@ -57,7 +57,7 @@ describe("AppServerThreadClient", () => {
           threadId: "child", limit: 1, itemsView: "notLoaded", sortDirection: "desc",
         } },
         { method: "thread/turns/list", params: {
-          threadId: "child", limit: 1, itemsView: "summary", sortDirection: "desc",
+          threadId: "child", limit: 1, itemsView: "summary", sortDirection: "desc", deferImages: true,
         } },
       ]);
   });
@@ -225,6 +225,7 @@ describe("AppServerThreadClient", () => {
         method: "thread/turns/list",
         params: {
           cursor: "older-turns",
+          deferImages: true,
           itemsView: "summary",
           limit: THREAD_TURN_PAGE_SIZE,
           sortDirection: "desc",
@@ -234,6 +235,7 @@ describe("AppServerThreadClient", () => {
       {
         method: "thread/items/list",
         params: {
+          deferImages: true,
           limit: THREAD_ITEM_PAGE_SIZE,
           sortDirection: "asc",
           threadId: "thread-1",
@@ -244,6 +246,7 @@ describe("AppServerThreadClient", () => {
         method: "thread/items/list",
         params: {
           cursor: "more-items",
+          deferImages: true,
           limit: THREAD_ITEM_PAGE_SIZE,
           sortDirection: "asc",
           threadId: "thread-1",
@@ -291,6 +294,12 @@ describe("AppServerThreadClient", () => {
     client.resumeThread("thread-1");
     client.listThreadTurns("thread-1", "older-turns");
     client.listThreadItems("thread-1", "turn-1");
+    client.readThreadImage({
+      index: 0,
+      itemId: "item-1",
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
     client.unsubscribeThread("thread-1");
     client.archiveThread("thread-1");
     client.unarchiveThread("thread-1");
@@ -302,6 +311,67 @@ describe("AppServerThreadClient", () => {
       const result = request.validateResult(null);
       expect(result.ok).toBe(false);
     }
+  });
+
+  it("按需读取历史延迟图片并在 sourceKey 为空时省略该字段", () => {
+    const session = new RecordingSession();
+    const client = new AppServerThreadClient(session);
+
+    client.readThreadImage({
+      index: 1,
+      itemId: "user-msg-1",
+      sourceKey: "client-msg-1:0",
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
+    client.readThreadImage({
+      index: 0,
+      itemId: "gen-1",
+      sourceKey: null,
+      threadId: "thread-1",
+      turnId: "turn-2",
+    });
+    client.readThreadImage({
+      index: 0,
+      itemId: "gen-2",
+      threadId: "thread-1",
+      turnId: "turn-3",
+    });
+
+    expect(
+      session.requests.map(({ method, params }) => ({ method, params })),
+    ).toEqual([
+      {
+        method: "thread/images/read",
+        params: {
+          index: 1,
+          itemId: "user-msg-1",
+          sourceKey: "client-msg-1:0",
+          threadId: "thread-1",
+          turnId: "turn-1",
+        },
+      },
+      {
+        method: "thread/images/read",
+        params: {
+          index: 0,
+          itemId: "gen-1",
+          threadId: "thread-1",
+          turnId: "turn-2",
+        },
+      },
+      {
+        method: "thread/images/read",
+        params: {
+          index: 0,
+          itemId: "gen-2",
+          threadId: "thread-1",
+          turnId: "turn-3",
+        },
+      },
+    ]);
+    expect("sourceKey" in (session.requests[1]!.params as object)).toBe(false);
+    expect("sourceKey" in (session.requests[2]!.params as object)).toBe(false);
   });
 
   it("按指定回合边界创建轻量分支", () => {

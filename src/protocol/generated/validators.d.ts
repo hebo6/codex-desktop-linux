@@ -32,6 +32,7 @@ import type {
   ThreadDeleteResponse,
   ThreadForkResponse,
   ThreadGoalGetResponse,
+  ThreadImageReadResponse,
   ThreadItemsListResponse,
   ThreadListResponse,
   ThreadQueueAddResponse,
@@ -66,6 +67,7 @@ export const validateThreadReadResponse: StandaloneValidateFunction<ThreadReadRe
 export const validateThreadResumeResponse: StandaloneValidateFunction<ThreadResumeResponse>;
 export const validateThreadTurnsListResponse: StandaloneValidateFunction<ThreadTurnsListResponse>;
 export const validateThreadItemsListResponse: StandaloneValidateFunction<ThreadItemsListResponse>;
+export const validateThreadImageReadResponse: StandaloneValidateFunction<ThreadImageReadResponse>;
 export const validateThreadUnsubscribeResponse: StandaloneValidateFunction<ThreadUnsubscribeResponse>;
 export const validateThreadArchiveResponse: StandaloneValidateFunction<ThreadArchiveResponse>;
 export const validateThreadUnarchiveResponse: StandaloneValidateFunction<ThreadUnarchiveResponse>;

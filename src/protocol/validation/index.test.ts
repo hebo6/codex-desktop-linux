@@ -15,6 +15,7 @@ import {
   validateThreadReadResponse,
   validateThreadResumeResponse,
   validateThreadItemsListResponse,
+  validateThreadImageReadResponse,
   validateThreadTurnsListResponse,
   validateUserInput,
 } from ".";
@@ -114,9 +115,15 @@ describe("协议运行时边界", () => {
       method: "thread/items/list",
       params: { threadId: "thread-1", turnId: "turn-1" },
     };
+    const imageReadRequest: Extract<ClientRequest, { method: "thread/images/read" }> = {
+      id: 3,
+      method: "thread/images/read",
+      params: { index: 0, itemId: "item-1", threadId: "thread-1", turnId: "turn-1" },
+    };
 
     expect(turnsRequest.method).toBe("thread/turns/list");
     expect(itemsRequest.method).toBe("thread/items/list");
+    expect(imageReadRequest.method).toBe("thread/images/read");
   });
 
   it("不把 raw response 独立负载当作合法服务端通知", () => {
@@ -488,6 +495,29 @@ describe("协议运行时边界", () => {
         },
       }).ok,
     ).toBe(false);
+  });
+
+  it("校验 thread/images/read 响应的 url 与 result 两种载荷", () => {
+    expect(
+      validateThreadImageReadResponse({
+        url: "data:image/png;base64,iVBORw0KGgo=",
+      }),
+    ).toEqual({
+      ok: true,
+      value: { url: "data:image/png;base64,iVBORw0KGgo=" },
+    });
+    expect(
+      validateThreadImageReadResponse({
+        result: "iVBORw0KGgo=",
+      }),
+    ).toEqual({
+      ok: true,
+      value: { result: "iVBORw0KGgo=" },
+    });
+    expect(validateThreadImageReadResponse({}).ok).toBe(false);
+    expect(validateThreadImageReadResponse(null).ok).toBe(false);
+    expect(validateThreadImageReadResponse({ url: 123 }).ok).toBe(false);
+    expect(validateThreadImageReadResponse({ result: null }).ok).toBe(false);
   });
 
   it("double 拒绝非有限数", () => {

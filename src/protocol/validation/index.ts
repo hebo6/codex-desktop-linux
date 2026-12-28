@@ -13,6 +13,7 @@ import type {
   ThreadResumeResponse,
   ThreadTurnsListResponse,
   ThreadItemsListResponse,
+  ThreadImageReadResponse,
   ThreadUnsubscribeResponse,
   ThreadArchiveResponse,
   ThreadUnarchiveResponse,
@@ -62,6 +63,7 @@ import {
   validateThreadResumeResponse as validateThreadResumeResponseSchema,
   validateThreadTurnsListResponse as validateThreadTurnsListResponseSchema,
   validateThreadItemsListResponse as validateThreadItemsListResponseSchema,
+  validateThreadImageReadResponse as validateThreadImageReadResponseSchema,
   validateThreadUnsubscribeResponse as validateThreadUnsubscribeResponseSchema,
   validateThreadArchiveResponse as validateThreadArchiveResponseSchema,
   validateThreadUnarchiveResponse as validateThreadUnarchiveResponseSchema,
@@ -280,6 +282,18 @@ export function validateThreadItemsListResponse(
     "invalid_params",
     "params",
     "thread/items/list 响应校验失败",
+  );
+}
+
+export function validateThreadImageReadResponse(
+  value: unknown,
+): ProtocolValidationResult<ThreadImageReadResponse> {
+  return validateWithSchema(
+    value,
+    validateThreadImageReadResponseSchema,
+    "invalid_params",
+    "params",
+    "thread/images/read 响应校验失败",
   );
 }
 

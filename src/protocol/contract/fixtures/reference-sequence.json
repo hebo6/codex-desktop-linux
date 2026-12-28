@@ -53,8 +53,22 @@
         "params": {
           "threadId": "thread-redacted",
           "turnId": "turn-redacted",
+          "deferImages": true,
           "limit": 100,
           "sortDirection": "asc"
+        }
+      }
+    },
+    {
+      "area": "thread",
+      "message": {
+        "id": "client-image-read",
+        "method": "thread/images/read",
+        "params": {
+          "threadId": "thread-redacted",
+          "turnId": "turn-redacted",
+          "itemId": "item-redacted",
+          "index": 0
         }
       }
     },
@@ -175,6 +189,20 @@
           }
         ],
         "nextCursor": null
+      }
+    },
+    {
+      "area": "thread",
+      "method": "thread/images/read",
+      "result": {
+        "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "area": "thread",
+      "method": "thread/images/read",
+      "result": {
+        "result": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
       }
     },
     {

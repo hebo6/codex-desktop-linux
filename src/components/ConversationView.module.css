@@ -433,6 +433,7 @@ button.userShellHeader:hover {
 .imageAttachment {
   display: block;
   width: min(220px, 100%);
+  max-height: 180px;
   padding: 0;
   margin: var(--space-2) 0;
   overflow: hidden;
@@ -450,6 +451,46 @@ button.imageAttachment {
   width: 100%;
   max-height: 180px;
   object-fit: contain;
+}
+
+.imageAttachment[data-has-dimensions="true"] img {
+  height: 100%;
+}
+
+.imageAttachmentLoading {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  aspect-ratio: 4 / 3;
+  background: var(--color-surface-low);
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  animation: image-placeholder-pulse 1.6s ease-in-out infinite;
+}
+
+.imageAttachmentLoadingLabel {
+  padding: var(--space-1) var(--space-2);
+}
+
+.imageAttachmentFadeIn {
+  animation: image-fade-in var(--duration-panel) var(--ease-standard);
+}
+
+@keyframes image-placeholder-pulse {
+  50% {
+    background: var(--color-fill-subtle);
+    color: var(--color-text-secondary);
+  }
+}
+
+@keyframes image-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .imageAttachmentError {
@@ -1053,7 +1094,9 @@ button.fileChangeRow {
     transition: none;
   }
 
-  .thinking {
+  .thinking,
+  .imageAttachmentLoading,
+  .imageAttachmentFadeIn {
     animation: none;
   }
 }

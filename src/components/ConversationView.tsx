@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -20,14 +21,21 @@ import {
 
 import { isAsyncQuestionMessage } from "../app/asyncQuestions";
 import { AsyncQuestionMessage } from "./AsyncQuestionMessage";
+import {
+  decodeImageGenerationResult,
+  threadImageCacheKey,
+  type ResolvedThreadImage,
+  type ThreadImageReader,
+} from "../app/threadImageLoader";
 import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import type { TurnItemPageState } from "../app/useThreadSession";
-import { decodeDataImageUrl } from "../content/dataImage";
+import { decodeDataImageUrl, type DecodedDataImage } from "../content/dataImage";
 import {
   browserBlobUrls,
   useBlobUrl,
   type BlobUrlFactory,
 } from "../content/useBlobUrl";
+import type { ThreadImageRef } from "../protocol/generated";
 import { recordConversationFirstCommit } from "../diagnostics/conversationLoadDiagnostics";
 import { AnsiCommandOutput } from "./AnsiCommandOutput";
 import { commandActivityTitle, commandDisplayText } from "./commandDisplay";
@@ -71,6 +79,7 @@ export interface ConversationViewProps {
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
+  readonly readThreadImage?: ThreadImageReader;
   readonly shellCommandDisabled?: boolean;
   readonly turnItemPages?: ReadonlyMap<string, TurnItemPageState>;
 }
@@ -303,6 +312,7 @@ export function ConversationView({
   onOpenDiff,
   onOpenImage,
   onRunShellCommand,
+  readThreadImage,
   restoredThread,
   readingState,
   layoutKey,
@@ -1597,8 +1607,12 @@ export function ConversationView({
                     {...(onRunShellCommand === undefined
                       ? {}
                       : { onRunShellCommand })}
+                    {...(readThreadImage === undefined
+                      ? {}
+                      : { readThreadImage })}
                     row={row}
                     shellCommandDisabled={shellCommandDisabled}
+                    threadId={restoredThread.metadata.id}
                     {...(
                       row.type !== "segment" || !turnItemPages.has(row.turn.id)
                         ? {}
@@ -1705,8 +1719,10 @@ function ConversationRowView({
   onOpenDiff,
   onOpenImage,
   onRunShellCommand,
+  readThreadImage,
   row,
   shellCommandDisabled,
+  threadId,
   turnItemPage,
 }: {
   readonly onReplyToAsyncQuestion?: (text: string) => Promise<boolean>;
@@ -1720,8 +1736,10 @@ function ConversationRowView({
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
+  readonly readThreadImage?: ThreadImageReader;
   readonly row: ConversationRow;
   readonly shellCommandDisabled: boolean;
+  readonly threadId: string;
   readonly turnItemPage?: TurnItemPageState;
 }) {
   if (row.type === "actionError") {
@@ -1753,12 +1771,16 @@ function ConversationRowView({
           ? {}
           : { onRunShellCommand }
       )}
+      {...(readThreadImage === undefined ? {} : { readThreadImage })}
       shellCommandDisabled={shellCommandDisabled}
+      threadId={threadId}
     />
   ) : (
     <ActivityGroup
+      blobUrlFactory={blobUrlFactory}
       commandLocationRequest={commandLocationRequest}
       items={row.segment.items}
+      threadId={threadId}
       turn={row.turn}
       workRunning={row.segment.workRunning}
       {...(
@@ -1773,6 +1795,8 @@ function ConversationRowView({
       )}
       {...(onOpenLink === undefined ? {} : { onOpenLink })}
       {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+      {...(onOpenImage === undefined ? {} : { onOpenImage })}
+      {...(readThreadImage === undefined ? {} : { readThreadImage })}
     />
   );
 }
@@ -1832,7 +1856,9 @@ function ItemView({
   onOpenDiff,
   onOpenImage,
   onRunShellCommand,
+  readThreadImage,
   shellCommandDisabled = false,
+  threadId,
   turnCompletedAt,
   turnStartedAt,
 }: {
@@ -1845,7 +1871,9 @@ function ItemView({
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
+  readonly readThreadImage?: ThreadImageReader;
   readonly shellCommandDisabled?: boolean;
+  readonly threadId: string;
   readonly turnCompletedAt?: number | null;
   readonly turnStartedAt?: number | null;
 }) {
@@ -1855,8 +1883,10 @@ function ItemView({
         <UserMessage
           blobUrlFactory={blobUrlFactory}
           item={item}
+          threadId={threadId}
           {...(onOpenLink === undefined ? {} : { onOpenLink })}
           {...(onOpenImage === undefined ? {} : { onOpenImage })}
+          {...(readThreadImage === undefined ? {} : { readThreadImage })}
           {...(turnStartedAt === undefined ? {} : { turnStartedAt })}
         />
       );
@@ -1995,14 +2025,36 @@ function ItemView({
       const fileId = "fileId" in item && typeof item.fileId === "string"
         ? item.fileId
         : null;
+      const imageRef = "imageRef" in item && isThreadImageRef(item.imageRef)
+        ? item.imageRef
+        : null;
       return (
         <ActivityDisclosure
           label={toolActivityLabel("图片生成", item.status)}
           status={item.status}
         >
-          {result === null ? null : <p>{result}</p>}
+          {result === null ? null : (
+            <InlineImageGenerationResult
+              blobUrlFactory={blobUrlFactory}
+              result={result}
+              {...(onOpenImage === undefined ? {} : { onOpen: onOpenImage })}
+            />
+          )}
           {result === null && fileId !== null ? <code>{fileId}</code> : null}
-          {result === null && fileId === null && "imageRef" in item ? <p>已生成图片</p> : null}
+          {result === null && fileId === null && imageRef !== null ? (
+            readThreadImage !== undefined ? (
+              <DeferredThreadImage
+                blobUrlFactory={blobUrlFactory}
+                imageRef={imageRef}
+                kind="generated"
+                readThreadImage={readThreadImage}
+                threadId={threadId}
+                {...(onOpenImage === undefined ? {} : { onOpen: onOpenImage })}
+              />
+            ) : (
+              <p>已生成图片</p>
+            )
+          ) : null}
           {item.savedPath === undefined || item.savedPath === null ? null : <code>{item.savedPath}</code>}
         </ActivityDisclosure>
       );
@@ -2023,12 +2075,16 @@ function UserMessage({
   item,
   onOpenLink,
   onOpenImage,
+  readThreadImage,
+  threadId,
   turnStartedAt,
 }: {
   readonly blobUrlFactory: BlobUrlFactory;
   readonly item: Extract<ThreadItem, { type: "userMessage" }>;
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
+  readonly readThreadImage?: ThreadImageReader;
+  readonly threadId: string;
   readonly turnStartedAt?: number | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -2047,8 +2103,10 @@ function UserMessage({
       <UserMessageBody
         blobUrlFactory={blobUrlFactory}
         item={item}
+        threadId={threadId}
         {...(onOpenLink === undefined ? {} : { onOpenLink })}
         {...(onOpenImage === undefined ? {} : { onOpenImage })}
+        {...(readThreadImage === undefined ? {} : { readThreadImage })}
       />
       <div className={styles.userActions}>
         {timestamp === null || startedAt === null ? null : (
@@ -2076,12 +2134,16 @@ function UserMessageBody({
   item,
   onOpenLink,
   onOpenImage,
+  readThreadImage,
+  threadId,
   variant = "document",
 }: {
   readonly blobUrlFactory: BlobUrlFactory;
   readonly item: UserMessageItem;
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
+  readonly readThreadImage?: ThreadImageReader;
+  readonly threadId: string;
   readonly variant?: "compact" | "document";
 }) {
   return (
@@ -2102,17 +2164,34 @@ function UserMessageBody({
           case "mention":
             return <span className={styles.chip} key={index}>@{input.name}</span>;
           case "image":
-            if (typeof input.url !== "string") {
-              return <span className={styles.attachment} key={index}>图片附件</span>;
+            if (typeof input.url === "string") {
+              return (
+                <UserImageAttachment
+                  blobUrlFactory={blobUrlFactory}
+                  key={index}
+                  url={input.url}
+                  {...(onOpenImage === undefined ? {} : { onOpen: onOpenImage })}
+                />
+              );
             }
-            return (
-              <UserImageAttachment
-                blobUrlFactory={blobUrlFactory}
-                key={index}
-                url={input.url}
-                {...(onOpenImage === undefined ? {} : { onOpen: onOpenImage })}
-              />
-            );
+            if (
+              "imageRef" in input &&
+              isThreadImageRef(input.imageRef) &&
+              readThreadImage !== undefined
+            ) {
+              return (
+                <DeferredThreadImage
+                  blobUrlFactory={blobUrlFactory}
+                  imageRef={input.imageRef}
+                  key={index}
+                  kind="user"
+                  readThreadImage={readThreadImage}
+                  threadId={threadId}
+                  {...(onOpenImage === undefined ? {} : { onOpen: onOpenImage })}
+                />
+              );
+            }
+            return <span className={styles.attachment} key={index}>图片附件</span>;
           case "localImage":
             return <span className={styles.attachment} key={index}>{pathName(input.path)}</span>;
           case "audio":
@@ -2122,6 +2201,361 @@ function UserMessageBody({
         }
       })}
     </div>
+  );
+}
+
+const IMAGE_ATTACHMENT_MAX_WIDTH = 220;
+const IMAGE_ATTACHMENT_MAX_HEIGHT = 180;
+const IMAGE_ATTACHMENT_MIN_WIDTH = 64;
+
+function isThreadImageRef(value: unknown): value is ThreadImageRef {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { turnId?: unknown }).turnId === "string" &&
+    typeof (value as { itemId?: unknown }).itemId === "string" &&
+    typeof (value as { index?: unknown }).index === "number"
+  );
+}
+
+function deferredImageFrameStyle(
+  width: number | null | undefined,
+  height: number | null | undefined,
+): CSSProperties | undefined {
+  if (
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return undefined;
+  }
+  const constrainedWidth = Math.round(
+    Math.min(
+      IMAGE_ATTACHMENT_MAX_WIDTH,
+      Math.max(
+        IMAGE_ATTACHMENT_MIN_WIDTH,
+        IMAGE_ATTACHMENT_MAX_HEIGHT * (width / height),
+      ),
+    ),
+  );
+  return {
+    aspectRatio: `${width} / ${height}`,
+    width: `min(${constrainedWidth}px, 100%)`,
+  };
+}
+
+function InlineImageGenerationResult({
+  blobUrlFactory,
+  onOpen,
+  result,
+}: {
+  readonly blobUrlFactory: BlobUrlFactory;
+  readonly onOpen?: (url: string, name: string) => void;
+  readonly result: string;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const parsed = useMemo(() => {
+    try {
+      return { ok: true as const, value: decodeImageGenerationResult(result) };
+    } catch {
+      return { ok: false as const };
+    }
+  }, [attempt, result]);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [result]);
+
+  if (!parsed.ok) {
+    return <span className={styles.attachment}>图片附件不可预览</span>;
+  }
+  if (parsed.value.kind === "text") {
+    return <p>{parsed.value.text}</p>;
+  }
+  if (failed) {
+    return (
+      <span className={styles.imageAttachmentError} role="status">
+        <span>{parsed.value.image.name}加载失败</span>
+        <button
+          onClick={() => {
+            setAttempt((value) => value + 1);
+            setFailed(false);
+          }}
+          type="button"
+        >
+          重试
+        </button>
+      </span>
+    );
+  }
+  return (
+    <LoadedImageAttachment
+      attempt={attempt}
+      blobUrlFactory={blobUrlFactory}
+      dataUrl={parsed.value.dataUrl}
+      image={parsed.value.image}
+      onError={() => setFailed(true)}
+      {...(onOpen === undefined ? {} : { onOpen })}
+    />
+  );
+}
+
+function DeferredThreadImage({
+  blobUrlFactory,
+  imageRef,
+  kind,
+  onOpen,
+  readThreadImage,
+  threadId,
+}: {
+  readonly blobUrlFactory: BlobUrlFactory;
+  readonly imageRef: ThreadImageRef;
+  readonly kind: "generated" | "user";
+  readonly onOpen?: (url: string, name: string) => void;
+  readonly readThreadImage: ThreadImageReader;
+  readonly threadId: string;
+}) {
+  const { turnId, itemId, index, sourceKey, width, height } = imageRef;
+  const cacheKey = threadImageCacheKey(threadId, imageRef);
+  const frameStyle = useMemo(
+    () => deferredImageFrameStyle(width, height),
+    [height, width],
+  );
+  const [attempt, setAttempt] = useState(0);
+  const cached = readThreadImage.peek?.(threadId, imageRef) ?? null;
+  const [state, setState] = useState<{
+    readonly error: string | null;
+    readonly key: string;
+    readonly loader: ThreadImageReader;
+    readonly resolved: ResolvedThreadImage | null;
+    readonly status: "loading" | "ready" | "error";
+  }>(() =>
+    cached === null
+      ? {
+          error: null,
+          key: cacheKey,
+          loader: readThreadImage,
+          resolved: null,
+          status: "loading",
+        }
+      : {
+          error: null,
+          key: cacheKey,
+          loader: readThreadImage,
+          resolved: cached,
+          status: "ready",
+        },
+  );
+
+  useEffect(() => {
+    const ref: ThreadImageRef = {
+      index,
+      itemId,
+      turnId,
+      ...(sourceKey === undefined ? {} : { sourceKey }),
+      ...(width === undefined ? {} : { width }),
+      ...(height === undefined ? {} : { height }),
+    };
+    if (attempt === 0) {
+      const hit = readThreadImage.peek?.(threadId, ref) ?? null;
+      if (hit !== null) {
+        setState({
+          error: null,
+          key: cacheKey,
+          loader: readThreadImage,
+          resolved: hit,
+          status: "ready",
+        });
+        return;
+      }
+    }
+    let disposed = false;
+    setState({
+      error: null,
+      key: cacheKey,
+      loader: readThreadImage,
+      resolved: null,
+      status: "loading",
+    });
+    void readThreadImage(threadId, ref).then(
+      (resolved) => {
+        if (!disposed) {
+          setState({
+            error: null,
+            key: cacheKey,
+            loader: readThreadImage,
+            resolved,
+            status: "ready",
+          });
+        }
+      },
+      (error: unknown) => {
+        if (!disposed) {
+          const message = error instanceof Error && error.message.trim().length > 0
+            ? error.message
+            : "图片加载失败";
+          setState({
+            error: message,
+            key: cacheKey,
+            loader: readThreadImage,
+            resolved: null,
+            status: "error",
+          });
+        }
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [attempt, cacheKey, height, index, itemId, readThreadImage, sourceKey, threadId, turnId, width]);
+
+  const current = state.key === cacheKey && state.loader === readThreadImage
+    ? state
+    : cached !== null
+      ? {
+          error: null,
+          key: cacheKey,
+          loader: readThreadImage,
+          resolved: cached,
+          status: "ready" as const,
+        }
+      : {
+          error: null,
+          key: cacheKey,
+          loader: readThreadImage,
+          resolved: null,
+          status: "loading" as const,
+        };
+
+  if (current.status === "error") {
+    return (
+      <span
+        className={styles.imageAttachmentError}
+        data-deferred-image-state="error"
+        role="status"
+      >
+        <span>{current.error ?? "图片加载失败"}</span>
+        <button
+          onClick={() => setAttempt((value) => value + 1)}
+          type="button"
+        >
+          重试
+        </button>
+      </span>
+    );
+  }
+
+  if (current.status === "loading" || current.resolved === null) {
+    return (
+      <span
+        aria-busy="true"
+        aria-label={kind === "generated" ? "正在加载生成图片" : "正在加载图片"}
+        className={`${styles.imageAttachment} ${styles.imageAttachmentLoading}`}
+        data-deferred-image-state="loading"
+        data-has-dimensions={frameStyle !== undefined ? "true" : undefined}
+        role="status"
+        style={frameStyle}
+      >
+        <span className={styles.imageAttachmentLoadingLabel}>正在加载图片…</span>
+      </span>
+    );
+  }
+
+  if (current.resolved.kind === "text") {
+    return <p>{current.resolved.text}</p>;
+  }
+
+  const loadedImage = current.resolved.image;
+  return (
+    <LoadedImageAttachment
+      attempt={attempt}
+      blobUrlFactory={blobUrlFactory}
+      dataUrl={current.resolved.dataUrl}
+      {...(frameStyle === undefined ? {} : { frameStyle })}
+      image={loadedImage}
+      onError={() =>
+        setState({
+          error: `${loadedImage.name}加载失败`,
+          key: cacheKey,
+          loader: readThreadImage,
+          resolved: null,
+          status: "error",
+        })
+      }
+      {...(onOpen === undefined ? {} : { onOpen })}
+    />
+  );
+}
+
+function LoadedImageAttachment({
+  attempt,
+  blobUrlFactory,
+  dataUrl,
+  frameStyle,
+  image,
+  onError,
+  onOpen,
+}: {
+  readonly attempt: number;
+  readonly blobUrlFactory: BlobUrlFactory;
+  readonly dataUrl: string;
+  readonly frameStyle?: CSSProperties;
+  readonly image: DecodedDataImage;
+  readonly onError: () => void;
+  readonly onOpen?: (url: string, name: string) => void;
+}) {
+  const imageUrl = useBlobUrl(image.blob, blobUrlFactory);
+  const hasDimensions = frameStyle !== undefined;
+  if (imageUrl === null) {
+    return (
+      <span
+        aria-busy="true"
+        aria-label={image.name}
+        className={`${styles.imageAttachment} ${styles.imageAttachmentLoading}`}
+        data-deferred-image-state="loading"
+        data-has-dimensions={hasDimensions ? "true" : undefined}
+        role="status"
+        style={frameStyle}
+      >
+        <span className={styles.imageAttachmentLoadingLabel}>正在加载图片…</span>
+      </span>
+    );
+  }
+  const thumbnail = (
+    <img
+      alt={image.name}
+      className={styles.imageAttachmentFadeIn}
+      decoding="async"
+      key={attempt}
+      onError={onError}
+      src={imageUrl}
+    />
+  );
+  return onOpen === undefined ? (
+    <span
+      className={styles.imageAttachment}
+      data-deferred-image-state="ready"
+      data-has-dimensions={hasDimensions ? "true" : undefined}
+      style={frameStyle}
+    >
+      {thumbnail}
+    </span>
+  ) : (
+    <button
+      aria-label={`预览${image.name}`}
+      className={styles.imageAttachment}
+      data-deferred-image-state="ready"
+      data-has-dimensions={hasDimensions ? "true" : undefined}
+      onClick={() => onOpen(dataUrl, image.name)}
+      style={frameStyle}
+      type="button"
+    >
+      {thumbnail}
+    </button>
   );
 }
 
@@ -2276,21 +2710,29 @@ function AgentMessage({
 }
 
 function ActivityGroup({
+  blobUrlFactory,
   commandLocationRequest,
   detailsPage,
   items,
   onLoadDetails,
   onOpenDiff,
+  onOpenImage,
   onOpenLink,
+  readThreadImage,
+  threadId,
   turn,
   workRunning,
 }: {
+  readonly blobUrlFactory: BlobUrlFactory;
   readonly commandLocationRequest: ItemLocationRequest | null;
   readonly detailsPage?: TurnItemPageState;
   readonly items: readonly ThreadItem[];
   readonly onLoadDetails?: () => Promise<boolean>;
   readonly onOpenDiff?: (path: string, diff: string) => void;
+  readonly onOpenImage?: (url: string, name: string) => void;
   readonly onOpenLink?: (link: string) => void;
+  readonly readThreadImage?: ThreadImageReader;
+  readonly threadId: string;
   readonly turn: ThreadTurn;
   readonly workRunning: boolean;
 }) {
@@ -2421,10 +2863,14 @@ function ActivityGroup({
                 <div className={styles.thinking} key={item.id} role="status">Thinking</div>
               ) : (
                 <ItemView
+                  blobUrlFactory={blobUrlFactory}
                   item={item}
                   key={item.id}
+                  threadId={threadId}
                   {...(onOpenLink === undefined ? {} : { onOpenLink })}
                   {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+                  {...(onOpenImage === undefined ? {} : { onOpenImage })}
+                  {...(readThreadImage === undefined ? {} : { readThreadImage })}
                 />
               )
             ))}

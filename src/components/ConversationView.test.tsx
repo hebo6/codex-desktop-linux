@@ -9,6 +9,10 @@ import {
 import { Profiler, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  createThreadImageLoader,
+  type ThreadImageClient,
+} from "../app/threadImageLoader";
 import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import type { TurnItemPageState } from "../app/useThreadSession";
 import { ConversationPlaceholder, ConversationView } from "./ConversationView";
@@ -751,6 +755,228 @@ describe("ConversationView", () => {
 
     unmount();
     expect(revoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("用户消息延迟图片按需加载、预留宽高比占位、失败可重试并支持点击预览", async () => {
+    const create = vi.fn(() => "blob:deferred-user-image");
+    const revoke = vi.fn();
+    const onOpenImage = vi.fn();
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    const pngDataUrl = `data:image/png;base64,${pngBase64}`;
+    const imageRef = {
+      height: 400,
+      index: 1,
+      itemId: "user-deferred",
+      sourceKey: "client-msg:0",
+      turnId: "turn-1",
+      width: 800,
+    };
+    const deferredTurn = {
+      ...TURN,
+      items: [
+        {
+          content: [
+            { type: "text" as const, text: "查看延迟截图" },
+            { imageRef, type: "image" as const },
+          ],
+          id: "user-deferred",
+          type: "userMessage" as const,
+        },
+      ],
+    } satisfies ThreadTurn;
+
+    // 未传入加载回调时优雅降级为文本标签
+    const fallbackView = render(
+      <ConversationView
+        restoredThread={{ ...RESTORED, turns: [deferredTurn] }}
+      />,
+    );
+    expect(screen.getByText("图片附件")).toBeVisible();
+    fallbackView.unmount();
+
+    let resolveRetry!: (value: { url: string }) => void;
+    const readRpc = vi
+      .fn<ThreadImageClient["readThreadImage"]>()
+      .mockImplementationOnce(() => ({
+        epoch: 1,
+        id: "img-1",
+        result: Promise.reject(new Error("读取超时")),
+        stage: "pending" as const,
+      }))
+      .mockImplementationOnce(() => ({
+        epoch: 1,
+        id: "img-2",
+        result: new Promise<{ url: string }>((resolve) => {
+          resolveRetry = resolve;
+        }),
+        stage: "pending" as const,
+      }));
+    const readThreadImage = createThreadImageLoader({ readThreadImage: readRpc });
+
+    render(
+      <ConversationView
+        blobUrlFactory={{ create, revoke }}
+        onOpenImage={onOpenImage}
+        readThreadImage={readThreadImage}
+        restoredThread={{ ...RESTORED, turns: [deferredTurn] }}
+      />,
+    );
+
+    expect(readRpc).toHaveBeenCalledTimes(1);
+    expect(readRpc).toHaveBeenCalledWith({
+      index: 1,
+      itemId: "user-deferred",
+      sourceKey: "client-msg:0",
+      threadId: RESTORED.metadata.id,
+      turnId: "turn-1",
+    });
+
+    expect(await screen.findByText("读取超时")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(readRpc).toHaveBeenCalledTimes(2);
+
+    const placeholder = screen.getByRole("status", { name: "正在加载图片" });
+    expect(placeholder).toHaveAttribute("aria-busy", "true");
+    expect(placeholder.style.aspectRatio).toBe("800 / 400");
+
+    act(() => {
+      resolveRetry({ url: pngDataUrl });
+    });
+
+    const image = await screen.findByRole("img", { name: "粘贴图片.png" });
+    expect(image).toHaveAttribute("src", "blob:deferred-user-image");
+    const previewButton = screen.getByRole("button", { name: "预览粘贴图片.png" });
+    expect(previewButton.style.aspectRatio).toBe("800 / 400");
+    fireEvent.click(previewButton);
+    expect(onOpenImage).toHaveBeenCalledWith(pngDataUrl, "粘贴图片.png");
+  });
+
+  it("图片生成延迟图片仅在展开详情后按需加载，支持裸 Base64 图片、纯文本结果与失败重试", async () => {
+    const create = vi.fn(() => "blob:deferred-generated-image");
+    const revoke = vi.fn();
+    const onOpenImage = vi.fn();
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    const pngDataUrl = `data:image/png;base64,${pngBase64}`;
+    const generatedRef = {
+      height: 1024,
+      index: 0,
+      itemId: "gen-deferred-1",
+      turnId: "turn-gen",
+      width: 1024,
+    };
+    const textRef = {
+      index: 0,
+      itemId: "gen-deferred-text",
+      turnId: "turn-gen",
+    };
+    const genTurn = {
+      durationMs: 2_000,
+      id: "turn-gen",
+      items: [
+        {
+          id: "gen-deferred-1",
+          imageRef: generatedRef,
+          status: "completed",
+          type: "imageGeneration" as const,
+        },
+        {
+          id: "gen-deferred-text",
+          imageRef: textRef,
+          status: "completed",
+          type: "imageGeneration" as const,
+        },
+        {
+          id: "answer-gen",
+          phase: "final_answer" as const,
+          text: "图片已生成",
+          type: "agentMessage" as const,
+        },
+      ],
+      status: "completed" as const,
+    } satisfies ThreadTurn;
+
+    let resolveImageRetry!: (value: { result: string }) => void;
+    let imageAttempts = 0;
+    const readRpc = vi.fn<ThreadImageClient["readThreadImage"]>((params) => {
+      if (params.itemId === "gen-deferred-text") {
+        return {
+          epoch: 1,
+          id: "gen-text",
+          result: Promise.resolve({ result: "生成完成" }),
+          stage: "pending" as const,
+        };
+      }
+      imageAttempts += 1;
+      if (imageAttempts === 1) {
+        return {
+          epoch: 1,
+          id: "gen-fail",
+          result: Promise.reject(new Error("图片读取失败")),
+          stage: "pending" as const,
+        };
+      }
+      return {
+        epoch: 1,
+        id: "gen-ok",
+        result: new Promise<{ result: string }>((resolve) => {
+          resolveImageRetry = resolve;
+        }),
+        stage: "pending" as const,
+      };
+    });
+    const readThreadImage = createThreadImageLoader({ readThreadImage: readRpc });
+
+    render(
+      <ConversationView
+        blobUrlFactory={{ create, revoke }}
+        onOpenImage={onOpenImage}
+        readThreadImage={readThreadImage}
+        restoredThread={{ ...RESTORED, turns: [genTurn] }}
+      />,
+    );
+
+    // 折叠状态下不提前请求
+    expect(readRpc).not.toHaveBeenCalled();
+
+    // 展开外层活动组后，图片生成详情仍处于折叠状态，依然不得提前请求
+    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    const disclosures = await screen.findAllByRole("button", {
+      name: /图片生成/u,
+    });
+    expect(disclosures).toHaveLength(2);
+    expect(readRpc).not.toHaveBeenCalled();
+
+    // 展开第一项触发按需加载（先失败后重试）
+    fireEvent.click(disclosures[0]!);
+    await waitFor(() => expect(readRpc).toHaveBeenCalledTimes(1));
+    expect(readRpc).toHaveBeenCalledWith({
+      index: 0,
+      itemId: "gen-deferred-1",
+      threadId: RESTORED.metadata.id,
+      turnId: "turn-gen",
+    });
+    await waitFor(() => expect(screen.getByText("图片读取失败")).toBeVisible());
+
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(readRpc).toHaveBeenCalledTimes(2);
+    const placeholder = screen.getByRole("status", { name: "正在加载生成图片" });
+    expect(placeholder.style.aspectRatio).toBe("1024 / 1024");
+
+    act(() => {
+      resolveImageRetry({ result: pngBase64 });
+    });
+
+    const generatedImage = await screen.findByRole("img", { name: "生成图片.png" });
+    expect(generatedImage).toHaveAttribute("src", "blob:deferred-generated-image");
+    fireEvent.click(screen.getByRole("button", { name: "预览生成图片.png" }));
+    expect(onOpenImage).toHaveBeenCalledWith(pngDataUrl, "生成图片.png");
+
+    // 展开第二项返回普通文本结果时不报错并展示纯文本
+    fireEvent.click(disclosures[1]!);
+    await waitFor(() => expect(screen.getByText("生成完成")).toBeVisible());
+    expect(readRpc).toHaveBeenCalledTimes(3);
   });
 
   it("覆盖全部持久化 ThreadItem 的稳定展示", async () => {

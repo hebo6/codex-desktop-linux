@@ -12,6 +12,8 @@ import type {
   ThreadTurnsListResponse,
   ThreadItemsListParams,
   ThreadItemsListResponse,
+  ThreadImageReadParams,
+  ThreadImageReadResponse,
   ThreadUnsubscribeParams,
   ThreadUnsubscribeResponse,
   ThreadArchiveParams,
@@ -35,6 +37,7 @@ import {
   validateThreadResumeResponse,
   validateThreadTurnsListResponse,
   validateThreadItemsListResponse,
+  validateThreadImageReadResponse,
   validateThreadUnsubscribeResponse,
   validateThreadArchiveResponse,
   validateThreadUnarchiveResponse,
@@ -136,6 +139,7 @@ export class AppServerThreadClient {
         limit: 1,
         itemsView,
         sortDirection: "desc",
+        ...(itemsView === "summary" ? { deferImages: true } : {}),
       } satisfies ThreadTurnsListParams,
       validateResult: threadTurnsListResponseValidator,
     });
@@ -194,6 +198,7 @@ export class AppServerThreadClient {
     const params: ThreadTurnsListParams = {
       threadId,
       cursor,
+      deferImages: true,
       itemsView: "summary",
       limit: THREAD_TURN_PAGE_SIZE,
       sortDirection: "desc",
@@ -213,6 +218,7 @@ export class AppServerThreadClient {
     const params: ThreadItemsListParams = {
       threadId,
       turnId,
+      deferImages: true,
       limit: THREAD_ITEM_PAGE_SIZE,
       sortDirection: "asc",
       ...(cursor === null ? {} : { cursor }),
@@ -221,6 +227,25 @@ export class AppServerThreadClient {
       method: "thread/items/list",
       params,
       validateResult: threadItemsListResponseValidator,
+    });
+  }
+
+  readThreadImage(
+    params: ThreadImageReadParams,
+  ): RequestHandle<ThreadImageReadResponse> {
+    const requestParams: ThreadImageReadParams = {
+      threadId: params.threadId,
+      turnId: params.turnId,
+      itemId: params.itemId,
+      index: params.index,
+      ...(params.sourceKey !== undefined && params.sourceKey !== null
+        ? { sourceKey: params.sourceKey }
+        : {}),
+    };
+    return this.session.sendRequest({
+      method: "thread/images/read",
+      params: requestParams,
+      validateResult: threadImageReadResponseValidator,
     });
   }
 
@@ -303,6 +328,8 @@ const threadTurnsListResponseValidator: ResultValidator<ThreadTurnsListResponse>
   validateThreadTurnsListResponse;
 const threadItemsListResponseValidator: ResultValidator<ThreadItemsListResponse> =
   validateThreadItemsListResponse;
+const threadImageReadResponseValidator: ResultValidator<ThreadImageReadResponse> =
+  validateThreadImageReadResponse;
 const threadUnsubscribeResponseValidator: ResultValidator<ThreadUnsubscribeResponse> =
   validateThreadUnsubscribeResponse;
 const threadArchiveResponseValidator: ResultValidator<ThreadArchiveResponse> =

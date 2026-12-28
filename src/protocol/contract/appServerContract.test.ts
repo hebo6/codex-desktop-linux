@@ -21,6 +21,7 @@ import {
   validateSkillsListResponse,
   validateThreadListResponse,
   validateThreadItemsListResponse,
+  validateThreadImageReadResponse,
   validateThreadTurnsListResponse,
   validateTurnStartResponse,
 } from "../validation";
@@ -63,6 +64,7 @@ const resultValidators = {
   initialize: validateInitializeResponse,
   "thread/list": validateThreadListResponse,
   "thread/items/list": validateThreadItemsListResponse,
+  "thread/images/read": validateThreadImageReadResponse,
   "thread/turns/list": validateThreadTurnsListResponse,
   "turn/start": validateTurnStartResponse,
   "skills/list": validateSkillsListResponse,
@@ -129,6 +131,7 @@ describe("脱敏 app-server 协议契约", () => {
     );
     expect(clientMethods).toContain("thread/turns/list");
     expect(clientMethods).toContain("thread/items/list");
+    expect(clientMethods).toContain("thread/images/read");
   });
 
   it("回放初始化、thread、turn、技能、文件搜索和限额结果与通知", () => {

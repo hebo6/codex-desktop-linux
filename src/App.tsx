@@ -60,6 +60,7 @@ import {
   useServerConnectionTest,
   type ServerConnectionTestControllerOptions,
 } from "./app/useServerConnectionTest";
+import { createThreadImageLoader } from "./app/threadImageLoader";
 import {
   useWindowState,
   WindowStateControllerError,
@@ -2168,6 +2169,14 @@ export function App({
     />
   );
 
+  const readThreadImage = useMemo(
+    () =>
+      connection.threadClient === null
+        ? undefined
+        : createThreadImageLoader(connection.threadClient),
+    [connection.threadClient],
+  );
+
   return (
     <MarkdownImageContext value={{ client: connection.fileClient, cwd: composerCwd }}>
       {windowTabs.map((tab) => {
@@ -2407,6 +2416,7 @@ export function App({
                   setContentError(null);
                   setPreviewRequest({ dataUrl: url, name, type: "dataImage" });
                 }}
+                {...(readThreadImage === undefined ? {} : { readThreadImage })}
                 {...(
                   connection.view.phase !== "ready" ||
                   serverThreads.offline ||
