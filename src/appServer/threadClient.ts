@@ -80,7 +80,7 @@ export class AppServerThreadClient {
       archived: options.archived ?? false,
       limit: options.limit ?? RECENT_THREAD_PAGE_SIZE,
       sortDirection: "desc",
-      sortKey: "updated_at",
+      sortKey: "recency_at",
       ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     };

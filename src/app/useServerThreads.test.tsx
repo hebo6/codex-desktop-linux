@@ -1052,4 +1052,84 @@ describe("useServerThreads", () => {
     expect(result.current.offline).toBe(true);
     expect(result.current.restoredThread?.turns[0]?.id).toBe(TURN_TWO.id);
   });
+
+  it("对单页返回的重复会话 ID 去重并按 recencyAt 优先排序", async () => {
+    const client = new FakeThreadClient();
+    const olderUpdatedButMoreRecent = {
+      ...THREAD_THREE,
+      recencyAt: 250,
+      updatedAt: 150,
+    } satisfies ThreadListResponse["data"][number];
+    client.listResults.push(
+      Promise.resolve({
+        data: [THREAD_ONE, THREAD_TWO, THREAD_ONE],
+        nextCursor: null,
+      }),
+    );
+    client.pinnedListResults.push(
+      Promise.resolve({
+        data: [PINNED_THREAD_TWO, PINNED_THREAD_TWO],
+        nextCursor: null,
+      }),
+    );
+    const { result } = renderHook(() => useServerThreads(client, null));
+
+    await waitFor(() => expect(result.current.threadListPhase).toBe("ready"));
+    expect(result.current.threads.map(({ id }) => id)).toEqual([
+      THREAD_ONE.id,
+      THREAD_TWO.id,
+    ]);
+    expect(result.current.pinnedThreads.map(({ id }) => id)).toEqual([
+      PINNED_THREAD_TWO.id,
+    ]);
+
+    act(() => {
+      client.emit({
+        method: "thread/started",
+        params: { thread: olderUpdatedButMoreRecent },
+      });
+    });
+    expect(result.current.threads.map(({ id }) => id)).toEqual([
+      olderUpdatedButMoreRecent.id,
+      THREAD_ONE.id,
+      THREAD_TWO.id,
+    ]);
+
+    client.listResults.push(
+      Promise.resolve({
+        data: [THREAD_TWO, THREAD_TWO, THREAD_ONE],
+        nextCursor: null,
+      }),
+    );
+    client.pinnedListResults.push(
+      Promise.resolve({
+        data: [PINNED_THREAD_TWO, PINNED_THREAD_TWO],
+        nextCursor: null,
+      }),
+    );
+    await act(async () => {
+      await result.current.refreshThreads();
+    });
+    expect(result.current.threads.map(({ id }) => id)).toEqual([
+      THREAD_ONE.id,
+      olderUpdatedButMoreRecent.id,
+      THREAD_TWO.id,
+    ]);
+    expect(result.current.pinnedThreads.map(({ id }) => id)).toEqual([
+      PINNED_THREAD_TWO.id,
+    ]);
+
+    client.listResults.push(
+      Promise.resolve({
+        data: [THREAD_THREE, THREAD_THREE],
+        nextCursor: null,
+      }),
+    );
+    await act(async () => {
+      await result.current.loadArchivedThreads();
+    });
+    expect(result.current.archivedThreads.map(({ id }) => id)).toEqual([
+      THREAD_THREE.id,
+    ]);
+  });
 });

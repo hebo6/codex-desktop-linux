@@ -848,4 +848,46 @@ describe("RecentThreads", () => {
     expect(screen.getAllByRole("listitem").length).toBeLessThan(100);
     expect(queryThreadRow("会话 999")).not.toBeInTheDocument();
   });
+
+  it("重复会话 ID 去重渲染避免虚拟滚动产生重复节点，并优先显示 recencyAt", () => {
+    class FakeResizeObserver {
+      constructor(_callback: ResizeObserverCallback) {}
+      disconnect() {}
+      observe() {}
+      unobserve() {}
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", {
+      configurable: true,
+      value: FakeResizeObserver,
+    });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-04-01T12:00:00Z"));
+    const nowSec = Math.floor(Date.now() / 1_000);
+    const repeatedThread: ThreadSummary = {
+      ...THREAD_ONE,
+      id: "thread-dup",
+      name: "重复会话",
+      recencyAt: nowSec - 120,
+      updatedAt: nowSec - 14 * 86_400,
+    };
+    const threads: ThreadSummary[] = Array.from({ length: 50 }, (_, index) => ({
+      ...THREAD_ONE,
+      id: `thread-${index}`,
+      name: `会话 ${index}`,
+      sessionId: `session-${index}`,
+      updatedAt: nowSec - (index + 1) * 3_600,
+    }));
+    threads.splice(5, 0, repeatedThread, repeatedThread);
+    renderThreads({ currentThreadId: null, threads });
+
+    const scroller = screen.getByRole("list", { name: "最近会话" });
+    for (const offset of [0, 300, 600, 900, 300, 0]) {
+      scroller.scrollTop = offset;
+      fireEvent.scroll(scroller);
+    }
+
+    const dupNodes = scroller.querySelectorAll('[data-virtual-key="thread:thread-dup"]');
+    expect(dupNodes).toHaveLength(1);
+    expect(getThreadRow("重复会话")).toHaveAccessibleName(/2分钟前更新/u);
+  });
 });

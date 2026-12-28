@@ -1020,7 +1020,8 @@ function ThreadRow({
   const projectName = thread.cwd.trim().length === 0
     ? "其他会话"
     : pathLabel(thread.cwd);
-  const relativeUpdatedAt = formatRelativeUpdatedAt(thread.updatedAt, nowMs);
+  const recencyAt = thread.recencyAt ?? thread.updatedAt;
+  const relativeUpdatedAt = formatRelativeUpdatedAt(recencyAt, nowMs);
   const threadStatus = displayedThreadStatus(thread.status.type);
   const activeFlags = thread.status.type === "active"
     ? thread.status.activeFlags
@@ -1159,8 +1160,8 @@ function ThreadRow({
           </span>
           <time
             className={styles.updatedAt}
-            dateTime={new Date(thread.updatedAt * 1_000).toISOString()}
-            title={new Date(thread.updatedAt * 1_000).toLocaleString()}
+            dateTime={new Date(recencyAt * 1_000).toISOString()}
+            title={new Date(recencyAt * 1_000).toLocaleString()}
           >
             {relativeUpdatedAt}
           </time>
@@ -1295,9 +1296,22 @@ function groupThreads(
   pinnedThreads: readonly ThreadSummary[],
   grouped: boolean,
 ): readonly ThreadGroup[] {
-  const pinnedThreadIds = new Set(pinnedThreads.map(({ id }) => id));
-  const unpinnedThreads = threads.filter(({ id }) => !pinnedThreadIds.has(id));
-  const pinnedGroup: readonly ThreadGroup[] = pinnedThreads.length === 0
+  const seenThreadIds = new Set<string>();
+  const uniquePinnedThreads: ThreadSummary[] = [];
+  for (const thread of pinnedThreads) {
+    if (!seenThreadIds.has(thread.id)) {
+      seenThreadIds.add(thread.id);
+      uniquePinnedThreads.push(thread);
+    }
+  }
+  const unpinnedThreads: ThreadSummary[] = [];
+  for (const thread of threads) {
+    if (!seenThreadIds.has(thread.id)) {
+      seenThreadIds.add(thread.id);
+      unpinnedThreads.push(thread);
+    }
+  }
+  const pinnedGroup: readonly ThreadGroup[] = uniquePinnedThreads.length === 0
     ? []
     : [
         {
@@ -1305,7 +1319,7 @@ function groupThreads(
           kind: "pinned",
           label: "已置顶",
           path: null,
-          threads: pinnedThreads,
+          threads: uniquePinnedThreads,
         },
       ];
   if (!grouped) {

@@ -646,8 +646,8 @@ export function useServerThreads(
             }
             threadListReconciled = true;
             retainedThreadListRef.current = { client, serverId };
-            const listedThreads = list.data.filter(
-              ({ id }) => !removedThreadIds.has(id),
+            const listedThreads = uniqueById(
+              list.data.filter(({ id }) => !removedThreadIds.has(id)),
             );
             setState((current) => {
               const restored = current.restoredThread;
@@ -692,13 +692,13 @@ export function useServerThreads(
             if (sourceRef.current !== source) {
               return;
             }
-            const pinnedThreads = list.data.filter(
-              ({ id }) => !removedThreadIds.has(id),
+            const pinnedThreads = uniqueById(
+              list.data.filter(({ id }) => !removedThreadIds.has(id)),
             );
             setState((current) => ({
               ...current,
               threads: mergeThreadsByRecency(current.threads, pinnedThreads),
-              pinnedThreads: Object.freeze(pinnedThreads),
+              pinnedThreads,
               nextPinnedThreadCursor: list.nextCursor ?? null,
               pinningAvailable: true,
             }));
@@ -800,7 +800,7 @@ export function useServerThreads(
         ...current,
         archivedThreadListError: null,
         archivedThreadListPhase: "ready",
-        archivedThreads: Object.freeze(page.data),
+        archivedThreads: uniqueById(page.data),
         nextArchivedThreadCursor: page.nextCursor ?? null,
       }));
     } catch {
@@ -1063,7 +1063,7 @@ export function useServerThreads(
             : mergeThreadsByRecency(refreshedThreads, pinnedPage.data),
           pinnedThreads: pinnedPage === null
             ? current.pinnedThreads
-            : Object.freeze(pinnedPage.data),
+            : uniqueById(pinnedPage.data),
           nextThreadCursor: page.nextCursor ?? null,
           nextPinnedThreadCursor: pinnedPage === null
             ? current.nextPinnedThreadCursor
@@ -1515,12 +1515,19 @@ function waitForThreadRemoval(): Promise<void> {
   });
 }
 
+function threadRecency(thread: ThreadSummary): number {
+  return thread.recencyAt ?? thread.updatedAt;
+}
+
 function insertThreadByRecency(
   existing: readonly ThreadSummary[],
   thread: ThreadSummary,
 ): readonly ThreadSummary[] {
-  const withoutThread = existing.filter(({ id }) => id !== thread.id);
-  const index = withoutThread.findIndex(({ updatedAt }) => updatedAt < thread.updatedAt);
+  const withoutThread = uniqueById(existing).filter(({ id }) => id !== thread.id);
+  const targetRecency = threadRecency(thread);
+  const index = withoutThread.findIndex(
+    (item) => threadRecency(item) < targetRecency,
+  );
   const insertionIndex = index < 0 ? withoutThread.length : index;
   return Object.freeze([
     ...withoutThread.slice(0, insertionIndex),
@@ -1535,7 +1542,7 @@ function mergeThreadsByRecency(
 ): readonly ThreadSummary[] {
   return incoming.reduce<readonly ThreadSummary[]>(
     (threads, thread) => insertThreadByRecency(threads, thread),
-    existing,
+    uniqueById(existing),
   );
 }
 
@@ -1625,12 +1632,32 @@ function modelSettingsFrom(
   });
 }
 
+function uniqueById<T extends { readonly id: string }>(
+  items: readonly T[],
+): readonly T[] {
+  const known = new Set<string>();
+  const unique: T[] = [];
+  for (const item of items) {
+    if (!known.has(item.id)) {
+      known.add(item.id);
+      unique.push(item);
+    }
+  }
+  return Object.freeze(unique);
+}
+
 function mergeUniqueById<T extends { readonly id: string }>(
   existing: readonly T[],
   incoming: readonly T[],
 ): readonly T[] {
-  const known = new Set(existing.map(({ id }) => id));
-  const merged = [...existing];
+  const known = new Set<string>();
+  const merged: T[] = [];
+  for (const item of existing) {
+    if (!known.has(item.id)) {
+      known.add(item.id);
+      merged.push(item);
+    }
+  }
   for (const item of incoming) {
     if (!known.has(item.id)) {
       known.add(item.id);

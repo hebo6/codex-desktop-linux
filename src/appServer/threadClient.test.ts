@@ -85,7 +85,7 @@ describe("AppServerThreadClient", () => {
     ]);
   });
 
-  it("按最近更新时间分页列出活动和归档会话", () => {
+  it("按最近活跃时间分页列出活动和归档会话", () => {
     const session = new RecordingSession();
     const client = new AppServerThreadClient(session);
 
@@ -102,7 +102,7 @@ describe("AppServerThreadClient", () => {
           archived: false,
           limit: RECENT_THREAD_PAGE_SIZE,
           sortDirection: "desc",
-          sortKey: "updated_at",
+          sortKey: "recency_at",
         },
       },
       {
@@ -112,7 +112,7 @@ describe("AppServerThreadClient", () => {
           cursor: "next-page",
           limit: RECENT_THREAD_PAGE_SIZE,
           sortDirection: "desc",
-          sortKey: "updated_at",
+          sortKey: "recency_at",
         },
       },
       {
@@ -122,7 +122,7 @@ describe("AppServerThreadClient", () => {
           cwd: "/workspace/project",
           limit: 6,
           sortDirection: "desc",
-          sortKey: "updated_at",
+          sortKey: "recency_at",
         },
       },
     ]);
