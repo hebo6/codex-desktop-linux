@@ -37,6 +37,7 @@ export interface ConversationControls extends ConversationState {
 
 export interface ConversationTurnConfiguration {
   readonly cwd?: string | null;
+  readonly projectId?: string;
   readonly effort?: string | null;
   readonly model?: string | null;
   readonly permissions?: string | null;
@@ -225,6 +226,7 @@ export function useConversation({
     }
     const response = await activeClient.startThread({
       historyMode: "paginated",
+      ...(configuration.projectId === undefined ? {} : { projectId: configuration.projectId }),
       ...(configuration.cwd === undefined ? {} : { cwd: configuration.cwd }),
       ...(configuration.model === undefined ? {} : { model: configuration.model }),
       ...(configuration.permissions === undefined
@@ -279,10 +281,11 @@ export function useConversation({
           return false;
         }
         targetThreadId = threadId;
+        const { projectId: _projectId, ...turnOptions } = configuration;
         const options = {
           clientUserMessageId: crypto.randomUUID(),
           input,
-          ...configuration,
+          ...turnOptions,
         };
         if (
           submissionRef.current !== operation ||

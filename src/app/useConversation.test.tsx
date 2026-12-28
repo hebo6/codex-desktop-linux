@@ -413,6 +413,27 @@ describe("useConversation", () => {
     expect(result.current.activeTurnId).toBe(RUNNING_TURN.id);
   });
 
+  it("新会话把项目归属只发给 thread/start，工作目录同时传给首个回合", async () => {
+    const client = new FakeConversationClient();
+    client.threadStartResponse = { thread: restored([]).metadata } as ThreadStartResponse;
+    client.turnStartResponse = { turn: RUNNING_TURN };
+    const { result } = renderHook(() => useConversation({
+      client,
+      currentThreadId: null,
+      restoredThread: null,
+      onThreadCreated: vi.fn(async () => undefined),
+    }));
+    await act(async () => {
+      await result.current.sendInput(
+        [{ type: "text", text: "新任务" }],
+        { cwd: "/workspace", projectId: "project-b" },
+      );
+    });
+    expect(client.startThreadCalls[0]).toMatchObject({ cwd: "/workspace", projectId: "project-b" });
+    expect(client.startTurnCalls[0]?.options).toMatchObject({ cwd: "/workspace" });
+    expect(client.startTurnCalls[0]?.options).not.toHaveProperty("projectId");
+  });
+
   it("新会话把显式 Fast 速率传给 thread 和首个 turn", async () => {
     const client = new FakeConversationClient();
     client.threadStartResponse = {

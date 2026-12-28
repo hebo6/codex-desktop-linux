@@ -17,7 +17,7 @@ import { ContextWindowIndicator } from "./components/ContextWindowIndicator";
 import { ServerActivityPanel } from "./components/ServerActivityPanel";
 import { ThreadQueuePanel } from "./components/ThreadQueuePanel";
 import { useComposerCapabilities } from "./app/useComposerCapabilities";
-import { useConfiguredProjects } from "./app/useConfiguredProjects";
+import { resolveTaskDirectory, useServerProjects, type TaskDirectory } from "./app/useServerProjects";
 import {
   usePlaintextCredentialConfirmation,
   type CredentialStorageStatusLoader,
@@ -385,19 +385,19 @@ export function App({
     connection.threadClient,
     restoredThread?.metadata ?? null,
   );
-  const [draftCwds, setDraftCwds] = useState<ReadonlyMap<string, string | null>>(
+  const [draftDirectories, setDraftDirectories] = useState<ReadonlyMap<string, TaskDirectory | null>>(
     () => new Map(),
   );
-  const draftCwd = activeTabId === null
+  const draftDirectory = activeTabId === null
     ? null
-    : draftCwds.get(activeTabId) ?? null;
-  const setDraftCwd = useCallback((cwd: string | null) => {
+    : draftDirectories.get(activeTabId) ?? null;
+  const setDraftDirectory = useCallback((directory: TaskDirectory | null) => {
     if (activeTabId === null) {
       return;
     }
-    setDraftCwds((current) => {
+    setDraftDirectories((current) => {
       const next = new Map(current);
-      next.set(activeTabId, cwd);
+      next.set(activeTabId, directory);
       return next;
     });
   }, [activeTabId]);
@@ -464,21 +464,25 @@ export function App({
   const configuredCwd = selectedServer?.configuration.type === "localStdio"
     ? selectedServer.configuration.defaultWorkingDirectory ?? null
     : null;
-  const configuredProjects = useConfiguredProjects(
-    connection.capabilityClient,
-    currentThreadId === null ? activeTabId : null,
+  const projects = useServerProjects(
+    connection.currentServerId === boundServerId ? connection.serverEvents : null,
+    connection.refreshProjects,
   );
-  const projectCwds = configuredProjects.directories;
-  const composerCwd = restoredThread?.metadata.cwd
-    ?? draftCwd
-    ?? projectCwds[0]
-    ?? configuredCwd;
-  const removeConfiguredProject = useCallback(async (directory: string) => {
-    await configuredProjects.remove(directory);
-    if (draftCwd === directory) {
-      setDraftCwd(null);
+  const composerDirectory = useMemo<TaskDirectory | null>(
+    () => restoredThread
+      ? { path: restoredThread.metadata.cwd }
+      : resolveTaskDirectory(draftDirectory, projects, configuredCwd),
+    [restoredThread, draftDirectory, projects, configuredCwd],
+  );
+  const composerCwd = composerDirectory?.path ?? null;
+
+  // 固定默认选择，避免服务器调整顺序时把已有草稿发往另一个项目
+  useEffect(() => {
+    if (currentThreadId === null && draftDirectory === null && projects.status === "ready" && composerDirectory) {
+      setDraftDirectory(composerDirectory);
     }
-  }, [configuredProjects.remove, draftCwd, setDraftCwd]);
+  }, [currentThreadId, draftDirectory, projects.status, composerDirectory, setDraftDirectory]);
+
   const composerCapabilities = useComposerCapabilities(
     connection.capabilityClient,
     composerCwd,
@@ -965,7 +969,7 @@ export function App({
   }, [shortcutStatus]);
 
   useEffect(() => {
-    setDraftCwds(new Map());
+    setDraftDirectories(new Map());
   }, [boundServerId]);
 
   useEffect(() => {
@@ -1509,7 +1513,7 @@ export function App({
       const state = existingTab === undefined
         ? await windowState.replaceActiveThread(threadId)
         : await windowState.closeTabs([replaceableTab.id], existingTab.id);
-      setDraftCwds((current) => {
+      setDraftDirectories((current) => {
         if (!current.has(replaceableTab.id)) {
           return current;
         }
@@ -1544,8 +1548,8 @@ export function App({
     setWindowActionError(null);
     const targetTabId = activeTabId;
     const sourceWasThread = currentThreadId !== null;
-    const previousDraftCwd = draftCwd;
-    setDraftCwd(targetCwd);
+    const previousDirectory = draftDirectory;
+    setDraftDirectory(targetCwd === null ? null : { path: targetCwd });
     try {
       const state = await windowState.replaceActiveThread(null);
       if (sourceWasThread && targetTabId !== null) {
@@ -1560,14 +1564,14 @@ export function App({
       }
     } catch {
       if (targetTabId === activeTabId) {
-        setDraftCwd(previousDraftCwd);
+        setDraftDirectory(previousDirectory);
       }
       setWindowActionError("无法新建任务，请重试");
     }
   };
 
   const openNewTab = useCallback(async (
-    targetCwd: string | null = composerCwd,
+    directory: TaskDirectory | null = composerDirectory,
   ): Promise<void> => {
     if (windowState.status !== "ready" || queueEditing.pending) {
       return;
@@ -1575,17 +1579,17 @@ export function App({
     setWindowActionError(null);
     try {
       const state = await windowState.openTab();
-      if (state.activeTabId !== undefined && targetCwd !== null) {
-        setDraftCwds((current) => {
+      if (state.activeTabId !== undefined && directory !== null) {
+        setDraftDirectories((current) => {
           const next = new Map(current);
-          next.set(state.activeTabId!, targetCwd);
+          next.set(state.activeTabId!, directory);
           return next;
         });
       }
     } catch {
       setWindowActionError("无法新建会话标签，请重试");
     }
-  }, [composerCwd, queueEditing.pending, windowState]);
+  }, [composerDirectory, queueEditing.pending, windowState]);
 
   const activateTab = async (tabId: string): Promise<void> => {
     if (
@@ -1611,11 +1615,11 @@ export function App({
     setWindowActionError(null);
     try {
       const state = await windowState.closeTab(tabId);
-      setDraftCwds((current) => {
+      setDraftDirectories((current) => {
         const next = new Map(current);
         next.delete(tabId);
         if (windowTabs.length === 1 && state.activeTabId !== undefined) {
-          next.set(state.activeTabId, composerCwd);
+          next.set(state.activeTabId, composerDirectory);
         }
         return next;
       });
@@ -1667,7 +1671,7 @@ export function App({
     try {
       await windowState.closeTabs(request.tabIds, request.activeTabId);
       const closedTabIds = new Set(closingTabs.map(({ id }) => id));
-      setDraftCwds((current) => {
+      setDraftDirectories((current) => {
         if (![...closedTabIds].some((tabId) => current.has(tabId))) {
           return current;
         }
@@ -2098,10 +2102,10 @@ export function App({
       const thread = tab.threadId === null
         ? undefined
         : serverThreads.threads.find(({ id }) => id === tab.threadId);
-      const cwd = thread?.cwd ||
-        (tab.threadId === null
-          ? draftCwds.get(tab.id) ?? projectCwds[0] ?? configuredCwd
-          : null);
+      const directory = tab.threadId === null
+        ? resolveTaskDirectory(draftDirectories.get(tab.id), projects, configuredCwd)
+        : null;
+      const cwd = thread?.cwd || directory?.path;
       const waiting = tab.threadId === null
         ? undefined
         : serverInteractions.pending.find(
@@ -2115,7 +2119,7 @@ export function App({
       });
       return {
         id: tab.id,
-        projectName: cwd ? getBasename(cwd) : boundServerName,
+        projectName: directory?.name ?? (cwd ? getBasename(cwd) : boundServerName),
         ...(cwd ? { projectPath: cwd } : {}),
         title: tab.threadId === null
           ? "新任务"
@@ -2128,9 +2132,9 @@ export function App({
     [
       boundServerName,
       configuredCwd,
-      draftCwds,
+      draftDirectories,
       pendingThreadResults.pendingThreadIds,
-      projectCwds,
+      projects,
       serverInteractions.pending,
       serverThreads.threads,
       windowTabs,
@@ -2226,11 +2230,7 @@ export function App({
                   onSubmitted={hideFocusComposer}
                   activeTurn={conversation.activeTurnId !== null}
                   attachmentDraft={attachmentDraft}
-                  capabilitiesError={
-                    currentThreadId === null
-                      ? configuredProjects.error ?? composerCapabilities.error
-                      : composerCapabilities.error
-                  }
+                  capabilitiesError={composerCapabilities.error}
                   canRunImmediateCommands={
                     currentThreadId !== null
                   }
@@ -2339,8 +2339,8 @@ export function App({
                   mentionsLoading={composerCapabilities.mentionsLoading}
                   onLoadMentions={composerCapabilities.loadMentions}
                   onLoadSkills={composerCapabilities.loadSkills}
-                  onCwdChange={setDraftCwd}
-                  onDeleteProject={removeConfiguredProject}
+                  onCwdChange={setDraftDirectory}
+                  onRetryProjects={connection.refreshProjects}
                   onDraftPresenceChange={updateDraftPresence}
                   {...(boundServer?.configuration.type === "localStdio"
                     ? { onPickCwd: pickLocalDirectory }
@@ -2355,7 +2355,10 @@ export function App({
                   onStop={conversation.stop}
                   permissions={composerCapabilities.permissions}
                   permissionsLoading={composerCapabilities.permissionsLoading}
-                  projectCwds={projectCwds}
+                  projects={projects}
+                  projectId={currentThreadId === null
+                    ? draftDirectory?.projectId ?? composerDirectory?.projectId ?? null
+                    : null}
                   skills={composerCapabilities.skills}
                   skillsLoading={composerCapabilities.skillsLoading}
                   shellCommandActive={conversation.shellCommandActive}
@@ -2461,7 +2464,7 @@ export function App({
           void serverThreads.loadMorePinnedThreads()}
         onLoadProjectThreads={serverThreads.loadProjectThreads}
         onNewTask={() => void openNewTab()}
-        onNewTaskInProject={(cwd) => void openNewTab(cwd)}
+        onNewTaskInProject={(cwd) => void openNewTab({ path: cwd })}
         onRefreshThreads={() => void serverThreads.refreshThreads()}
         onRefreshArchivedThreads={() =>
           void serverThreads.refreshArchivedThreads()}

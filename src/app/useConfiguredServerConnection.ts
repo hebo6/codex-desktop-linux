@@ -84,6 +84,7 @@ const CONNECTION_STAGE_DETAILS: Readonly<Record<AppServerConnectionStage, string
 
 export interface ConfiguredServerSessionHandle {
   readonly serverEvents?: ServerEventStore;
+  readonly refreshProjects?: () => Promise<void>;
   readonly threadClient?: AppServerThreadClient;
   readonly conversationClient?: AppServerConversationClient;
   readonly capabilityClient?: AppServerCapabilityClient;
@@ -132,6 +133,7 @@ export interface ConfiguredServerConnectionSnapshot {
 }
 
 export interface ConfiguredServerConnectionControls extends ConfiguredServerConnectionSnapshot {
+  readonly refreshProjects: () => void;
   readonly connect: (serverId: ServerId) => Promise<void>;
   readonly retry: () => Promise<void>;
   readonly disconnect: () => Promise<void>;
@@ -212,6 +214,12 @@ export class ConfiguredServerConnectionController {
     const targetChanged = this.currentTarget?.serverId !== serverId;
     this.resumeReconnect(targetChanged);
     return this.replaceConnection({ serverId }, false);
+  };
+
+  readonly refreshProjects = (): void => {
+    if (this.snapshotValue.view.phase === "ready") {
+      void this.activeAttempt?.session?.refreshProjects?.();
+    }
   };
 
   readonly retry = (): Promise<void> => {
@@ -652,6 +660,7 @@ export function useConfiguredServerConnection(
     () => ({
       ...snapshot,
       connect: controller.connect,
+      refreshProjects: controller.refreshProjects,
       retry: controller.retry,
       disconnect: controller.disconnect,
       stopReconnect: controller.stopReconnect,
@@ -700,6 +709,7 @@ function defaultConfiguredServerSessionFactory(
   const interactionClient = new AppServerInteractionClient(session);
   return {
     serverEvents: session.events,
+    refreshProjects: () => eventSync.refreshProjects(),
     threadClient: new AppServerThreadClient(session, eventSync.restoreThread),
     conversationClient: new AppServerConversationClient(session),
     capabilityClient: new AppServerCapabilityClient(session),

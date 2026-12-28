@@ -112,6 +112,8 @@ export class ServerEventSync {
 
   refreshProjects(): Promise<void> {
     if (this.projects !== null) return this.projects;
+    if (this.disposed || !this.store.getSnapshot().connected) return Promise.resolve();
+    this.store.beginProjectRefresh();
     this.projects = this.readProjects().finally(() => { this.projects = null; });
     return this.projects;
   }
@@ -130,13 +132,13 @@ export class ServerEventSync {
             validateResult: validateProjectListResponse,
           }).result;
           if (this.disposed || !this.store.getSnapshot().connected) return;
-          data.push(...response.data.slice(0, SERVER_EVENT_LIMITS.entities + 1 - data.length));
+          data.push(...response.data);
           cursor = response.nextCursor ?? null;
           if (cursor !== null) {
             if (cursors.has(cursor)) throw new Error("重复的项目分页游标");
             cursors.add(cursor);
           }
-        } while (cursor !== null && data.length <= SERVER_EVENT_LIMITS.entities);
+        } while (cursor !== null);
         if (version !== this.store.getSnapshot().projectVersion) continue;
         this.store.hydrateProjects(version, data);
       } catch {

@@ -33,6 +33,51 @@ function harness() {
 const queued = (id: string) => ({ id, clientUserMessageId: id, input: [{ type: "text", text: id }] });
 
 describe("ServerEventSync", () => {
+  it("按服务端顺序读取全部项目目录，同一项目多根目录分别可选，不受事件预览上限影响", async () => {
+    const h = harness();
+    const project = {
+      id: "p", name: "Team", roots: [{ path: "/z" }, { path: "/a" }],
+      metadata: {}, createdAt: 1, updatedAt: 1, recencyAt: null,
+    };
+    const result = h.sync.refreshProjects();
+    expect(h.pending[0]!.options).toMatchObject({ method: "project/list", params: { limit: 100 } });
+    expect(h.pending[0]!.options.validateResult({ data: [project] }).ok).toBe(true);
+    h.pending[0]!.resolve({
+      data: Array.from({ length: 100 }, (_, index) => ({ ...project, id: String(index) })),
+      nextCursor: "next",
+    });
+    await waitFor(() => expect(h.pending).toHaveLength(2));
+    expect(h.pending[1]!.options.params).toEqual({ limit: 100, cursor: "next" });
+    h.pending[1]!.resolve({ data: [project, project], nextCursor: null });
+    await result;
+    const snapshot = h.store.getSnapshot().projectsSnapshot;
+    expect(snapshot.status).toBe("ready");
+    expect(snapshot.entries).toHaveLength(202);
+    expect(snapshot.entries.slice(-2)).toEqual([
+      { projectId: "p", name: "Team", path: "/z" },
+      { projectId: "p", name: "Team", path: "/a" },
+    ]);
+    h.sync.dispose();
+  });
+
+  it("项目变更使旧请求失效，失败后重试能恢复空列表", async () => {
+    const h = harness();
+    const result = h.sync.refreshProjects();
+    h.emit({ method: "project/changed", params: { projectId: "p", changeType: "deleted" } });
+    h.pending[0]!.resolve({ data: [], nextCursor: null });
+    await waitFor(() => expect(h.pending).toHaveLength(2));
+    expect(h.store.getSnapshot().projectsSnapshot.status).toBe("pending");
+    h.pending[1]!.reject();
+    await result;
+    expect(h.store.getSnapshot().projectsSnapshot.status).toBe("error");
+    const retry = h.sync.refreshProjects();
+    expect(h.store.getSnapshot().projectsSnapshot.status).toBe("pending");
+    h.pending[2]!.resolve({ data: [] });
+    await retry;
+    expect(h.store.getSnapshot().projectsSnapshot).toEqual({ status: "ready", entries: [] });
+    h.sync.dispose();
+  });
+
   it("分页读取完整队列，迟到的旧版本不能覆盖变更通知", async () => {
     const h = harness();
     const result = h.sync.refreshQueue("thread");

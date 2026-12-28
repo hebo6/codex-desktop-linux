@@ -17,6 +17,8 @@ import {
 import { createPortal } from "react-dom";
 
 import type { ConversationTurnConfiguration } from "../app/useConversation";
+import type { TaskDirectory } from "../app/useServerProjects";
+import type { ProjectDirectory, ServerProjects } from "../appServer/serverEventState";
 import type { ComposerMentionReference } from "../app/useComposerCapabilities";
 import type { AttachmentDraft, DraftAttachment } from "../app/useTabAttachments";
 import { useSavedPrompts } from "../app/useSavedPrompts";
@@ -49,7 +51,6 @@ import {
 import { FilePreviewDialog, type BlobImagePreviewRequest } from "./FilePreviewDialog";
 import { isEscapeDismissal } from "./keyboardEvents";
 import { overflowTitleProps } from "./overflowTitle";
-import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SavedPromptManagerDialog } from "./SavedPromptManagerDialog";
 import { ChevronDownIcon, CloseIcon, SearchIcon } from "./SidebarIcons";
@@ -143,7 +144,8 @@ export interface ComposerProps {
   readonly defaultPermission?: string | null;
   readonly permissions?: readonly PermissionProfileSummary[];
   readonly permissionsLoading?: boolean;
-  readonly projectCwds?: readonly string[];
+  readonly projects?: ServerProjects;
+  readonly projectId?: string | null;
   readonly mentionReferences?: readonly ComposerMentionReference[];
   readonly mentionsLoading?: boolean;
   readonly mentionsError?: string | null;
@@ -160,8 +162,8 @@ export interface ComposerProps {
   readonly canRunImmediateCommands?: boolean;
   readonly onLoadSkills?: (forceReload?: boolean) => Promise<void>;
   readonly onLoadMentions?: (forceReload?: boolean) => Promise<void>;
-  readonly onCwdChange?: (cwd: string) => void;
-  readonly onDeleteProject?: (directory: string) => Promise<void>;
+  readonly onCwdChange?: (directory: TaskDirectory) => void;
+  readonly onRetryProjects?: () => void;
   readonly onDraftPresenceChange?: (draftKey: string, present: boolean) => void;
   readonly onPickCwd?: () => Promise<string | null>;
   readonly onRunImmediateCommand?: (command: "compact" | "review") => Promise<boolean>;
@@ -208,7 +210,8 @@ export function Composer({
   defaultPermission = null,
   permissions = [],
   permissionsLoading = false,
-  projectCwds = [],
+  projects,
+  projectId = null,
   mentionReferences = [],
   mentionsLoading = false,
   mentionsError = null,
@@ -226,7 +229,7 @@ export function Composer({
   onLoadSkills,
   onLoadMentions,
   onCwdChange,
-  onDeleteProject,
+  onRetryProjects,
   onDraftPresenceChange,
   onPickCwd,
   onRunImmediateCommand,
@@ -262,11 +265,6 @@ export function Composer({
   const [cwdInput, setCwdInput] = useState(cwd ?? "");
   const [cwdError, setCwdError] = useState<string | null>(null);
   const [pickingCwd, setPickingCwd] = useState(false);
-  const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
-  const [deletingProject, setDeletingProject] = useState(false);
-  const [projectDeleteError, setProjectDeleteError] = useState<string | null>(
-    null,
-  );
   const [trigger, setTrigger] = useState<Trigger | null>(() =>
     initialText.startsWith("!")
       ? null
@@ -380,7 +378,10 @@ export function Composer({
         restoredAttachments.length > 0 ||
         attachments.some(({ blob }) => blob !== null)
       ) && !shellCommandActive;
-  const canSend = hasSubmittableContent &&
+  const needsDirectory = showProjectPicker && cwd === null && (
+    projectId !== null || projects?.status === "pending" || projects?.status === "error"
+  );
+  const canSend = !needsDirectory && hasSubmittableContent &&
     loadedDraftKey === draftKey &&
     !hasInvalidAttachment &&
     !hasPreparingAttachment &&
@@ -405,7 +406,6 @@ export function Composer({
     : savedPrompts.prompts.filter((prompt) =>
       `${prompt.name}\n${prompt.content}`.toLocaleLowerCase().includes(normalizedSavedPromptQuery)),
   [normalizedSavedPromptQuery, savedPrompts.prompts]);
-  const cwdOptions = projectCwds;
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -417,12 +417,8 @@ export function Composer({
   }, [inputHidden, markdownPreview, text]);
 
   useEffect(() => {
-    setCwdInput(cwd ?? "");
     setEditingCwd(false);
     setCwdError(null);
-  }, [cwd]);
-
-  useEffect(() => {
     setMarkdownPreview(false);
   }, [draftKey]);
 
@@ -719,6 +715,7 @@ export function Composer({
 
   const turnConfiguration = (): ConversationTurnConfiguration => ({
     ...(cwd === null ? {} : { cwd }),
+    ...(showProjectPicker && projectId !== null ? { projectId } : {}),
     ...(selectedModel === null ? {} : { model: selectedModel }),
     ...(selectedEffort === null ? {} : { effort: selectedEffort }),
     ...(selectedPermission === null ? {} : { permissions: selectedPermission }),
@@ -1117,6 +1114,7 @@ export function Composer({
 
   const sendSavedPrompt = async (prompt: SavedPrompt) => {
     if (
+      needsDirectory ||
       sendingRef.current ||
       submitting ||
       stopping ||
@@ -1327,7 +1325,7 @@ export function Composer({
       setCwdError("请输入服务器上的绝对路径");
       return;
     }
-    onCwdChange?.(value);
+    onCwdChange?.({ path: value });
     setEditingCwd(false);
     setCwdError(null);
     textareaRef.current?.focus();
@@ -1340,10 +1338,12 @@ export function Composer({
     try {
       const value = await onPickCwd();
       if (value !== null) {
-        onCwdChange?.(value);
+        onCwdChange?.({ path: value });
+        setEditingCwd(false);
         textareaRef.current?.focus();
       }
     } catch {
+      setCwdInput(cwd ?? "");
       setCwdError("无法打开系统目录选择器");
       setEditingCwd(true);
     } finally {
@@ -1389,13 +1389,14 @@ export function Composer({
               <div className={styles.cwdControl}>
                 <ProjectPicker
                   cwd={cwd}
-                  directories={cwdOptions}
+                  projects={projects}
+                  projectId={projectId}
+                  onRetry={onRetryProjects}
                   disabled={
                     inputHidden ||
                     onCwdChange === undefined ||
                     activeTurn ||
-                    submitting ||
-                    deletingProject
+                    submitting
                   }
                   onBrowse={onPickCwd === undefined ? undefined : () => void chooseCwd()}
                   onCustom={() => {
@@ -1403,12 +1404,9 @@ export function Composer({
                     setCwdError(null);
                     setEditingCwd(true);
                   }}
-                  onDelete={onDeleteProject === undefined ? undefined : (directory) => {
-                    setProjectDeleteError(null);
-                    setProjectToDelete(directory);
-                  }}
                   onSelect={(directory) => {
                     onCwdChange?.(directory);
+                    setEditingCwd(false);
                     textareaRef.current?.focus();
                   }}
                   picking={pickingCwd}
@@ -1850,6 +1848,7 @@ export function Composer({
                               aria-label={`发送 ${prompt.name}`}
                               className={styles.savedPromptAction}
                               disabled={
+                                needsDirectory ||
                                 sendingPromptId !== null ||
                                 submitting ||
                                 stopping ||
@@ -2004,32 +2003,6 @@ export function Composer({
         </footer>
       </div>
       </div>
-      <ProjectDeleteDialog
-        deleting={deletingProject}
-        directory={projectToDelete}
-        error={projectDeleteError}
-        onCancel={() => {
-          setProjectDeleteError(null);
-          setProjectToDelete(null);
-        }}
-        onConfirm={(directory) => {
-          if (onDeleteProject === undefined || deletingProject) {
-            return;
-          }
-          setDeletingProject(true);
-          setProjectDeleteError(null);
-          void onDeleteProject(directory).then(
-            () => {
-              setProjectToDelete(null);
-            },
-            () => {
-              setProjectDeleteError("无法删除受信任项目，请重试");
-            },
-          ).finally(() => {
-            setDeletingProject(false);
-          });
-        }}
-      />
       <SavedPromptManagerDialog
         error={savedPrompts.error}
         loading={savedPrompts.loading}
@@ -2055,21 +2028,23 @@ export function Composer({
 
 function ProjectPicker({
   cwd,
-  directories,
+  projectId,
+  projects,
   disabled,
   onBrowse,
   onCustom,
-  onDelete,
+  onRetry,
   onSelect,
   picking,
 }: {
   readonly cwd: string | null;
-  readonly directories: readonly string[];
+  readonly projects: ServerProjects | undefined;
+  readonly projectId: string | null;
   readonly disabled: boolean;
   readonly onBrowse: (() => void) | undefined;
   readonly onCustom: () => void;
-  readonly onDelete: ((directory: string) => void) | undefined;
-  readonly onSelect: (directory: string) => void;
+  readonly onRetry: (() => void) | undefined;
+  readonly onSelect: (directory: ProjectDirectory) => void;
   readonly picking: boolean;
 }) {
   const menuId = useId();
@@ -2080,11 +2055,17 @@ function ProjectPicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const directories = projects?.entries ?? EMPTY_PROJECTS;
+  const selected = directories.find((entry) => entry.projectId === projectId && entry.path === cwd);
+  const loading = projects?.status === "pending";
+  const placeholder = loading ? "正在加载项目"
+    : projects?.status === "error" ? "项目加载失败"
+    : projectId !== null ? "请重新选择项目" : "选择项目";
   const filteredDirectories = useMemo(
     () => filterProjectDirectories(directories, query),
     [directories, query],
   );
-  const selectedIndex = cwd === null ? -1 : filteredDirectories.indexOf(cwd);
+  const selectedIndex = selected === undefined ? -1 : filteredDirectories.indexOf(selected);
   const [focusedIndex, setFocusedIndex] = useState(Math.max(0, selectedIndex));
 
   useEffect(() => {
@@ -2138,13 +2119,13 @@ function ProjectPicker({
       ) {
         event.preventDefault();
         setQuery("");
-        setFocusedIndex(Math.max(0, cwd === null ? -1 : directories.indexOf(cwd)));
+        setFocusedIndex(Math.max(0, selected === undefined ? -1 : directories.indexOf(selected)));
         setOpen(true);
       }
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [cwd, directories, disabled]);
+  }, [selected, directories, disabled]);
 
   const close = (restoreFocus = false) => {
     setOpen(false);
@@ -2153,7 +2134,7 @@ function ProjectPicker({
   };
   const openMenu = () => {
     setQuery("");
-    setFocusedIndex(Math.max(0, cwd === null ? -1 : directories.indexOf(cwd)));
+    setFocusedIndex(Math.max(0, selected === undefined ? -1 : directories.indexOf(selected)));
     setOpen(true);
   };
 
@@ -2202,8 +2183,14 @@ function ProjectPicker({
         <svg aria-hidden="true" className={styles.projectIcon} viewBox="0 0 24 24">
           <path d="M3.5 6.5A2.5 2.5 0 0 1 6 4h4l2 2h6A2.5 2.5 0 0 1 20.5 8.5v8A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" />
         </svg>
-        <span className={styles.projectName}>{cwd === null ? "选择项目" : projectName(cwd)}</span>
-        <span aria-hidden="true" className={styles.projectChevron}><ChevronDownIcon size={13} /></span>
+        <span className={styles.projectName}>
+          {selected?.name ?? (cwd === null ? placeholder : projectName(cwd))}
+        </span>
+        {loading ? (
+          <span aria-label="正在加载项目" role="status" className={styles.projectSpinner} />
+        ) : (
+          <span aria-hidden="true" className={styles.projectChevron}><ChevronDownIcon size={13} /></span>
+        )}
       </button>
       {open ? (
         <div aria-label="项目设置" className={styles.projectMenu} id={menuId} role="dialog">
@@ -2235,7 +2222,7 @@ function ProjectPicker({
             />
           </label>
           {directories.length === 0 ? (
-            <p>尚无配置项目</p>
+            <p>{loading ? "正在加载项目…" : projects?.error ?? "服务端暂无可选项目"}</p>
           ) : filteredDirectories.length === 0 ? (
             <p>未找到匹配项目</p>
           ) : (
@@ -2249,23 +2236,20 @@ function ProjectPicker({
                 <ProjectOption
                   directory={directory}
                   focused={index === focusedIndex}
-                  key={directory}
-                  onDelete={onDelete === undefined
-                    ? undefined
-                    : () => {
-                        close();
-                        onDelete(directory);
-                      }}
+                  key={JSON.stringify([directory.projectId, directory.path])}
                   onFocus={() => setFocusedIndex(index)}
                   onMouseMove={() => setFocusedIndex(index)}
                   onSelect={() => choose(index)}
                   optionRef={index === focusedIndex ? focusedOptionRef : undefined}
-                  selected={directory === cwd}
+                  selected={directory === selected}
                 />
               ))}
             </div>
           )}
           <div className={styles.projectActions}>
+            {projects?.status === "error" && onRetry !== undefined ? (
+              <button onClick={onRetry} type="button">重新加载项目</button>
+            ) : null}
             <button onClick={() => { close(); onCustom(); }} type="button">输入自定义目录…</button>
             {onBrowse === undefined ? null : (
               <button disabled={picking} onClick={() => { close(); onBrowse(); }} type="button">
@@ -2282,23 +2266,21 @@ function ProjectPicker({
 function ProjectOption({
   directory,
   focused,
-  onDelete,
   onFocus,
   onMouseMove,
   onSelect,
   optionRef,
   selected,
 }: {
-  readonly directory: string;
+  readonly directory: ProjectDirectory;
   readonly focused: boolean;
-  readonly onDelete: (() => void) | undefined;
   readonly onFocus: () => void;
   readonly onMouseMove: () => void;
   readonly onSelect: () => void;
   readonly optionRef: Ref<HTMLDivElement> | undefined;
   readonly selected: boolean;
 }) {
-  const name = projectName(directory);
+  const { name, path } = directory;
   const tooltipId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLSpanElement>(null);
@@ -2362,21 +2344,8 @@ function ProjectOption({
             {name}
           </span>
         </strong>
-        <small>{directory}</small>
+        <small>{path}</small>
       </button>
-      {onDelete === undefined ? null : (
-        <button
-          aria-label={`删除项目 ${name}`}
-          className={styles.projectOptionDelete}
-          onClick={onDelete}
-          title="删除受信任项目"
-          type="button"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M4.5 7h15M9.5 3.5h5L16 7H8zM7 7l.8 13h8.4L17 7M10 10.5v6M14 10.5v6" />
-          </svg>
-        </button>
-      )}
       {tooltipVisible && buttonRef.current !== null
         ? createPortal(
             <span
@@ -2776,18 +2745,17 @@ function projectName(path: string): string {
   return normalized.split(/[\\/]/u).at(-1) || path;
 }
 
+const EMPTY_PROJECTS: readonly ProjectDirectory[] = [];
+
 function filterProjectDirectories(
-  directories: readonly string[],
+  directories: readonly ProjectDirectory[],
   query: string,
-): readonly string[] {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (normalizedQuery.length === 0) return directories;
-  return directories.filter((directory) => {
-    const normalizedDirectory = directory.toLocaleLowerCase();
-    const normalizedName = projectName(directory).toLocaleLowerCase();
-    return normalizedName.includes(normalizedQuery) ||
-      normalizedDirectory.includes(normalizedQuery);
-  });
+): readonly ProjectDirectory[] {
+  const normalized = query.trim().toLocaleLowerCase();
+  if (normalized.length === 0) return directories;
+  return directories.filter(({ name, path }) =>
+    name.toLocaleLowerCase().includes(normalized) || path.toLocaleLowerCase().includes(normalized)
+  );
 }
 
 function permissionTitle(id: string | null): string {

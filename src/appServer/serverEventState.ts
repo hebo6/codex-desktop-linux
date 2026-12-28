@@ -162,6 +162,18 @@ export interface ServerRealtimeState {
   readonly latestAudio?: ThreadRealtimeAudioChunk | undefined;
   readonly sdp?: string | undefined;
 }
+export interface ProjectDirectory {
+  readonly projectId: string;
+  readonly name: string;
+  readonly path: string;
+}
+
+export interface ServerProjects {
+  readonly status: "pending" | "ready" | "error" | "unknown";
+  readonly entries: readonly ProjectDirectory[];
+  readonly error?: string;
+}
+
 export interface ServerEventSnapshot {
   readonly connected: boolean;
   readonly deletedThreadIds: readonly string[];
@@ -176,7 +188,7 @@ export interface ServerEventSnapshot {
   readonly skillsVersion: number;
   readonly appVersion: number;
   readonly projectVersion: number;
-  readonly projectsSnapshot: { readonly version: number; readonly status: "pending" | "ready" | "error" | "unknown"; readonly entries: ProjectListResponse["data"]; readonly truncated: boolean; readonly error?: string };
+  readonly projectsSnapshot: ServerProjects;
   readonly mcpVersion: number;
   readonly projectChangesById: Readonly<Record<string, Payload<"project/changed">>>;
   readonly projectsByThread: Readonly<Record<string, string | null>>;
@@ -194,7 +206,7 @@ const keyOf = (...parts: string[]): string => JSON.stringify(parts);
 const clipped = (text: string, limit: number = SERVER_EVENT_LIMITS.text): string => text.slice(-limit);
 const emptyRealtime = (): ServerRealtimeState => ({ status: "running", transcripts: [], chunks: [], audioChunks: 0, audioBytes: 0, audioTruncated: false });
 const initialSnapshot = (): ServerEventSnapshot => ({
-  connected: true, deletedThreadIds: [], goalVersionsByThread: {}, projectsSnapshot: { version: 0, status: "pending", entries: [], truncated: false },
+  connected: true, deletedThreadIds: [], goalVersionsByThread: {}, projectsSnapshot: { status: "pending", entries: [] },
   records: [], droppedRecords: 0, tokenUsageByThread: {}, goalsByThread: {}, diffsByTurn: {},
   queueVersionsByThread: {}, queuesByThread: {}, skillsVersion: 0, appVersion: 0, projectVersion: 0, mcpVersion: 0,
   projectChangesById: {}, projectsByThread: {}, environmentsByThread: {}, remoteControl: null, fsVersionsByWatch: {},
@@ -261,7 +273,11 @@ export class ServerEventStore {
       }
       case "project/changed": {
         const p = notification.params;
-        this.patch({ projectVersion: this.snapshot.projectVersion + 1, projectChangesById: put(this.snapshot.projectChangesById, p.projectId, p), projectsSnapshot: { ...this.snapshot.projectsSnapshot, version: this.snapshot.projectVersion + 1, status: "pending" } });
+        this.patch({
+          projectVersion: this.snapshot.projectVersion + 1,
+          projectChangesById: put(this.snapshot.projectChangesById, p.projectId, p),
+          projectsSnapshot: { status: "pending", entries: this.snapshot.projectsSnapshot.entries },
+        });
         this.record(notification, "项目变化", `${p.projectId} · ${p.changeType}`, "info", keyOf("project", p.projectId));
         break;
       }
@@ -586,15 +602,26 @@ export class ServerEventStore {
     this.record({ method: "thread/goal/cleared", params: { threadId } }, "目标刷新失败", error, "failed", keyOf("goal", threadId), threadId);
     this.publish();
   }
-  hydrateProjects(version: number, entries: ProjectListResponse["data"]): boolean {
+  beginProjectRefresh(): void {
+    if (!this.snapshot.connected || this.snapshot.projectsSnapshot.status === "pending") return;
+    this.patch({ projectsSnapshot: { status: "pending", entries: this.snapshot.projectsSnapshot.entries } });
+    this.publish();
+  }
+  hydrateProjects(version: number, projects: ProjectListResponse["data"]): boolean {
     if (!this.snapshot.connected || this.snapshot.projectVersion !== version) return false;
-    this.patch({ projectsSnapshot: { version, status: "ready", entries: entries.slice(0, SERVER_EVENT_LIMITS.entities), truncated: entries.length > SERVER_EVENT_LIMITS.entities } });
+    const entries = new Map<string, ProjectDirectory>();
+    for (const { id, name, roots } of projects) {
+      for (const { path } of roots) {
+        entries.set(keyOf(id, path), { projectId: id, name, path });
+      }
+    }
+    this.patch({ projectsSnapshot: { status: "ready", entries: [...entries.values()] } });
     this.publish();
     return true;
   }
   failProjects(version: number, error: string): void {
     if (!this.snapshot.connected || this.snapshot.projectVersion !== version) return;
-    this.patch({ projectsSnapshot: { ...this.snapshot.projectsSnapshot, version, status: "error", error: clipped(error) } });
+    this.patch({ projectsSnapshot: { ...this.snapshot.projectsSnapshot, status: "error", error: clipped(error) } });
     this.recordRefreshFailure("project/changed", error);
   }
   connect(): void {

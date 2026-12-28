@@ -76,6 +76,17 @@ function imageFile(
   return new File([new Uint8Array(bytes)], name, { type });
 }
 
+function projectList(...paths: string[]) {
+  return {
+    status: "ready" as const,
+    entries: paths.map((path, index) => ({
+      path,
+      name: path.split("/").at(-1)!,
+      projectId: `p${index}`,
+    })),
+  };
+}
+
 function renderComposer(overrides: Partial<ComponentProps<typeof Composer>> = {}) {
   const onQueue = vi.fn(async () => true);
   const onRunShellCommand = vi.fn(async () => true);
@@ -1273,7 +1284,7 @@ describe("Composer", () => {
   it("仅在新建会话页通过 Ctrl+O 打开项目选择器", () => {
     const view = renderComposer({
       onCwdChange: vi.fn(),
-      projectCwds: ["/workspace/project", "/workspace/other"],
+      projects: projectList("/workspace/project", "/workspace/other"),
     });
 
     fireEvent.keyDown(window, { ctrlKey: true, key: "o" });
@@ -1290,7 +1301,7 @@ describe("Composer", () => {
     const user = userEvent.setup();
     renderComposer({
       onCwdChange: vi.fn(),
-      projectCwds: ["/workspace/project", "/workspace/other"],
+      projects: projectList("/workspace/project", "/workspace/other"),
     });
 
     const projectPicker = screen.getByRole("button", { name: "项目" });
@@ -1315,10 +1326,10 @@ describe("Composer", () => {
     renderComposer({
       onCwdChange: vi.fn(),
       onPickCwd: vi.fn(async () => null),
-      projectCwds: [
+      projects: projectList(
         "/workspace/AlphaProject",
         "/clients/team/BetaProject",
-      ],
+      ),
     });
 
     await user.click(screen.getByRole("button", { name: "项目" }));
@@ -1346,7 +1357,7 @@ describe("Composer", () => {
     const onCwdChange = vi.fn();
     renderComposer({
       onCwdChange,
-      projectCwds: ["/workspace/project", "/workspace/other"],
+      projects: projectList("/workspace/project", "/workspace/other"),
     });
 
     const trigger = screen.getByRole("button", { name: "项目" });
@@ -1354,7 +1365,7 @@ describe("Composer", () => {
     const search = screen.getByRole("searchbox", { name: "搜索项目" });
     await user.type(search, "other");
     fireEvent.keyDown(search, { key: "Enter" });
-    expect(onCwdChange).toHaveBeenCalledWith("/workspace/other");
+    expect(onCwdChange).toHaveBeenCalledWith({ path: "/workspace/other", name: "other", projectId: "p1" });
     expect(screen.queryByRole("dialog", { name: "项目设置" })).not.toBeInTheDocument();
 
     await user.click(trigger);
@@ -1449,7 +1460,7 @@ describe("Composer", () => {
       });
     renderComposer({
       onCwdChange: vi.fn(),
-      projectCwds: [`/workspace/${longName}`, "/workspace/short"],
+      projects: projectList(`/workspace/${longName}`, "/workspace/short"),
     });
 
     await userEvent.setup().click(screen.getByRole("button", { name: "项目" }));
@@ -1478,67 +1489,67 @@ describe("Composer", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
-  it("在项目下拉框中删除任意受信任项目", async () => {
+  it("按服务端项目名搜索，同一路径可选择不同项目，选择器不提供删除操作", async () => {
     const user = userEvent.setup();
-    const onDeleteProject = vi.fn(async () => undefined);
-    renderComposer({
-      cwd: "/workspace/project",
-      onCwdChange: vi.fn(),
-      onDeleteProject,
-      projectCwds: ["/workspace/project", "/workspace/other"],
+    const onCwdChange = vi.fn();
+    const first = { projectId: "1", name: "Alpha", path: "/workspace/project" };
+    const second = { ...first, projectId: "2", name: "Beta" };
+    const { onSend, rerender } = renderComposer({
+      projectId: first.projectId,
+      projects: { status: "ready", entries: [first, second] },
+      onCwdChange,
     });
-
-    const projectPicker = screen.getByRole("button", { name: "项目" });
-    expect(screen.queryByRole("button", {
-      name: "删除项目 project",
-    })).not.toBeInTheDocument();
-
-    await user.click(projectPicker);
-    expect(screen.getByRole("button", {
-      name: "删除项目 project",
-    })).not.toBeVisible();
-    const deleteButton = screen.getByRole("button", {
-      name: "删除项目 other",
-    });
-
-    await user.hover(screen.getByRole("option", { name: /other/u }));
-    await user.click(deleteButton);
-    const dialog = screen.getByRole("dialog", { name: "删除受信任项目？" });
-    expect(dialog).toHaveTextContent("/workspace/other");
-    expect(dialog).toHaveTextContent("不会删除项目文件");
-    await user.click(within(dialog).getByRole("button", { name: "删除项目" }));
-
-    expect(onDeleteProject).toHaveBeenCalledWith("/workspace/other");
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "删除受信任项目？" }),
-      ).not.toBeInTheDocument()
+    const trigger = screen.getByRole("button", { name: "项目" });
+    expect(trigger).toHaveTextContent("Alpha");
+    await user.click(trigger);
+    expect(screen.getByRole("option", { name: /Alpha/u })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: /Beta/u })).toHaveAttribute("aria-selected", "false");
+    expect(screen.queryByRole("button", { name: /删除项目/u })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "搜索项目" }), "beTA{Enter}");
+    expect(onCwdChange).toHaveBeenCalledWith(second);
+    rerender({ projectId: second.projectId });
+    expect(trigger).toHaveTextContent("Beta");
+    await user.type(screen.getByRole("textbox", { name: "任务输入" }), "新任务");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    expect(onSend).toHaveBeenCalledWith(
+      [{ type: "text", text: "新任务" }], { cwd: second.path, projectId: second.projectId },
     );
   });
 
-  it("删除受信任项目失败时保留确认框并展示错误", async () => {
+  it("加载项目期间显示进度并阻止误发到默认目录，失败可以重试或手动输入", async () => {
     const user = userEvent.setup();
-    renderComposer({
-      cwd: "/workspace/project",
-      onCwdChange: vi.fn(),
-      onDeleteProject: vi.fn(async () => {
-        throw new Error("write failed");
-      }),
-      projectCwds: ["/workspace/project"],
+    const onRetryProjects = vi.fn();
+    const { rerender } = renderComposer({
+      cwd: null, projects: { status: "pending", entries: [] }, onCwdChange: vi.fn(),
     });
-
+    expect(screen.getByRole("status", { name: "正在加载项目" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "任务输入" }), "新任务");
+    expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
+    rerender({
+      cwd: null, projects: { status: "error", entries: [], error: "无法同步服务器项目列表" },
+      onCwdChange: vi.fn(), onRetryProjects,
+    });
     await user.click(screen.getByRole("button", { name: "项目" }));
-    await user.click(screen.getByRole("button", {
-      name: "删除项目 project",
-    }));
-    await user.click(screen.getByRole("button", { name: "删除项目" }));
+    expect(screen.getByText("无法同步服务器项目列表")).toBeVisible();
+    expect(screen.getByRole("button", { name: "输入自定义目录…" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "重新加载项目" }));
+    expect(onRetryProjects).toHaveBeenCalledOnce();
+  });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "无法删除受信任项目，请重试",
-    );
-    expect(
-      screen.getByRole("dialog", { name: "删除受信任项目？" }),
-    ).toBeVisible();
+  it("项目返回时不覆盖正在手动输入的路径，应用自定义目录不带原项目 ID", async () => {
+    const user = userEvent.setup();
+    const onCwdChange = vi.fn();
+    const { rerender } = renderComposer({
+      cwd: null, projects: { status: "pending", entries: [] }, onCwdChange,
+    });
+    await user.click(screen.getByRole("button", { name: "项目" }));
+    await user.click(screen.getByRole("button", { name: "输入自定义目录…" }));
+    const input = screen.getByRole("textbox", { name: "服务器工作目录" });
+    await user.type(input, "/custom");
+    rerender({ cwd: "/first", projectId: "p0", projects: projectList("/first") });
+    expect(input).toHaveValue("/custom");
+    await user.click(screen.getByRole("button", { name: "应用" }));
+    expect(onCwdChange).toHaveBeenCalledWith({ path: "/custom" });
   });
 
   it("设置命令直接打开客户端设置", async () => {
@@ -2469,13 +2480,13 @@ describe("Composer", () => {
     expect(screen.queryByLabelText("附件")).not.toBeInTheDocument();
   });
 
-  it("支持切换配置项目和输入绝对路径且结构化令牌需两次退格删除", async () => {
+  it("支持切换服务端项目和输入绝对路径且结构化令牌需两次退格删除", async () => {
     const user = userEvent.setup();
     const onCwdChange = vi.fn();
     renderComposer({
       cwd: null,
       onCwdChange,
-      projectCwds: ["/workspace/recent"],
+      projects: projectList("/workspace/recent"),
       onLoadSkills: vi.fn(async () => undefined),
       skills: [{ description: "部署", enabled: true, name: "deploy", path: "/skills/deploy", scope: "repo" }],
     });
@@ -2483,7 +2494,7 @@ describe("Composer", () => {
     const cwdPicker = screen.getByRole("button", { name: "项目" });
     await user.click(cwdPicker);
     await user.click(screen.getByRole("option", { name: /recent/u }));
-    expect(onCwdChange).toHaveBeenCalledWith("/workspace/recent");
+    expect(onCwdChange).toHaveBeenCalledWith({ path: "/workspace/recent", name: "recent", projectId: "p0" });
 
     await user.click(cwdPicker);
     await user.click(screen.getByRole("button", { name: "输入自定义目录…" }));
@@ -2494,7 +2505,7 @@ describe("Composer", () => {
     await user.clear(cwdInput);
     await user.type(cwdInput, "/remote/project");
     await user.click(screen.getByRole("button", { name: "应用" }));
-    expect(onCwdChange).toHaveBeenCalledWith("/remote/project");
+    expect(onCwdChange).toHaveBeenCalledWith({ path: "/remote/project" });
 
     await user.click(cwdPicker);
     expect(screen.getByRole("option", { name: /recent/u })).toBeVisible();

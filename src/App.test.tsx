@@ -1106,19 +1106,26 @@ describe("App", () => {
       id: "thread-new",
       modelProvider: "openai",
       preview: "新任务",
-      projectId: null,
+      projectId: "second",
       sessionId: "session-new",
       source: "appServer",
       status: { type: "idle" },
       turns: [],
       updatedAt: 200,
     } as const;
+    const serverEvents = new ServerEventStore();
+    serverEvents.hydrateProjects(0, [
+      { id: "first", name: "初始项目", roots: [{ path: "/workspace/first" }], createdAt: 1, updatedAt: 1, metadata: {} },
+      { id: "second", name: "目标项目", roots: [{ path: startedThread.cwd }], createdAt: 1, updatedAt: 1, metadata: {} },
+    ]);
+    let startParams: unknown;
     const requestMethods: string[] = [];
     const notificationHandlers = new Set<
       (notification: ServerNotification) => void
     >();
     const requestSession = {
-      sendRequest(request: { readonly method: string }) {
+      sendRequest(request: { readonly method: string; readonly params?: unknown }) {
+        if (request.method === "thread/start") startParams = request.params;
         requestMethods.push(request.method);
         const result =
           request.method === "thread/list"
@@ -1176,6 +1183,7 @@ describe("App", () => {
       updatedAtMs: 2,
     }));
     const sessionFactory: ConfiguredServerSessionFactory = (options) => ({
+      serverEvents,
       threadClient: new AppServerThreadClient(requestSession as never),
       conversationClient: new AppServerConversationClient(requestSession as never),
       async start() {
@@ -1204,6 +1212,8 @@ describe("App", () => {
       },
     });
 
+    await user.click(await screen.findByRole("button", { name: "项目" }));
+    await user.click(screen.getByRole("option", { name: /目标项目/u }));
     await user.type(
       await screen.findByRole("textbox", { name: "任务输入" }),
       "首次问题",
@@ -1211,6 +1221,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "发送" }));
 
     await waitFor(() => expect(requestMethods).toContain("turn/start"));
+    expect(startParams).toMatchObject({ cwd: startedThread.cwd, projectId: "second" });
     expect(requestMethods).not.toContain("thread/resume");
     expect(tabsUpdater).toHaveBeenCalledWith({
       expectedVersion: 1,
@@ -2392,7 +2403,13 @@ describe("App", () => {
     expect(screen.queryByRole("button", { name: /停止/u })).not.toBeInTheDocument();
   });
 
-  it("没有已打开会话时仅从配置选择项目", async () => {
+  it("新任务从服务端项目列表选择目录，不混入信任配置、默认目录和会话历史", async () => {
+    const serverEvents = new ServerEventStore();
+    const project = {
+      id: "registered", name: "服务端项目", roots: [{ path: "/workspace/registered" }],
+      metadata: {}, createdAt: 1, updatedAt: 1, recencyAt: null,
+    };
+    serverEvents.hydrateProjects(0, [project]);
     const recentThread = {
       cliVersion: "1.0.0",
       createdAt: 200,
@@ -2446,6 +2463,7 @@ describe("App", () => {
       subscribeNotifications: () => () => undefined,
     };
     const sessionFactory: ConfiguredServerSessionFactory = (options) => ({
+      serverEvents,
       capabilityClient: new AppServerCapabilityClient(requestSession as never),
       threadClient: new AppServerThreadClient(requestSession as never),
       async start() {
@@ -2486,13 +2504,25 @@ describe("App", () => {
 
     const projectPicker = await screen.findByRole("button", { name: "项目" });
     await waitFor(() =>
-      expect(projectPicker).toHaveAttribute("title", "/workspace/config-project"),
+      expect(projectPicker).toHaveAttribute("title", "/workspace/registered"),
     );
-    expect(projectPicker).toHaveTextContent("config-project");
+    expect(projectPicker).toHaveTextContent("服务端项目");
     await userEvent.setup().click(projectPicker);
-    expect(screen.getByRole("option", { name: /config-project/u })).toBeVisible();
+    expect(screen.getByRole("option", { name: /服务端项目/u })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /config-project/u })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /recent/u })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /configured/u })).not.toBeInTheDocument();
+    act(() => {
+      serverEvents.hydrateProjects(0, [
+        { ...project, id: "new", name: "另一个项目", roots: [{ path: "/workspace/other" }] },
+        { ...project, name: "已改名" },
+      ]);
+    });
+    expect(projectPicker).toHaveTextContent("已改名");
+    await userEvent.setup().click(screen.getByRole("option", { name: /另一个项目/u }));
+    expect(projectPicker).toHaveAttribute("title", "/workspace/other");
+    act(() => { serverEvents.hydrateProjects(0, [project]); });
+    expect(projectPicker).toHaveTextContent("请重新选择项目");
   });
 
   it("在服务器选择器展示其他窗口共享物理连接的权威状态", async () => {

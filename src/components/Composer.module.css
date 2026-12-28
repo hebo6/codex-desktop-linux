@@ -745,7 +745,7 @@
 .projectOptions > div {
   display: grid;
   overflow: hidden;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   border-radius: 9px;
 }
 
@@ -791,40 +791,18 @@
   pointer-events: none;
 }
 
-.projectOptionDelete {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  align-self: center;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  color: var(--color-text-tertiary);
-  background: transparent;
-  cursor: pointer;
-  place-items: center;
-  opacity: 0;
-  transition: opacity 120ms ease;
+.projectSpinner {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1.5px solid var(--color-spinner-track);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: projectSpin 800ms linear infinite;
 }
 
-.projectOptions > div:hover .projectOptionDelete,
-.projectOptions > div:focus-within .projectOptionDelete {
-  opacity: 1;
-}
-
-.projectOptionDelete:hover {
-  color: var(--color-status-danger);
-  background: var(--color-fill-hover);
-}
-
-.projectOptionDelete svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.7;
+@keyframes projectSpin {
+  to { transform: rotate(360deg); }
 }
 
 .modelOptions > button > span,
@@ -1498,6 +1476,7 @@
   }
 
   .suggestionMenu,
+  .projectSpinner,
   .projectMenu,
   .modelMenu,
   .permissionMenu,
