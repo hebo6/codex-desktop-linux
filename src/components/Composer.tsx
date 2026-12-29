@@ -50,6 +50,7 @@ import {
 } from "./ComposerAccessoryPanel";
 import { FilePreviewDialog, type BlobImagePreviewRequest } from "./FilePreviewDialog";
 import { isEscapeDismissal } from "./keyboardEvents";
+import { ModelPicker, supportsEffort } from "./ModelPicker";
 import { overflowTitleProps } from "./overflowTitle";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SavedPromptManagerDialog } from "./SavedPromptManagerDialog";
@@ -164,6 +165,7 @@ export interface ComposerProps {
   readonly onLoadMentions?: (forceReload?: boolean) => Promise<void>;
   readonly onCwdChange?: (directory: TaskDirectory) => void;
   readonly onRetryProjects?: () => void;
+  readonly onRetryModels?: (() => void) | undefined;
   readonly onDraftPresenceChange?: (draftKey: string, present: boolean) => void;
   readonly onPickCwd?: () => Promise<string | null>;
   readonly onRunImmediateCommand?: (command: "compact" | "review") => Promise<boolean>;
@@ -230,6 +232,7 @@ export function Composer({
   onLoadMentions,
   onCwdChange,
   onRetryProjects,
+  onRetryModels,
   onDraftPresenceChange,
   onPickCwd,
   onRunImmediateCommand,
@@ -425,16 +428,11 @@ export function Composer({
   useEffect(() => {
     if (
       selectedModel !== null &&
-      !models.some(({ model }) => model === selectedModel)
+      !models.some(({ model, hidden }) => !hidden && model === selectedModel)
     ) {
       setSelectedModel(null);
     }
-    if (
-      selectedEffort !== null &&
-      !activeModel?.supportedReasoningEfforts.some(
-        ({ reasoningEffort }) => reasoningEffort === selectedEffort,
-      )
-    ) {
+    if (selectedEffort !== null && !supportsEffort(activeModel, selectedEffort)) {
       setSelectedEffort(null);
     }
   }, [activeModel, models, selectedEffort, selectedModel]);
@@ -1361,14 +1359,23 @@ export function Composer({
             {draftPersistenceError}
             {draftLoadFailed ? (
               <button
-                className={styles.retryDraftButton}
+                className={styles.retryButton}
                 disabled={submitting}
                 onClick={() => setDraftLoadAttempt((attempt) => attempt + 1)}
                 type="button"
               >重新加载草稿</button>
             ) : null}
           </div>}
-      {capabilitiesError === null ? null : <div className={styles.capabilityError} role="status">{capabilitiesError}</div>}
+      {capabilitiesError === null ? null : (
+        <div className={styles.capabilityError} role="status">
+          {capabilitiesError}
+          {onRetryModels && (
+            <button className={styles.retryButton} onClick={onRetryModels} type="button">
+              重新加载模型
+            </button>
+          )}
+        </div>
+      )}
       {inputHidden && activeTurn ? (
         <div className={styles.collapsedActions}>
           <button disabled={stopping} onClick={() => void onStop()} type="button">
@@ -1895,14 +1902,13 @@ export function Composer({
             defaultModel={defaultModel}
             defaultModelId={defaultModelId}
             defaultModelSource={defaultModelSource}
-            disabled={modelsLoading || models.length === 0 || activeTurn}
+            disabled={inputHidden || activeTurn || submitting || stopping || serviceTierUpdating}
+            hasImages={hasImages}
+            key={draftKey}
             loading={modelsLoading}
             models={models}
             onSelectEffort={setSelectedEffort}
-            onSelectModel={(model) => {
-              setSelectedModel(model);
-              setSelectedEffort(null);
-            }}
+            onSelectModel={setSelectedModel}
             selectedEffort={selectedEffort}
             selectedModel={selectedModel}
           />
@@ -2386,239 +2392,6 @@ function isFastServiceTier(
   return serviceTier !== null && knownFastServiceTiers.has(serviceTier);
 }
 
-function ModelPicker({
-  activeModel,
-  defaultEffort,
-  defaultModel,
-  defaultModelId,
-  defaultModelSource,
-  disabled,
-  loading,
-  models,
-  onSelectEffort,
-  onSelectModel,
-  selectedEffort,
-  selectedModel,
-}: {
-  readonly activeModel: Model | null;
-  readonly defaultEffort: string | null;
-  readonly defaultModel: Model | null;
-  readonly defaultModelId: string | null;
-  readonly defaultModelSource: "catalog" | "config" | "thread";
-  readonly disabled: boolean;
-  readonly loading: boolean;
-  readonly models: readonly Model[];
-  readonly onSelectEffort: (effort: string | null) => void;
-  readonly onSelectModel: (model: string | null) => void;
-  readonly selectedEffort: string | null;
-  readonly selectedModel: string | null;
-}) {
-  const listboxId = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [focusedIndex, setFocusedIndex] = useState(0);
-  const visibleModels = useMemo(
-    () => models.filter(({ hidden }) => !hidden),
-    [models],
-  );
-
-  useEffect(() => {
-    const selectedIndex = visibleModels.findIndex(({ model }) => model === selectedModel);
-    setFocusedIndex(selectedModel === null || selectedIndex < 0 ? 0 : selectedIndex + 1);
-  }, [selectedModel, visibleModels]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !containerRef.current?.contains(event.target)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [open]);
-
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-
-  const choose = (index: number) => {
-    if (index === 0) {
-      onSelectModel(null);
-    } else {
-      const model = visibleModels[index - 1];
-      if (model === undefined) return;
-      onSelectModel(model.model);
-    }
-    setFocusedIndex(index);
-    setOpen(false);
-  };
-  const move = (direction: 1 | -1) => {
-    const optionCount = visibleModels.length + 1;
-    setFocusedIndex((current) =>
-      (current + direction + optionCount) % optionCount,
-    );
-  };
-  const displayedEffort = selectedEffort
-    ?? defaultEffort
-    ?? activeModel?.defaultReasoningEffort
-    ?? null;
-  const effortDescription = activeModel?.supportedReasoningEfforts.find(
-    ({ reasoningEffort }) => reasoningEffort === displayedEffort,
-  )?.description;
-  const defaultLabel = defaultModelSource === "config"
-    ? "配置"
-    : defaultModelSource === "thread" ? "会话" : "默认";
-  const defaultOptionLabel = defaultModelSource === "config"
-    ? "目录配置"
-    : defaultModelSource === "thread" ? "当前会话" : "服务器默认";
-  const activeModelLabel = activeModel?.displayName
-    ?? (selectedModel ?? defaultModelId);
-  const modelLabel = loading && selectedModel === null
-    ? "加载模型"
-    : activeModelLabel === null
-      ? "服务器默认模型"
-      : `${selectedModel === null ? `${defaultLabel} · ` : ""}${activeModelLabel}`;
-  const effortLabel = displayedEffort === null
-    ? ""
-    : ` · ${selectedEffort === null && selectedModel !== null
-      ? `${defaultEffort === null ? "默认" : defaultLabel} `
-      : ""}${displayedEffort}`;
-
-  return (
-    <div className={styles.modelPicker} ref={containerRef}>
-      <button
-        aria-controls={open ? listboxId : undefined}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label="模型"
-        disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            if (!open) setOpen(true);
-            else move(event.key === "ArrowDown" ? 1 : -1);
-          } else if (event.key === "Enter" && open) {
-            event.preventDefault();
-            choose(focusedIndex);
-          } else if (isEscapeDismissal(event.nativeEvent) && open) {
-            event.preventDefault();
-            setOpen(false);
-          }
-        }}
-        title={activeModel === null
-          ? undefined
-          : `${selectedModel === null ? `${defaultOptionLabel} · ` : ""}${activeModel.description}${displayedEffort === null ? "" : ` · 思考程度 ${displayedEffort}`}`}
-        type="button"
-      >
-        {modelLabel}{effortLabel}
-        <span aria-hidden="true" className={styles.pickerChevron}><ChevronDownIcon size={13} /></span>
-      </button>
-      {open ? (
-        <div
-          aria-label="模型设置"
-          className={styles.modelMenu}
-          id={listboxId}
-          role="dialog"
-        >
-          <div aria-label="选择模型" className={styles.modelOptions} role="listbox">
-            <button
-              aria-selected={selectedModel === null}
-              data-focused={focusedIndex === 0}
-              onClick={() => choose(0)}
-              onMouseMove={() => setFocusedIndex(0)}
-              role="option"
-              type="button"
-            >
-              <span>
-                <strong>
-                  {selectedModel === null ? "✓ " : ""}{defaultOptionLabel}
-                  {defaultModel === null
-                    ? defaultModelId === null ? "" : ` · ${defaultModelId}`
-                    : ` · ${defaultModel.displayName}`}
-                </strong>
-              </span>
-              <small>不覆盖服务器的模型与思考程度配置</small>
-            </button>
-            {visibleModels.map((model, index) => (
-              <button
-                aria-selected={model.model === selectedModel}
-                data-focused={index + 1 === focusedIndex}
-                key={model.id}
-                onClick={() => choose(index + 1)}
-                onMouseMove={() => setFocusedIndex(index + 1)}
-                role="option"
-                type="button"
-              >
-                <span>
-                  <strong>{model.model === selectedModel ? "✓ " : ""}{model.displayName}</strong>
-                  {model.isDefault ? <small className={styles.recommended}>服务端推荐</small> : null}
-                </span>
-                <small>{model.description}</small>
-                <small className={styles.capabilities}>{modelCapabilities(model).join(" · ")}</small>
-              </button>
-            ))}
-          </div>
-          {activeModel !== null && activeModel.supportedReasoningEfforts.length > 0 ? (
-            <div className={styles.reasoningSetting}>
-              <div className={styles.reasoningHeader}>
-                <span>思考程度</span>
-                <small>
-                  {selectedEffort === null
-                    ? defaultEffort === null
-                      ? `服务器默认 · ${activeModel.defaultReasoningEffort}`
-                      : `${defaultOptionLabel} · ${defaultEffort}`
-                    : selectedEffort}
-                </small>
-              </div>
-              <div
-                aria-label="思考程度"
-                className={styles.reasoningPills}
-                role="radiogroup"
-              >
-                <button
-                  aria-checked={selectedEffort === null}
-                  aria-label={
-                    defaultEffort === null
-                      ? `服务器默认 · ${activeModel.defaultReasoningEffort}`
-                      : `${defaultOptionLabel} · ${defaultEffort}`
-                  }
-                  className={styles.reasoningPill}
-                  onClick={() => onSelectEffort(null)}
-                  role="radio"
-                  type="button"
-                >
-                  默认
-                </button>
-                {activeModel.supportedReasoningEfforts.map((effort) => (
-                  <button
-                    aria-checked={selectedEffort === effort.reasoningEffort}
-                    className={styles.reasoningPill}
-                    key={effort.reasoningEffort}
-                    onClick={() => onSelectEffort(effort.reasoningEffort)}
-                    role="radio"
-                    title={effort.description}
-                    type="button"
-                  >
-                    {effort.reasoningEffort}
-                  </button>
-                ))}
-              </div>
-              {effortDescription ? (
-                <small className={styles.reasoningDescription}>{effortDescription}</small>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function PermissionPicker({
   defaultPermission,
   disabled,
@@ -2671,6 +2444,9 @@ function PermissionPicker({
     setFocusedIndex((current) => nextAllowedPermissionIndex(options, current, direction));
   };
   const selected = options[selectedIndex < 0 ? 0 : selectedIndex];
+  const label = loading ? "加载权限" : selectedPermission === null
+    ? defaultPermissionTitle(defaultPermission)
+    : permissionTitle(selectedPermission);
 
   return (
     <div className={styles.permissionPicker} ref={containerRef}>
@@ -2679,6 +2455,7 @@ function PermissionPicker({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label="权限"
+        aria-description={label}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(event) => {
@@ -2694,14 +2471,14 @@ function PermissionPicker({
             setOpen(false);
           }
         }}
-        title={selected?.description ?? undefined}
+        title={[label, selected?.description].filter(Boolean).join(" · ")}
         type="button"
       >
-        {loading
-          ? "加载权限"
-          : selectedPermission === null
-            ? defaultPermissionTitle(defaultPermission)
-            : permissionTitle(selectedPermission)}
+        <svg aria-hidden="true" className={styles.permissionIcon} viewBox="0 0 24 24">
+          <path d="M12 2 3.5 5.5v6C3.5 17 8 20.5 12 22c4-1.5 8.5-5 8.5-10.5v-6z" />
+          <path d="m8 12 2.5 2.5L16 9" />
+        </svg>
+        <span>{label}</span>
         <span aria-hidden="true" className={styles.pickerChevron}><ChevronDownIcon size={13} /></span>
       </button>
       {open ? (
@@ -2729,15 +2506,6 @@ function PermissionPicker({
       ) : null}
     </div>
   );
-}
-
-function modelCapabilities(model: Model): readonly string[] {
-  const modalities = model.inputModalities ?? ["text"];
-  return [
-    ...modalities.map((modality) => modality === "image" ? "图片输入" : "文本输入"),
-    ...(model.supportedReasoningEfforts.length === 0 ? [] : ["可调推理强度"]),
-    ...(model.supportsPersonality === true ? ["个性化"] : []),
-  ];
 }
 
 function projectName(path: string): string {

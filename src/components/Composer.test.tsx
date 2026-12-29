@@ -1564,116 +1564,198 @@ describe("Composer", () => {
     expect(screen.getByRole("textbox", { name: "任务输入" })).toHaveValue("");
   });
 
-  it("模型菜单展示说明并支持键盘选择", async () => {
-    const models: NonNullable<ComponentProps<typeof Composer>["models"]> = [
-      {
-        defaultReasoningEffort: "medium",
-        description: "适合日常编码任务",
-        displayName: "GPT-5",
-        hidden: false,
-        id: "gpt-5",
-        isDefault: true,
-        model: "gpt-5",
-        supportedReasoningEfforts: [
-          { description: "平衡速度与质量", reasoningEffort: "medium" },
-        ],
-      },
-      {
-        defaultReasoningEffort: "high",
-        description: "适合复杂工程任务",
-        displayName: "GPT-5 Pro",
-        hidden: false,
-        id: "gpt-5-pro",
-        inputModalities: ["text", "image"],
-        isDefault: false,
-        model: "gpt-5-pro",
-        supportsPersonality: true,
-        supportedReasoningEfforts: [
-          { description: "更深入推理", reasoningEffort: "high" },
-        ],
-      },
-    ];
+  const pickerModels = [
+    {
+      defaultReasoningEffort: "medium",
+      description: "适合日常编码任务",
+      displayName: "GPT-5",
+      hidden: false,
+      id: "gpt-5",
+      isDefault: true,
+      model: "gpt-5",
+      supportedReasoningEfforts: [
+        { description: "平衡速度与质量", reasoningEffort: "medium" },
+        { description: "更深入推理", reasoningEffort: "high" },
+      ],
+    },
+    {
+      defaultReasoningEffort: "high",
+      description: "适合复杂工程任务",
+      displayName: "GPT-5 Pro",
+      hidden: false,
+      id: "gpt-5-pro",
+      inputModalities: ["text", "image"],
+      isDefault: false,
+      model: "gpt-5-pro",
+      supportsPersonality: true,
+      supportedReasoningEfforts: [
+        { description: "更深入推理", reasoningEffort: "high" },
+        { description: "长时间深入推理", reasoningEffort: "xhigh" },
+      ],
+    },
+  ] satisfies NonNullable<ComponentProps<typeof Composer>["models"]>;
+
+  it("模型与思考程度独立快选，键盘选完后收起并归还焦点", async () => {
     const user = userEvent.setup();
-    const { onSend } = renderComposer({ models });
+    const { onSend } = renderComposer({ models: pickerModels });
     const trigger = await screen.findByRole("button", { name: "模型" });
-    expect(trigger).toHaveTextContent("默认 · GPT-5 · medium");
+    const effort = screen.getByRole("button", { name: "思考程度" });
+    expect(trigger).toHaveTextContent(/^GPT-5$/u);
+    expect(effort).toHaveTextContent(/^中$/u);
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(screen.getByRole("dialog", { name: "模型设置" })).toBeVisible();
     expect(screen.getByRole("listbox", { name: "选择模型" })).toBeVisible();
     expect(screen.getByText("适合复杂工程任务")).toBeVisible();
-    expect(screen.getByText("文本输入 · 图片输入 · 可调推理强度 · 个性化")).toBeVisible();
-    expect(screen.getByRole("option", { name: /✓ 服务器默认 · GPT-5/u })).toHaveAttribute("aria-selected", "true");
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    fireEvent.keyDown(trigger, { key: "Enter" });
-    expect(trigger).toHaveTextContent("GPT-5 Pro · 默认 high");
-    fireEvent.click(trigger);
-    const effortGroup = screen.getByRole("radiogroup", { name: "思考程度" });
-    expect(within(effortGroup).getByRole("radio", { name: "服务器默认 · high" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    fireEvent.click(within(effortGroup).getByRole("radio", { name: "high" }));
-    expect(trigger).toHaveTextContent("GPT-5 Pro · high");
-    expect(screen.queryByRole("radiogroup", { name: "推理强度" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(screen.getByRole("option", { selected: true })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    const pro = screen.getByRole("option", { name: /GPT-5 Pro/u });
+    expect(pro).toHaveFocus();
+    expect(pro).toHaveAttribute("title", expect.stringContaining("图片"));
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveTextContent("GPT-5 Pro");
+    expect(effort).toHaveTextContent(/^高$/u);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(effort);
+    expect(screen.getByRole("listbox", { name: "选择思考程度" })).toBeVisible();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("高");
+    await user.keyboard("{End}{Enter}");
+    expect(effort).toHaveTextContent("极高");
+    expect(effort).toHaveFocus();
+    expect(screen.queryByRole("listbox")).toBeNull();
     await user.type(screen.getByRole("textbox", { name: "任务输入" }), "分析问题");
     await user.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(onSend).toHaveBeenCalledWith(
       [{ type: "text", text: "分析问题" }],
-      { cwd: "/workspace/project", effort: "high", model: "gpt-5-pro" },
+      { cwd: "/workspace/project", effort: "xhigh", model: "gpt-5-pro" },
     ));
   });
 
+  it("切换及恢复模型保留仍兼容的手选档位，恢复后仅提交手选档位", async () => {
+    const user = userEvent.setup();
+    const { onSend } = renderComposer({ models: pickerModels });
+    const model = screen.getByRole("button", { name: "模型" });
+    const effort = screen.getByRole("button", { name: "思考程度" });
+    await user.click(effort);
+    await user.click(screen.getByRole("option", { name: /更深入推理/u }));
+    await user.click(model);
+    await user.click(screen.getByRole("option", { name: /GPT-5 Pro/u }));
+    await user.click(model);
+    await user.click(screen.getByRole("button", { name: "恢复服务器默认" }));
+    expect(model).toHaveTextContent(/^GPT-5$/u);
+    expect(effort).toHaveTextContent(/^高$/u);
+    await user.type(screen.getByRole("textbox", { name: "任务输入" }), "保留档位{Enter}");
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith(
+      [{ type: "text", text: "保留档位" }],
+      { cwd: "/workspace/project", effort: "high" },
+    ));
+  });
+
+  it("切换前提示不兼容的档位，回退至新模型支持的默认值，恢复档位不重置模型", async () => {
+    const user = userEvent.setup();
+    const { onSend } = renderComposer({
+      models: pickerModels,
+      defaultModel: "gpt-5",
+      defaultEffort: "medium",
+      defaultModelSource: "thread",
+    });
+    const model = screen.getByRole("button", { name: "模型" });
+    const effort = screen.getByRole("button", { name: "思考程度" });
+    await user.click(effort);
+    await user.click(screen.getByRole("option", { name: /平衡速度与质量/u }));
+    await user.click(model);
+    const pro = screen.getByRole("option", { name: /GPT-5 Pro/u });
+    expect(pro).toHaveTextContent("思考程度将恢复默认「高」");
+    await user.click(pro);
+    expect(effort).toHaveTextContent(/^高$/u);
+    await user.click(effort);
+    expect(screen.getByText("模型默认 · high")).toBeVisible();
+    await user.click(screen.getByRole("option", { name: /极高/u }));
+    await user.click(effort);
+    await user.click(screen.getByRole("button", { name: "恢复默认 · 高" }));
+    expect(model).toHaveTextContent("GPT-5 Pro");
+    expect(effort).toHaveTextContent(/^高$/u);
+    await user.type(screen.getByRole("textbox", { name: "任务输入" }), "仅覆盖模型{Enter}");
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith(
+      [{ type: "text", text: "仅覆盖模型" }],
+      { cwd: "/workspace/project", model: "gpt-5-pro" },
+    ));
+  });
+
+  it("隐藏模型不列出，未知档位显示原始编码，模型没有档位时独立入口隐藏", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderComposer({ models: [
+      {
+        ...pickerModels[0]!,
+        hidden: true,
+        defaultReasoningEffort: "experimental",
+        supportedReasoningEfforts: [{ reasoningEffort: "experimental", description: "自定义" }],
+      },
+      { ...pickerModels[1]!, supportedReasoningEfforts: [] },
+    ] });
+    expect(screen.getByRole("button", { name: "思考程度" })).toHaveTextContent("experimental");
+    const model = screen.getByRole("button", { name: "模型" });
+    await user.click(model);
+    await user.click(screen.getByRole("option"));
+    expect(screen.queryByRole("button", { name: "思考程度" })).toBeNull();
+    await user.click(model);
+    rerender({ activeTurn: true });
+    expect(model).toBeDisabled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("快选忽略输入法和修饰键，Esc 取消本次导航并保留当前模型", async () => {
+    const user = userEvent.setup();
+    renderComposer({ models: pickerModels });
+    const model = screen.getByRole("button", { name: "模型" });
+    await user.click(model);
+    const current = screen.getByRole("option", { selected: true });
+    fireEvent.keyDown(current, { key: "ArrowDown", ctrlKey: true });
+    fireEvent.keyDown(current, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(current, { key: "Escape", repeat: true });
+    expect(current).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(screen.getByRole("option", { selected: false })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(model).toHaveFocus();
+    expect(model).toHaveTextContent(/^GPT-5$/u);
+  });
+
+  it("模型加载中显示忙碌状态，读取失败后可重试", async () => {
+    const onRetryModels = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = renderComposer({ modelsLoading: true });
+    const model = screen.getByRole("button", { name: "模型" });
+    expect(model).toBeDisabled();
+    expect(model).toHaveAttribute("aria-busy", "true");
+    rerender({ modelsLoading: false, capabilitiesError: "无法读取服务器模型列表", onRetryModels });
+    await user.click(screen.getByRole("button", { name: "重新加载模型" }));
+    expect(onRetryModels).toHaveBeenCalledOnce();
+  });
+
   it("展示目录配置中的默认模型和思考程度但不作为请求覆盖发送", async () => {
-    const models: NonNullable<ComponentProps<typeof Composer>["models"]> = [
-      {
-        defaultReasoningEffort: "medium",
-        description: "目录推荐模型",
-        displayName: "GPT-5",
-        hidden: false,
-        id: "gpt-5",
-        isDefault: true,
-        model: "gpt-5",
-        supportedReasoningEfforts: [
-          { description: "平衡速度与质量", reasoningEffort: "medium" },
-        ],
-      },
-      {
-        defaultReasoningEffort: "medium",
-        description: "当前项目配置模型",
-        displayName: "GPT-5 Pro",
-        hidden: false,
-        id: "gpt-5-pro",
-        isDefault: false,
-        model: "gpt-5-pro",
-        supportedReasoningEfforts: [
-          { description: "平衡速度与质量", reasoningEffort: "medium" },
-          { description: "更深入推理", reasoningEffort: "high" },
-        ],
-      },
-    ];
     const user = userEvent.setup();
     const { onSend } = renderComposer({
       defaultEffort: "high",
       defaultModel: "gpt-5-pro",
       defaultModelSource: "config",
-      models,
+      models: pickerModels,
     });
 
     const trigger = screen.getByRole("button", { name: "模型" });
-    expect(trigger).toHaveTextContent("配置 · GPT-5 Pro · high");
+    expect(trigger).toHaveTextContent(/^GPT-5 Pro$/u);
     await user.click(trigger);
-    expect(screen.getByRole("option", { name: /✓ 目录配置 · GPT-5 Pro/u })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const effortGroup = screen.getByRole("radiogroup", { name: "思考程度" });
-    expect(within(effortGroup).getByRole("radio", { name: "目录配置 · high" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(screen.getByText("跟随项目")).toBeVisible();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("GPT-5 Pro");
+    await user.click(screen.getByRole("button", { name: "思考程度" }));
+    expect(screen.queryByRole("listbox", { name: "选择模型" })).toBeNull();
+    expect(screen.getByText("跟随项目 · high")).toBeVisible();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("高");
 
     await user.type(screen.getByRole("textbox", { name: "任务输入" }), "沿用目录配置");
+    expect(screen.queryByRole("listbox")).toBeNull();
     await user.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(onSend).toHaveBeenCalledWith(
       [{ type: "text", text: "沿用目录配置" }],

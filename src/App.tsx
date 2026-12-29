@@ -2350,6 +2350,7 @@ export function App({
                   onLoadSkills={composerCapabilities.loadSkills}
                   onCwdChange={setDraftDirectory}
                   onRetryProjects={connection.refreshProjects}
+                  onRetryModels={composerCapabilities.retryModels}
                   onDraftPresenceChange={updateDraftPresence}
                   {...(boundServer?.configuration.type === "localStdio"
                     ? { onPickCwd: pickLocalDirectory }

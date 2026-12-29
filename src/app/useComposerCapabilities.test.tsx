@@ -21,6 +21,32 @@ function completed<T>(value: T): RequestHandle<T> {
 }
 
 describe("useComposerCapabilities", () => {
+  it("读取模型失败后可单独重试，不重置其他配置", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("unavailable");
+    const client = {
+      listApps: () => completed({ data: [] }),
+      listModels: vi.fn(() => completed({ data: [] })).mockImplementationOnce(() => { throw failure; }),
+      listPermissionProfiles: vi.fn(() => completed({ data: [] })),
+      listPlugins: () => completed({ marketplaces: [] }),
+      listSkills: () => completed({ data: [] }),
+      readConfig: () => completed({ config: { model: "configured" }, origins: {} }),
+      readConfigRequirements: () => completed({ requirements: null }),
+      searchFiles: () => completed({ files: [] }),
+      writeConfigValue: () => completed({ filePath: "/config.toml", status: "ok", version: "v1" }),
+    } satisfies CapabilityClient;
+    const { result } = renderHook(() => useComposerCapabilities(client, "/workspace"));
+    await waitFor(() => expect(result.current.error).toBe("无法读取服务器模型列表"));
+    expect(log).toHaveBeenCalledWith("读取模型列表失败", failure);
+    act(() => result.current.retryModels!());
+    await waitFor(() => expect(result.current.modelsLoading).toBe(false));
+    expect(result.current.retryModels).toBeUndefined();
+    expect(result.current.error).toBeNull();
+    expect(result.current.defaultModel).toBe("configured");
+    expect(client.listModels).toHaveBeenCalledTimes(2);
+    expect(client.listPermissionProfiles).toHaveBeenCalledOnce();
+  });
+
   it("应用推送优先于迟到的旧列表，并按技能变更重新查询", async () => {
     const listeners = new Set<(notification: ServerNotification) => void>();
     let finishApps!: (response: AppsListResponse) => void;

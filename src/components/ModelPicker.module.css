@@ -1,0 +1,306 @@
+.group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.group button {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.group button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.group button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.group svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trigger {
+  max-width: 196px;
+  min-height: 34px;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 999px;
+}
+
+.trigger:first-child .value {
+  color: var(--color-text-primary);
+  font-weight: 550;
+}
+
+.trigger:not(:first-child) {
+  flex: none;
+  max-width: 106px;
+}
+
+.trigger > svg:last-child {
+  color: var(--color-text-secondary);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.trigger[aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.separator {
+  width: 1px;
+  height: 13px;
+  margin: 0 2px;
+  background: var(--color-divider-strong);
+}
+
+.value,
+.heading span,
+.copy > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bars {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.5;
+}
+
+.bars path {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.spinner {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--color-spinner-track);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.popup {
+  --popup-width: 358px;
+  --header: 40px;
+  --padding: 7px;
+  --step: 60px;
+  --gap: 2px;
+  --chrome: calc(var(--padding) * 2 + 2px + var(--header) - var(--gap));
+  --room: 100vh;
+  position: absolute;
+  z-index: 6;
+  right: clamp(0px, var(--anchor-right, 0px), 100% - var(--popup-width));
+  bottom: calc(100% + 10px + min(0px, var(--room) - var(--chrome) - var(--step)));
+  width: min(var(--popup-width), 100%);
+  padding: var(--padding);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: 20px;
+  color: var(--color-text-primary);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  transform-origin: 85% 100%;
+  animation: reveal 170ms var(--ease-spring);
+}
+
+.popup[data-closing="true"] {
+  animation: dismiss 120ms ease-in both;
+}
+
+@keyframes dismiss {
+  to {
+    opacity: 0;
+    transform: translateY(5px) scale(0.985);
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.heading {
+  display: flex;
+  height: var(--header);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 6px 0 12px;
+}
+
+.heading > strong {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.heading > :is(span, button) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 29px;
+  padding: 0 7px;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.heading svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.75;
+}
+
+.options {
+  position: relative;
+  display: grid;
+  max-height: calc(clamp(var(--step), round(down, var(--room) - var(--chrome), var(--step)), var(--step) * 6) - var(--gap));
+  gap: var(--gap);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.options .option {
+  justify-content: flex-start;
+  height: calc(var(--step) - var(--gap));
+  gap: 13px;
+  padding: 6px 13px 6px 12px;
+  border-radius: 13px;
+  text-align: left;
+}
+
+.option > svg:first-child {
+  width: 23px;
+  height: 23px;
+  color: var(--color-text-secondary);
+  stroke-width: 1.5;
+}
+
+.option > .bars:first-child {
+  width: 20px;
+  height: 20px;
+  margin: 0 1.5px;
+  stroke-width: 2.5;
+}
+
+.copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.copy small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.copy small[data-warning="true"] {
+  color: var(--color-status-warning);
+}
+
+.check {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.3;
+}
+
+.group button:not(:disabled):hover {
+  background: var(--color-fill-subtle);
+  color: var(--color-text-primary);
+}
+
+.group .trigger[aria-expanded="true"],
+.group .option[aria-selected="true"] {
+  background: var(--color-fill-hover);
+  color: var(--color-text-primary);
+}
+
+.group button:not(:disabled):focus-visible {
+  background: var(--color-fill-strong);
+  color: var(--color-text-primary);
+}
+
+.option:is([aria-selected="true"], :focus-visible) > svg:first-child {
+  color: var(--color-text-primary);
+}
+
+@media (max-width: 440px) {
+  .trigger {
+    padding: 0 5px;
+  }
+
+  .trigger:not(:first-child) {
+    max-width: 64px;
+  }
+}
+
+@media (max-width: 380px) {
+  .trigger > svg:last-child,
+  .trigger:not(:first-child) .value {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .popup {
+    --header: 44px;
+  }
+
+  .trigger,
+  .heading > button {
+    min-height: 44px;
+  }
+
+  .group .trigger {
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group * {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .group button:not(:disabled):active {
+    transform: none;
+  }
+}

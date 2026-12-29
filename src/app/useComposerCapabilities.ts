@@ -20,6 +20,7 @@ export interface ComposerMentionReference {
 export interface ComposerCapabilities {
   readonly models: readonly Model[];
   readonly modelsLoading: boolean;
+  readonly retryModels: (() => void) | undefined;
   readonly defaultModel: string | null;
   readonly defaultEffort: string | null;
   readonly defaultServiceTier: string | null;
@@ -53,6 +54,8 @@ export function useComposerCapabilities(
   const [defaultPermission, setDefaultPermission] = useState<string | null>(null);
   const [skills, setSkills] = useState<readonly SkillMetadata[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelsAttempt, setModelsAttempt] = useState(0);
   const [permissionsLoading, setPermissionsLoading] = useState(false);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [skillsLoaded, setSkillsLoaded] = useState(false);
@@ -73,6 +76,29 @@ export function useComposerCapabilities(
   useEffect(() => {
     let disposed = false;
     setModels([]);
+    setModelsError(null);
+    setModelsLoading(client !== null);
+    if (client === null) return;
+    void readAllModels(client).then(
+      (data) => {
+        if (!disposed) {
+          setModels(data);
+          setModelsLoading(false);
+        }
+      },
+      (reason: unknown) => {
+        if (!disposed) {
+          console.error("读取模型列表失败", reason);
+          setModelsLoading(false);
+          setModelsError("无法读取服务器模型列表");
+        }
+      },
+    );
+    return () => { disposed = true; };
+  }, [client, cwd, reloadGeneration, modelsAttempt]);
+
+  useEffect(() => {
+    let disposed = false;
     setPermissions([]);
     setDefaultModel(null);
     setDefaultEffort(null);
@@ -88,26 +114,9 @@ export function useComposerCapabilities(
     appsRevisionRef.current = 0;
     pushedAppsRef.current = [];
     if (client === null) {
-      setModelsLoading(false);
       setPermissionsLoading(false);
       return;
     }
-
-    setModelsLoading(true);
-    void readAllModels(client).then(
-      (data) => {
-        if (!disposed) {
-          setModels(data);
-          setModelsLoading(false);
-        }
-      },
-      () => {
-        if (!disposed) {
-          setModelsLoading(false);
-          setError("无法读取服务器模型列表");
-        }
-      },
-    );
 
     setPermissionsLoading(true);
     void readPermissionCapabilities(client, cwd).then(
@@ -242,6 +251,7 @@ export function useComposerCapabilities(
   return {
     models,
     modelsLoading,
+    retryModels: modelsError === null ? undefined : () => setModelsAttempt((attempt) => attempt + 1),
     defaultModel,
     defaultEffort,
     defaultServiceTier,
@@ -255,7 +265,7 @@ export function useComposerCapabilities(
     skills,
     skillsLoading,
     skillsLoaded,
-    error,
+    error: modelsError ?? error,
     loadSkills,
     loadMentions,
     searchFiles,

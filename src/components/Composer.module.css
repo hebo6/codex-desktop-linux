@@ -50,7 +50,7 @@
   color: var(--color-status-danger);
 }
 
-.retryDraftButton {
+.retryButton {
   padding: 0;
   border: 0;
   color: inherit;
@@ -425,7 +425,7 @@
   position: relative;
   display: flex;
   min-width: 0;
-  flex: 1;
+  flex: 1 0 auto;
   align-items: center;
   gap: var(--space-1);
   overflow: visible;
@@ -540,14 +540,17 @@
   min-width: 0;
 }
 
-.projectPicker,
-.modelPicker {
+.projectPicker {
   position: relative;
   min-width: 0;
 }
 
 .permissionPicker {
   min-width: 0;
+}
+
+.permissionIcon {
+  display: none;
 }
 
 .fastToggle {
@@ -592,7 +595,6 @@
 }
 
 .projectPicker > button,
-.modelPicker > button,
 .permissionPicker > button {
   display: flex;
   overflow: hidden;
@@ -615,14 +617,12 @@
 }
 
 .projectPicker > button:hover:not(:disabled),
-.modelPicker > button:hover:not(:disabled),
 .permissionPicker > button:hover:not(:disabled) {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
 }
 
 .projectPicker > button:disabled,
-.modelPicker > button:disabled,
 .permissionPicker > button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -655,7 +655,6 @@
 }
 
 .projectMenu,
-.modelMenu,
 .permissionMenu {
   position: absolute;
   z-index: 6;
@@ -680,16 +679,7 @@
   overflow: hidden;
 }
 
-.modelMenu {
-  grid-template-rows: minmax(0, 1fr) auto;
-  overflow: hidden;
-  right: 0;
-  left: auto;
-  transform-origin: bottom right;
-}
-
 .projectOptionSelect,
-.modelOptions > button,
 .permissionMenu > button {
   display: grid;
   gap: 3px;
@@ -737,7 +727,6 @@
 }
 
 .projectOptions > div:is([data-focused="true"], [data-selected="true"]),
-.modelOptions > button:is([data-focused="true"], [aria-selected="true"]),
 .permissionMenu > button:is([data-focused="true"], [aria-selected="true"]) {
   background: var(--color-fill-subtle);
 }
@@ -805,7 +794,6 @@
   to { transform: rotate(360deg); }
 }
 
-.modelOptions > button > span,
 .permissionMenu > button > span {
   display: flex;
   align-items: center;
@@ -814,13 +802,11 @@
 }
 
 .projectMenu strong,
-.modelMenu strong,
 .permissionMenu strong {
   font-size: 13px;
 }
 
 .projectMenu small,
-.modelMenu small,
 .permissionMenu small {
   overflow: hidden;
   color: var(--color-text-tertiary);
@@ -875,7 +861,6 @@
   opacity: 0.62;
 }
 
-.recommended,
 .permissionMenu > button[data-risk="high"] > span > small {
   flex: none;
   padding: 2px 6px;
@@ -893,90 +878,6 @@
 .permissionMenu > button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
-}
-
-.capabilities {
-  color: var(--color-text-secondary) !important;
-}
-
-.modelOptions {
-  display: grid;
-  min-height: 0;
-  gap: 2px;
-  overflow: auto;
-}
-
-.reasoningSetting {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-2) var(--space-2);
-  border-top: 1px solid var(--color-divider-subtle);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.reasoningHeader {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.reasoningHeader span {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.reasoningHeader small {
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-}
-
-.reasoningPills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--color-divider-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-low);
-}
-
-.reasoningPill {
-  flex: 1 1 auto;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  color: var(--color-text-secondary);
-  background: transparent;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
-}
-
-.reasoningPill:hover,
-.reasoningPill:focus-visible {
-  color: var(--color-text-primary);
-  background: var(--color-fill-subtle);
-}
-
-.reasoningPill[aria-checked="true"] {
-  color: var(--color-text-primary);
-  background: var(--color-surface-elevated);
-  box-shadow: 0 1px 2px rgb(20 19 17 / 8%), 0 0 0 1px var(--color-divider-subtle);
-}
-
-.reasoningDescription {
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 1.4;
 }
 
 .context select {
@@ -1004,6 +905,8 @@
 }
 
 .capabilityError {
+  display: flex;
+  gap: var(--space-3);
   padding: 0 var(--space-4) var(--space-2);
   color: var(--color-status-warning);
   font-size: 11px;
@@ -1094,6 +997,27 @@
 
   .fastToggle span {
     display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .surface > footer {
+    gap: var(--space-1);
+  }
+
+  .permissionPicker > button > span {
+    display: none;
+  }
+
+  .permissionIcon {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 }
 
@@ -1478,7 +1402,6 @@
   .suggestionMenu,
   .projectSpinner,
   .projectMenu,
-  .modelMenu,
   .permissionMenu,
   .plusMenu,
   .savedPromptPicker {
