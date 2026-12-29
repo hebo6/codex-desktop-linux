@@ -37,7 +37,7 @@ import {
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
 import { SafeMarkdown } from "./SafeMarkdown";
-import { MarkdownImageContext } from "./MarkdownImage";
+import { MarkdownFileContext } from "./MarkdownFileContext";
 import syntaxTokenStyles from "./SyntaxToken.module.css";
 import styles from "./FilePreviewDialog.module.css";
 
@@ -640,9 +640,9 @@ export function FilePreviewDialog({
             <div className={styles.placeholder}><strong>此文件不是有效的 UTF-8 文本或支持的图片</strong><span>为避免在 WebView 中执行未知内容，仅提供另存为</span></div>
           ) : activeView === "preview" && displayedText !== null && fileRequest !== null && isMarkdown(fileRequest.path) ? (
             <article className={styles.markdownPreview}>
-              <MarkdownImageContext value={{ client, cwd: fileRequest.path.replace(/[^\\/]+$/u, "") }}>
+              <MarkdownFileContext value={{ client, cwd: fileRequest.path.replace(/[^\\/]+$/u, "") }}>
                 <SafeMarkdown {...(onOpenLink === undefined ? {} : { onOpenLink })} source={displayedText} />
-              </MarkdownImageContext>
+              </MarkdownFileContext>
             </article>
           ) : activeView === "preview" && displayedText !== null && fileRequest !== null && isJson(fileRequest.path) ? (
             <StructuredTextPreview highlightedLines={highlightedLines} text={displayedText} />

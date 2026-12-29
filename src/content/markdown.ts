@@ -12,6 +12,7 @@ import { visit } from "unist-util-visit";
 
 import { compactMarkdownTree, markdownTreeToPlainText } from "./markdownText";
 import { remarkMathDelimiters } from "./remarkMathDelimiters";
+import { remarkVisualizations } from "./remarkVisualizations";
 
 interface MarkdownCode {
   readonly source: string;
@@ -107,18 +108,31 @@ export const markdownRemarkPlugins: PluggableList = [
 
 const remarkCompact: Plugin<[], Root> = () => compactMarkdownTree;
 export const compactMarkdownRemarkPlugins: PluggableList = [...markdownRemarkPlugins, remarkCompact];
+export const answerRemarkPlugins: PluggableList = [...markdownRemarkPlugins, [remarkVisualizations, { streaming: false }]];
+export const streamingAnswerRemarkPlugins: PluggableList = [...markdownRemarkPlugins, [remarkVisualizations, { streaming: true }]];
 
 const parser = unified().use(remarkParse).use(markdownRemarkPlugins);
+const answerParser = unified().use(remarkParse).use(answerRemarkPlugins);
 
-export function markdownToPlainText(source: string): string {
+export function markdownToPlainText(source: string, options?: { readonly answer: boolean }): string {
+  const processor = options?.answer ? answerParser : parser;
   // 此管线只转换 mdast；PluggableList 会擦除 unified 的输出树类型
-  return markdownTreeToPlainText(parser.runSync(parser.parse(source)) as Root);
+  return markdownTreeToPlainText(processor.runSync(processor.parse(source), source) as Root);
 }
 
 export const markdownRehypeOptions: NonNullable<MarkdownOptions["remarkRehypeOptions"]> = {
   footnoteLabel: "脚注",
   footnoteBackLabel: "返回正文",
   handlers: {
+    paragraph(state, node) {
+      const visualization = node.data?.visualization;
+      const paragraph: Element = {
+        type: "element", tagName: "p", properties: {}, children: state.all(node),
+        ...(visualization ? { data: { visualization } } : {}),
+      };
+      state.patch(node, paragraph);
+      return state.applyData(node, paragraph);
+    },
     code(state, node) {
       const closed = node.data?.fenceClosed !== false;
       const language = node.lang ?? "";

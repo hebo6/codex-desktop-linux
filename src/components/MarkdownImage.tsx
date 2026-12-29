@@ -1,14 +1,10 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import type { FileClient } from "../appServer";
 import { loadMarkdownImage, type MarkdownImageResource } from "../content/markdownImage";
 import { useBlobUrl } from "../content/useBlobUrl";
+import { MarkdownFileContext } from "./MarkdownFileContext";
 import styles from "./SafeMarkdown.module.css";
-
-export const MarkdownImageContext = createContext<{
-  readonly client: FileClient | null;
-  readonly cwd: string | null;
-}>({ client: null, cwd: null });
 
 export function MarkdownImage({ source, alt, title, onOpenLink, insideLink }: {
   readonly source: string;
@@ -17,7 +13,7 @@ export function MarkdownImage({ source, alt, title, onOpenLink, insideLink }: {
   readonly onOpenLink?: (target: string) => void;
   readonly insideLink: boolean;
 }) {
-  const { client, cwd } = useContext(MarkdownImageContext);
+  const { client, cwd } = useContext(MarkdownFileContext);
   // 地址变化时重新挂载，旧请求和 Blob 不进入新图片的状态
   return <ImageLoader key={source} source={source} alt={alt} title={title}
     client={client} cwd={cwd} onOpenLink={onOpenLink} insideLink={insideLink} />;

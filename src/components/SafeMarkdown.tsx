@@ -12,10 +12,12 @@ import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import "katex/dist/katex.min.css";
 
 import {
+  answerRemarkPlugins,
   compactMarkdownRemarkPlugins,
   markdownRehypeOptions,
   markdownRehypePlugins,
   markdownRemarkPlugins,
+  streamingAnswerRemarkPlugins,
 } from "../content/markdown";
 import {
   syntaxHighlighter as sharedSyntaxHighlighter,
@@ -27,6 +29,7 @@ import {
   sourceLanguageForMarkdownFence,
 } from "../content/syntaxLanguages";
 import syntaxTokenStyles from "./SyntaxToken.module.css";
+import { VisualizationPreview } from "./VisualizationPreview";
 import { isEscapeDismissal } from "./keyboardEvents";
 import { MermaidPreview } from "./MermaidPreview";
 import { MarkdownImage } from "./MarkdownImage";
@@ -51,6 +54,8 @@ const MarkdownContext = createContext<MarkdownContextValue>({
 const LinkLabelContext = createContext(false);
 
 export function SafeMarkdown({
+  allowVisualizations = false,
+  streaming = false,
   onOpenLink,
   onRunShellCommand,
   shellCommandDisabled = false,
@@ -58,6 +63,8 @@ export function SafeMarkdown({
   syntaxHighlighter = sharedSyntaxHighlighter,
   variant = "document",
 }: {
+  readonly allowVisualizations?: boolean;
+  readonly streaming?: boolean;
   readonly onOpenLink?: (link: string) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
   readonly shellCommandDisabled?: boolean;
@@ -66,6 +73,9 @@ export function SafeMarkdown({
   readonly variant?: "compact" | "document";
 }) {
   const Container = variant === "compact" ? "span" : "div";
+  const answerPlugins = streaming ? streamingAnswerRemarkPlugins : answerRemarkPlugins;
+  const remarkPlugins = variant === "compact" ? compactMarkdownRemarkPlugins
+    : allowVisualizations ? answerPlugins : markdownRemarkPlugins;
   return (
     <MarkdownContext value={{
       shellCommandDisabled,
@@ -78,7 +88,7 @@ export function SafeMarkdown({
         <Markdown
           components={markdownComponents}
           rehypePlugins={markdownRehypePlugins}
-          remarkPlugins={variant === "compact" ? compactMarkdownRemarkPlugins : markdownRemarkPlugins}
+          remarkPlugins={remarkPlugins}
           remarkRehypeOptions={markdownRehypeOptions}
           skipHtml
         >
@@ -114,8 +124,10 @@ function MarkdownPre({ node, children }: ComponentProps<"pre"> & ExtraProps) {
   );
 }
 
-function MarkdownParagraph({ node: _node, children, ...props }: ComponentProps<"p"> & ExtraProps) {
+function MarkdownParagraph({ node, children, ...props }: ComponentProps<"p"> & ExtraProps) {
   const { variant } = useContext(MarkdownContext);
+  const visualization = node?.data?.visualization;
+  if (visualization) return <VisualizationPreview key={visualization.path} visualization={visualization} />;
   return variant === "compact" ? <span>{children}</span> : <p {...props}>{children}</p>;
 }
 

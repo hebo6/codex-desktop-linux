@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileClient } from "../appServer";
 import type { RequestHandle } from "../protocol/rpc";
 import { readRemoteImage } from "../transport/remoteImage";
-import { MarkdownImageContext } from "./MarkdownImage";
+import { MarkdownFileContext } from "./MarkdownFileContext";
 import { SafeMarkdown } from "./SafeMarkdown";
 
 vi.mock("../transport/remoteImage", () => ({ readRemoteImage: vi.fn() }));
@@ -45,9 +45,9 @@ describe("Markdown 图片", () => {
     const client = clientFor();
     const onOpenLink = vi.fn();
     const { unmount } = render(
-      <MarkdownImageContext value={{ client, cwd: "/remote/project" }}>
+      <MarkdownFileContext value={{ client, cwd: "/remote/project" }}>
         <SafeMarkdown onOpenLink={onOpenLink} source={'当前桌面截图：\n\n![桌面截图](<./screen shot.png> "截图标题")'} />
-      </MarkdownImageContext>,
+      </MarkdownFileContext>,
     );
     const image = await screen.findByRole("img", { name: "桌面截图" });
     expect(image).toHaveAttribute("src", "blob:image-1");
@@ -101,9 +101,9 @@ describe("Markdown 图片", () => {
     const first = clientFor();
     const second = clientFor();
     const content = <SafeMarkdown source="![图片](image.png)" />;
-    const { rerender } = render(<MarkdownImageContext value={{ client: first, cwd: "/first" }}>{content}</MarkdownImageContext>);
+    const { rerender } = render(<MarkdownFileContext value={{ client: first, cwd: "/first" }}>{content}</MarkdownFileContext>);
     await screen.findByRole("img", { name: "图片" });
-    rerender(<MarkdownImageContext value={{ client: second, cwd: "/second" }}>{content}</MarkdownImageContext>);
+    rerender(<MarkdownFileContext value={{ client: second, cwd: "/second" }}>{content}</MarkdownFileContext>);
     await waitFor(() => expect(screen.getByRole("img", { name: "图片" })).toHaveAttribute("src", "blob:image-2"));
     expect(first.readFile).toHaveBeenCalledWith("/first/image.png");
     expect(second.readFile).toHaveBeenCalledWith("/second/image.png");
@@ -112,9 +112,9 @@ describe("Markdown 图片", () => {
 
   it("紧凑摘要只保留图片描述，不读取图片或挂载按钮", () => {
     const client = clientFor();
-    render(<MarkdownImageContext value={{ client, cwd: "/remote" }}>
+    render(<MarkdownFileContext value={{ client, cwd: "/remote" }}>
       <SafeMarkdown onOpenLink={vi.fn()} source="![本地图](image.png) ![网络图](https://example.com/image.png)" variant="compact" />
-    </MarkdownImageContext>);
+    </MarkdownFileContext>);
     expect(screen.getByText("图片：本地图")).toBeVisible();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

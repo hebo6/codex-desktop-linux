@@ -297,7 +297,7 @@ P0 不支持 ProxyJump、多级堡垒机、端口转发命令模板或用户自�
 
 内置预览最大读取 16 MiB，另存为超过 256 MiB 时需要用户确认
 
-HTML 不在 WebView 中渲染；用户显式打开时，Rust 层将 app-server 返回的原始内容写入应用专属临时目录，再调用系统默认浏览器
+HTML 文件预览仅显示源码。用户显式打开时，Rust 层将 app-server 返回的原始内容写入应用专属临时目录，再调用系统默认浏览器
 
 浏览器打开的 HTML 最大 256 MiB，不复制或改写远程工作区的相对资源
 
@@ -306,6 +306,8 @@ HTML 不在 WebView 中渲染；用户显式打开时，Rust 层将 app-server �
 ### Markdown 与链接
 
 正文、紧凑摘要与复制纯文本共用 remark 插件配置，布局转换和文本提取均基于同一套语法树，不单独扫描 Markdown 字符串
+
+AI 回答中的 `visualize` 引用由 remark 拆分成独立段落，纯文本保留标题。预览通过 `visualize:` 协议加载固定的沙箱入口，再经一次性消息端口传入片段，主窗口的脚本策略保持不变
 
 Markdown 禁止原始 HTML，rehype-sanitize 先通过项目白名单移除脚本、事件属性、嵌入对象和输入中的内联样式，再由 rehype-katex 在 `trust: false` 下生成公式
 

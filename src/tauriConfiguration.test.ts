@@ -50,6 +50,7 @@ describe("Tauri 发布配置", () => {
       }));
       expect(directives.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
       expect(directives.get("script-src")).toEqual(["'self'"]);
+      expect(directives.get("frame-src")).toEqual(["visualize:"]);
       expect(directives.get("font-src")).toEqual(["'self'"]);
       expect(directives.get("img-src")).toEqual(["'self'", "blob:"]);
       expect(directives.get("media-src")).toEqual(["blob:"]);

@@ -622,6 +622,23 @@ describe("ConversationView", () => {
     expect(onOpenLink).toHaveBeenCalledWith("src/App.tsx");
   });
 
+  it("只加载助手回答和无阶段历史中的可视化，不加载用户与进度消息中的引用", async () => {
+    const text = '\uE200visualize\uE202{"path":"/workspace/view.html"}\uE201';
+    const turn: ThreadTurn = {
+      ...TURN,
+      items: [
+        { id: "u", type: "userMessage", content: [{ type: "text", text }] },
+        { id: "c", type: "agentMessage", phase: "commentary", text },
+        { id: "a", type: "agentMessage", phase: "final_answer", text },
+        { id: "h", type: "agentMessage", text },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    expect(await screen.findAllByText(/无法加载可视化/u)).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
+  });
+
   it("仅允许从已完成的最终回答执行 Shell 代码块", async () => {
     const onRunShellCommand = vi.fn(async () => true);
     const shellTurn = {

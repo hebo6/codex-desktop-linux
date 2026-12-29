@@ -1754,6 +1754,7 @@ function ConversationRowView({
       {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
       blobUrlFactory={blobUrlFactory}
       item={row.segment.item}
+      streaming={row.turn.status === "inProgress"}
       {...(row.turn.completedAt === undefined
         ? {}
         : { turnCompletedAt: row.turn.completedAt })}
@@ -1858,6 +1859,7 @@ function ItemView({
   onRunShellCommand,
   readThreadImage,
   shellCommandDisabled = false,
+  streaming = false,
   threadId,
   turnCompletedAt,
   turnStartedAt,
@@ -1873,6 +1875,7 @@ function ItemView({
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
   readonly readThreadImage?: ThreadImageReader;
   readonly shellCommandDisabled?: boolean;
+  readonly streaming?: boolean;
   readonly threadId: string;
   readonly turnCompletedAt?: number | null;
   readonly turnStartedAt?: number | null;
@@ -1912,6 +1915,7 @@ function ItemView({
     case "agentMessage":
       return (
         <AgentMessage
+          streaming={streaming}
           asyncQuestionReplyDisabled={asyncQuestionReplyDisabled}
           {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
           item={item}
@@ -2625,6 +2629,7 @@ function UserImageAttachment({
 }
 
 function AgentMessage({
+  streaming,
   onReplyToAsyncQuestion,
   asyncQuestionReplyDisabled,
   item,
@@ -2637,6 +2642,7 @@ function AgentMessage({
   readonly onReplyToAsyncQuestion?: (text: string) => Promise<boolean>;
   readonly asyncQuestionReplyDisabled: boolean;
   readonly item: Extract<ThreadItem, { type: "agentMessage" }>;
+  readonly streaming: boolean;
   readonly onFork?: () => void;
   readonly onOpenLink?: (link: string) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
@@ -2668,6 +2674,8 @@ function AgentMessage({
           />
         ) : (
           <SafeMarkdown
+            allowVisualizations={item.phase !== "commentary"}
+            streaming={streaming}
             shellCommandDisabled={shellCommandDisabled}
             source={item.text}
             {...(onOpenLink === undefined ? {} : { onOpenLink })}
@@ -2682,7 +2690,7 @@ function AgentMessage({
       {isFinalAnswer ? (
         <div className={styles.agentActions}>
           <CopyButton
-            alternateValue={markdownToPlainText(item.text)}
+            alternateValue={markdownToPlainText(item.text, { answer: true })}
             iconOnly
             label="复制 AI 回答"
             value={item.text}
@@ -3499,7 +3507,7 @@ function historyQuestionItems(
       );
       const answer = finalAnswer === undefined
         ? null
-        : singleLinePreview(markdownToPlainText(finalAnswer.text));
+        : singleLinePreview(markdownToPlainText(finalAnswer.text, { answer: true }));
       questions.push({
         answer: answer === null || answer.length === 0 ? null : answer,
         item,

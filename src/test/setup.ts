@@ -35,6 +35,7 @@ vi.mock("@tauri-apps/api/window", () => {
 // Mock Tauri 2 core API
 vi.mock("@tauri-apps/api/core", () => {
   return {
+    isTauri: vi.fn(() => false),
     invoke: vi.fn().mockImplementation((cmd: string) => {
       if (cmd === "get_window_button_layout") {
         return Promise.resolve("appmenu:close");

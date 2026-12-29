@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<script>
+// 固定入口只在无原生权限的子帧使用，一次性端口让后续导航无法接收文件
+(() => {
+  if (parent === self || parent !== top || window.isTauri || window.__TAURI_INTERNALS__) return;
+  const channel = new MessageChannel();
+  channel.port1.onmessage = ({ data }) => {
+    channel.port1.close();
+    document.open();
+    document.write(data);
+    document.close();
+  };
+  parent.postMessage({ type: "visualize:init" }, "*", [channel.port2]);
+})();
+</script>

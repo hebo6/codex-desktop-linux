@@ -1,0 +1,247 @@
+<!doctype html>
+<!-- 双端独立构建，修改时同步 Android app/src/main/assets 和桌面端 src/content 下的 visualize.html -->
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none';
+  script-src 'unsafe-inline' https://persistent.oaistatic.com/plugins/visualize/ https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh;
+  style-src 'unsafe-inline' https://persistent.oaistatic.com/plugins/visualize/charts/ https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh https://fonts.googleapis.com https://fonts.bunny.net;
+  font-src data: https://fonts.gstatic.com https://fonts.bunny.net https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com;
+  img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh;
+  media-src blob: data:">
+<style>
+  :root {
+    color-scheme: light;
+    --background: #fff; --foreground: #242421; --card: #fff; --muted: #f4f4f2;
+    --muted-foreground: #666661; --border: #deded9; --ring: #3375cf;
+    --blue: #2268c4; --orange: #bb580c; --green: #148457;
+    --red: #c53939; --purple: #8651c0; --yellow: #a07800;
+    --primary: var(--foreground); --primary-foreground: var(--background);
+    --secondary: var(--muted); --secondary-foreground: var(--foreground);
+    --popover: var(--card); --popover-foreground: var(--foreground); --card-foreground: var(--foreground);
+    --accent: var(--muted); --accent-foreground: var(--foreground); --input: var(--border);
+    --destructive: var(--red); --font-size-base: 14px;
+    --viz-series-1: var(--blue); --viz-series-2: var(--orange); --viz-series-3: var(--green);
+    --viz-series-4: var(--purple); --viz-series-5: var(--red); --viz-series-6: var(--yellow);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: #171715; --foreground: #f1f1ee; --card: #232321; --muted: #30302d;
+    --muted-foreground: #b2b2ab; --border: #42423e; --ring: #84b8ff;
+    --blue: #80b5ff; --orange: #ffa35d; --green: #60d2a2;
+    --red: #ff8181; --purple: #c69bfd; --yellow: #ebcb62;
+  }
+  * { box-sizing: border-box }
+  body {
+    margin: 0; display: flow-root; color: var(--foreground);
+    font: var(--font-size-base)/1.5 system-ui, sans-serif; overflow-wrap: anywhere;
+  }
+  :where(h1,h2,h3,p) { margin: 0 }
+  h1 { font-size: 1.35em } h2 { font-size: 1.2em } h3 { font-size: 1.08em }
+  hr { border: 0; border-block-start: 1px solid var(--border) }
+  :where(button,select,input,textarea) { font: inherit; color: inherit; accent-color: var(--primary) }
+  :where(button:enabled,select:enabled,.cursor-interaction) { cursor: pointer }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: -2px }
+  [hidden] { display: none !important }
+  .text-small { font-size: 12px } .text-muted { color: var(--muted-foreground) }
+  .text-destructive { color: var(--destructive) } .tabular-nums { font-variant-numeric: tabular-nums }
+  .text-end { text-align: end } .text-center { text-align: center } .text-nowrap { white-space: nowrap }
+  .sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+  .viz-row,.viz-controls,.nav-pills,.form-check { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+  .viz-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(148px,100%),1fr)); gap: 12px }
+  .card { background: var(--card); padding: 14px; border-radius: 14px; border: 1px solid var(--border) }
+  .viz-stat-value { font-size: 1.6em; font-weight: 500; font-variant-numeric: tabular-nums }
+  .viz-badge { border-radius: 1em; font-size: 12px; background: var(--muted); padding: 2px 8px }
+  .progress { border-radius: 8px; height: 8px; background: var(--muted); overflow: hidden }
+  .progress-bar { height: 100%; background: var(--blue); border-radius: inherit }
+  .table-responsive { overflow-x: auto }
+  .table { border-collapse: collapse; width: 100%; text-align: start }
+  .table :is(th,td) { text-align: inherit; padding: 8px; border-bottom: 1px solid var(--border) }
+  .table-sm :is(th,td) { padding: 4px }
+  .btn,.nav-link,.form-control,.form-select {
+    border: 1px solid var(--border); border-radius: 10px; min-height: 34px;
+    background: var(--card); color: var(--foreground); padding: 6px 12px; max-width: 100%;
+    transition: background-color .16s, color .16s;
+  }
+  .btn,.nav-link { display: inline-flex; gap: 6px; align-items: center; justify-content: center; text-decoration: none }
+  .btn-block,.form-control,.form-select,.form-range { width: 100% }
+  .form-control-color { width: 48px; padding: 3px }
+  .form-label { display: grid; gap: 6px; min-width: 0 }
+  .viz-controls > .form-label { flex: 1 1 180px }
+  .btn-ghost,.nav-link { border-color: transparent; background: transparent }
+  .nav-justified .nav-link { flex: 1 }
+  :is(.btn,.nav-link):hover,.nav-link.active,.nav-link[aria-selected=true] { background: var(--muted) }
+  .btn:is(.btn-primary,.is-selected,[aria-pressed=true],[aria-selected=true]) {
+    background: var(--primary); color: var(--primary-foreground); border-color: var(--primary);
+  }
+  :disabled { opacity: .55; cursor: default }
+  .viz-dotted-background {
+    background-image: radial-gradient(var(--border) .8px, transparent 1px); background-size: 14px 14px;
+    border-radius: 14px;
+  }
+  .viz-carousel-controls { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px }
+  .viz-carousel-controls .btn { border-radius: 50%; width: 36px; height: 36px; flex: none; padding: 0 }
+  .viz-carousel-controls .form-select { border-radius: 24px; width: auto; min-width: 0; font-variant-numeric: tabular-nums }
+  @media (pointer: coarse) {
+    .btn,.nav-link,.form-control,.form-select { min-height: 44px; font-size: 16px }
+    .viz-carousel-controls .btn { width: 44px; height: 44px }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .viz-carousel > [data-variant]:not([hidden]) { animation: variant-in .18s ease-out }
+    @keyframes variant-in { from { opacity: 0; transform: translateY(3px) } }
+  }
+</style>
+</head>
+<body>
+<script type="application/json" id="visualize-state">null</script>
+<script>
+(() => {
+  "use strict";
+  const initial = JSON.parse(document.getElementById("visualize-state").textContent);
+  const variants = Array.isArray(initial?.variants) ? initial.variants : [];
+  const post = (type, fields) => parent.postMessage({ type: "visualize:" + type, ...fields }, "*");
+  const publish = (globals) => dispatchEvent(new CustomEvent("openai:set_globals", { detail: { globals } }));
+  const save = (widgetState) => {
+    const encoded = JSON.stringify({ widgetState, variants });
+    if (new TextEncoder().encode(encoded).length > 16384) return false;
+    post("state", { state: JSON.parse(encoded) });
+    return true;
+  };
+
+  // 只在本地保存交互选择，不向片段提供原生调用或会话操作
+  window.openai = {
+    theme: document.documentElement.dataset.theme,
+    widgetState: initial?.widgetState ?? null,
+    async setWidgetState(next) {
+      const value = typeof next === "function" ? next(this.widgetState) : next;
+      const state = { modelContent: value?.modelContent ?? null, privateContent: value?.privateContent ?? null };
+      if (!save(state)) throw new RangeError("可视化状态超过 16 KiB");
+      this.widgetState = state;
+      publish({ widgetState: state });
+    }
+  };
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.type !== "visualize:theme") return;
+    if (data.theme !== "light" && data.theme !== "dark") return;
+    if (data.theme === window.openai.theme) return;
+    document.documentElement.dataset.theme = window.openai.theme = data.theme;
+    publish({ theme: data.theme });
+  });
+  addEventListener("error", (event) => {
+    // 布局变化会触发浏览器的 ResizeObserver 通知，只有脚本错误才终止预览
+    if (event.target instanceof HTMLScriptElement ||
+        (event instanceof ErrorEvent && !event.message.startsWith("ResizeObserver loop"))) post("error");
+  }, true);
+  addEventListener("unhandledrejection", () => post("error"));
+
+  function setupCarousel(root, index) {
+    const pages = [...root.querySelectorAll(":scope > [data-variant]")];
+    if (pages.length < 2) return;
+    const controls = document.createElement("div");
+    controls.className = "viz-carousel-controls";
+    const picker = document.createElement("select");
+    picker.className = "form-select";
+    picker.name = "variant-" + index;
+    picker.setAttribute("aria-label", root.getAttribute("aria-label") || "选择方案");
+    pages.forEach((page, i) => picker.add(new Option(
+      (i + 1) + " / " + pages.length + " · " + page.dataset.variant, String(i)
+    )));
+    function show(i) {
+      picker.selectedIndex = i;
+      pages.forEach((page, n) => { page.hidden = n !== i; });
+    }
+    function select(i) {
+      variants[index] = (i + pages.length) % pages.length;
+      show(variants[index]);
+      save(window.openai.widgetState);
+    }
+    function arrow(step, label) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.setAttribute("aria-label", label);
+      button.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+      if (step < 0) button.firstElementChild.style.transform = "rotate(180deg)";
+      button.onclick = () => select(picker.selectedIndex + step);
+      return button;
+    }
+    picker.onchange = () => select(picker.selectedIndex);
+    controls.append(arrow(-1, root.dataset.previousLabel || "上一个方案"), picker,
+      arrow(1, root.dataset.nextLabel || "下一个方案"));
+    root.append(controls);
+    const stored = variants[index];
+    show(Number.isInteger(stored) && pages[stored] ? stored : 0);
+  }
+
+  function setupTabs(list) {
+    const tabs = [...list.querySelectorAll('[role="tab"]:enabled')];
+    function activate(selected) {
+      for (const tab of tabs) {
+        const active = tab === selected;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        const panel = document.getElementById(tab.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !active;
+      }
+    }
+    if (!tabs.length) return;
+    activate(tabs.find(tab => tab.getAttribute("aria-selected") === "true") || tabs[0]);
+    tabs.forEach((tab, i) => {
+      tab.addEventListener("click", () => activate(tab));
+      tab.addEventListener("keydown", event => {
+        const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[event.key];
+        if (typeof next !== "number") return;
+        event.preventDefault();
+        const target = tabs[(next + tabs.length) % tabs.length];
+        target.focus();
+        target.click();
+      });
+    });
+  }
+
+  addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".viz-carousel").forEach(setupCarousel);
+    document.querySelectorAll('.nav-pills[role="tablist"]').forEach(setupTabs);
+    for (const node of document.querySelectorAll("[data-tooltip]")) node.title = node.dataset.tooltip;
+    if (document.querySelector("[data-lucide]")) {
+      const icons = document.createElement("script");
+      icons.src = "https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js";
+      icons.onload = () => window.lucide.createIcons({ attrs: { width: 16, height: 16 } });
+      document.head.append(icons);
+    }
+    addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.repeat && !event.isComposing &&
+          !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) post("escape");
+    });
+
+    // 按内容测量，避免视口高度参与计算后无法收缩
+    let previous;
+    function measure() {
+      const height = Math.max(1, document.body.scrollHeight, Math.ceil(document.body.getBoundingClientRect().height));
+      if (height === previous) return;
+      previous = height;
+      post("resize", { height });
+    }
+    // 异步图表挂载前保留宿主的加载提示，避免先显示空白预览
+    const observer = new ResizeObserver(measure);
+    const pending = () => document.querySelector("[data-visualize-await-ready]:empty:not([hidden], [hidden] *)");
+    if (pending()) {
+      const wait = new MutationObserver(() => {
+        if (pending()) return;
+        wait.disconnect();
+        observer.observe(document.body);
+      });
+      wait.observe(document.body, { childList: true, attributes: true, subtree: true, attributeFilter: ["data-visualize-await-ready"] });
+    } else {
+      observer.observe(document.body);
+    }
+  }, { once: true });
+})();
+</script>
+<!--VISUALIZE_FRAGMENT-->
+</body>
+</html>

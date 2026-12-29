@@ -42,6 +42,15 @@ pub fn run() {
     let protocol_trace = protocol_trace::ProtocolTraceHub::default();
 
     let app = tauri::Builder::default()
+        // srcdoc 会继承主窗口的脚本限制，独立协议只提供固定的沙箱入口，不映射文件系统
+        .register_uri_scheme_protocol("visualize", |_, _| {
+            tauri::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .header("Cache-Control", "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(include_bytes!("../../src/content/visualize-bootstrap.html").as_slice())
+                .expect("valid visualization bootstrap headers")
+        })
         .manage(connection::LocalStdioConnectionManager::default())
         .manage(connection::RemoteWebSocketConnectionManager::default())
         .manage(clipboard::ClipboardFileStore::default())

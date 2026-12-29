@@ -1,0 +1,116 @@
+.wrapper {
+  margin: var(--space-4) 0;
+}
+
+.frame {
+  position: static;
+  width: min(100%, 736px);
+  max-width: none;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  background: var(--color-content-bg);
+}
+
+.frame[data-wide="true"] {
+  width: 100%;
+}
+
+.frame[aria-modal="true"] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-4);
+  overflow: auto;
+}
+
+.frame::backdrop {
+  background: var(--color-backdrop);
+}
+
+.frame header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.frame header span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.frame[aria-modal="true"] header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--color-content-bg);
+}
+
+.frame iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  transition: height var(--duration-panel) var(--ease-standard);
+}
+
+.button {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.button:hover,
+.button:focus-visible {
+  background: var(--color-fill-hover);
+}
+
+.status {
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-spinner-track);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .frame[aria-modal="true"] {
+    animation: zoom var(--duration-panel) var(--ease-standard);
+  }
+  @keyframes zoom {
+    from { opacity: 0; transform: scale(.985); }
+  }
+}
+
+@media (pointer: coarse) {
+  .button { min-height: 44px; }
+}

@@ -82,7 +82,7 @@ import { SubAgentPanel } from "./components/SubAgentPanel";
 import { RateLimitIndicator } from "./components/RateLimitIndicator";
 import { ExternalLinkDialog } from "./components/ExternalLinkDialog";
 import { FilePreviewDialog, type FilePreviewRequest } from "./components/FilePreviewDialog";
-import { MarkdownImageContext } from "./components/MarkdownImage";
+import { MarkdownFileContext } from "./components/MarkdownFileContext";
 import { decodeDataImageUrl } from "./content/dataImage";
 import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
 import { PlaintextCredentialConfirmDialog } from "./components/PlaintextCredentialConfirmDialog";
@@ -2178,7 +2178,7 @@ export function App({
   );
 
   return (
-    <MarkdownImageContext value={{ client: connection.fileClient, cwd: composerCwd }}>
+    <MarkdownFileContext value={{ client: connection.fileClient, cwd: composerCwd }}>
       {windowTabs.map((tab) => {
         if (tab.threadId === null) {
           return null;
@@ -2794,7 +2794,7 @@ export function App({
         }}
         serverName={pendingReconnect?.serverName ?? null}
       />
-    </MarkdownImageContext>
+    </MarkdownFileContext>
   );
 }
 
