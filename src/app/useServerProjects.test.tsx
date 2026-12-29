@@ -27,15 +27,33 @@ describe("useServerProjects", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it("保留自定义路径，同路径项目按 ID 区分，项目被移除时不改变草稿目标", () => {
-    const first = { projectId: "a", path: "/shared", name: "Alpha" };
-    const second = { ...first, projectId: "b", name: "Beta" };
+  it("默认优先选中最近活跃项目，无活跃记录时回退首项，未命中服务端的自定义路径保持原样", () => {
+    const first = { projectId: "a", path: "/shared", name: "Alpha", recencyAt: null };
+    const second = { ...first, projectId: "b", name: "Beta", recencyAt: null };
     const projects = { status: "ready" as const, entries: [first, second] };
     expect(resolveTaskDirectory(null, projects, "/default")).toEqual(first);
-    expect(resolveTaskDirectory({ path: "/shared" }, projects, "/default")).toEqual({ path: "/shared" });
+    expect(resolveTaskDirectory({ path: "/shared" }, projects, "/default")).toEqual(first);
+    expect(resolveTaskDirectory({ path: "/custom" }, projects, "/default")).toEqual({ path: "/custom" });
     expect(resolveTaskDirectory({ ...second, name: "旧名" }, projects, null)).toEqual(second);
     expect(resolveTaskDirectory(second, { ...projects, entries: [first] }, "/default")).toBeNull();
     expect(resolveTaskDirectory(null, { status: "pending", entries: [] }, "/default")).toBeNull();
     expect(resolveTaskDirectory(null, { status: "ready", entries: [] }, "/default")).toEqual({ path: "/default" });
+  });
+
+  it("无草稿时按最大 recencyAt 选中项目且并列保留列表靠前者，0 视为有效活跃记录", () => {
+    const inactive = { projectId: "a", path: "/a", name: "Alpha", recencyAt: null };
+    const older = { projectId: "b", path: "/b", name: "Beta", recencyAt: 100 };
+    const newestFirst = { projectId: "c", path: "/c", name: "Gamma", recencyAt: 300 };
+    const newestTie = { projectId: "d", path: "/d", name: "Delta", recencyAt: 300 };
+    expect(resolveTaskDirectory(null, {
+      status: "ready",
+      entries: [inactive, older, newestFirst, newestTie],
+    }, "/default")).toEqual(newestFirst);
+
+    const zeroRecency = { projectId: "z", path: "/z", name: "Zero", recencyAt: 0 };
+    expect(resolveTaskDirectory(null, {
+      status: "ready",
+      entries: [inactive, zeroRecency],
+    }, "/default")).toEqual(zeroRecency);
   });
 });

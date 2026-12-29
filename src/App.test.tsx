@@ -2525,6 +2525,142 @@ describe("App", () => {
     expect(projectPicker).toHaveTextContent("请重新选择项目");
   });
 
+  it("新建空白页默认选中最近活跃项目且保持列表顺序，继承会话路径自动归一并携带 projectId", async () => {
+    const serverEvents = new ServerEventStore();
+    const firstProject = {
+      id: "proj-first", name: "首个项目", roots: [{ path: "/workspace/first" }],
+      metadata: {}, createdAt: 1, updatedAt: 1, recencyAt: 100,
+    };
+    const activeProject = {
+      id: "proj-active", name: "最近活跃项目", roots: [{ path: "/workspace/active" }],
+      metadata: {}, createdAt: 1, updatedAt: 1, recencyAt: 500,
+    };
+    serverEvents.hydrateProjects(0, [firstProject, activeProject]);
+    let startParams: unknown;
+    const requestSession = {
+      sendRequest(request: { readonly method: string; readonly params?: unknown }) {
+        if (request.method === "thread/start") startParams = request.params;
+        const result = request.method === "thread/list"
+          ? { data: [], nextCursor: null }
+          : request.method === "model/list"
+            ? { data: [], nextCursor: null }
+            : request.method === "permissionProfile/list"
+              ? { data: [], nextCursor: null }
+              : request.method === "configRequirements/read"
+                ? { requirements: null }
+                : request.method === "thread/start"
+                  ? {
+                      approvalPolicy: "on-request",
+                      approvalsReviewer: "user",
+                      cwd: "/workspace/first",
+                      model: "gpt-5",
+                      modelProvider: "openai",
+                      sandbox: { type: "readOnly" },
+                      thread: {
+                        cliVersion: "1.0.0",
+                        createdAt: 100,
+                        cwd: "/workspace/first",
+                        ephemeral: false,
+                        historyMode: "paginated",
+                        id: "thread-normalized",
+                        modelProvider: "openai",
+                        preview: "归一路径任务",
+                        projectId: firstProject.id,
+                        sessionId: "session-normalized",
+                        source: "appServer",
+                        status: { type: "idle" },
+                        turns: [],
+                        updatedAt: 200,
+                      },
+                    }
+                  : request.method === "turn/start"
+                    ? {
+                        turn: {
+                          id: "turn-1",
+                          items: [{ id: "user-1", type: "userMessage", content: [{ type: "text", text: "归一路径任务" }] }],
+                          status: "completed",
+                        },
+                      }
+                    : {};
+        return {
+          cancel: () => undefined,
+          id: `request:${request.method}`,
+          result: Promise.resolve(result),
+        };
+      },
+      subscribeNotifications: () => () => undefined,
+    };
+    const sessionFactory: ConfiguredServerSessionFactory = (options) => ({
+      serverEvents,
+      capabilityClient: new AppServerCapabilityClient(requestSession as never),
+      threadClient: new AppServerThreadClient(requestSession as never),
+      conversationClient: new AppServerConversationClient(requestSession as never),
+      async start() {
+        options.onStateChange({
+          phase: "ready",
+          connectionStage: null,
+          initializeResponse: null,
+          errorCode: null,
+        });
+      },
+      async close() {},
+    });
+
+    renderApp(() => ({ servers: [localServer()], proxies: [] }), {
+      sessionFactory,
+      windowStateOptions: {
+        loader: vi.fn(async () => ({
+          windowId: "main",
+          version: 1,
+          serverId: SERVER_ID,
+          tabs: [{ id: "tab-new", threadId: null }],
+          activeTabId: "tab-new",
+          updatedAtMs: 1,
+        })),
+      },
+    });
+
+    const user = userEvent.setup();
+    const projectPicker = await screen.findByRole("button", { name: "项目" });
+    await waitFor(() => expect(projectPicker).toHaveTextContent("最近活跃项目"));
+    expect(projectPicker).toHaveAttribute("title", "/workspace/active");
+
+    await user.click(projectPicker);
+    const options = screen.getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      expect.stringContaining("首个项目"),
+      expect.stringContaining("最近活跃项目"),
+    ]);
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+
+    // 刷新后首个项目更活跃，已固定的当前标签不应跳走
+    act(() => {
+      serverEvents.hydrateProjects(0, [
+        { ...firstProject, recencyAt: 900 },
+        activeProject,
+      ]);
+    });
+    expect(projectPicker).toHaveTextContent("最近活跃项目");
+
+    // 手动输入与服务端项目相同的路径时自动归一为服务端项目，选中态与 thread/start.projectId 均生效
+    await user.click(screen.getByRole("button", { name: "输入自定义目录…" }));
+    const cwdInput = screen.getByRole("textbox", { name: "服务器工作目录" });
+    await user.clear(cwdInput);
+    await user.type(cwdInput, "/workspace/first");
+    await user.click(screen.getByRole("button", { name: "应用" }));
+    expect(projectPicker).toHaveTextContent("首个项目");
+    await user.click(projectPicker);
+    expect(screen.getByRole("option", { name: /首个项目/u })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Escape}");
+
+    await user.type(screen.getByRole("textbox", { name: "任务输入" }), "归一路径任务");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(startParams).toMatchObject({
+      cwd: "/workspace/first",
+      projectId: "proj-first",
+    }));
+  });
+
   it("在服务器选择器展示其他窗口共享物理连接的权威状态", async () => {
     let publishStatuses: Parameters<ConfiguredServerStatusSubscriber>[0] | null = null;
     const configuredServerStatusSubscriber: ConfiguredServerStatusSubscriber = async (

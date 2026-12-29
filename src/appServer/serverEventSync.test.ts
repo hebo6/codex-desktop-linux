@@ -54,8 +54,8 @@ describe("ServerEventSync", () => {
     expect(snapshot.status).toBe("ready");
     expect(snapshot.entries).toHaveLength(202);
     expect(snapshot.entries.slice(-2)).toEqual([
-      { projectId: "p", name: "Team", path: "/z" },
-      { projectId: "p", name: "Team", path: "/a" },
+      { projectId: "p", name: "Team", path: "/z", recencyAt: null },
+      { projectId: "p", name: "Team", path: "/a", recencyAt: null },
     ]);
     h.sync.dispose();
   });

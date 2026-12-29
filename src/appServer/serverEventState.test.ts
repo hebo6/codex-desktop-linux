@@ -274,7 +274,19 @@ describe("ServerEventStore", () => {
     const store = new ServerEventStore();
     store.consume({ method: "project/changed", params: { projectId: "p", changeType: "deleted" } });
     expect(store.hydrateProjects(0, [])).toBe(false);
-    expect(store.hydrateProjects(1, [])).toBe(true);
+    expect(store.hydrateProjects(1, [
+      { id: "p-first", name: "First", roots: [{ path: "/first" }], createdAt: 1, updatedAt: 1, metadata: {}, recencyAt: null },
+      { id: "p-active", name: "Active", roots: [{ path: "/active" }], createdAt: 1, updatedAt: 1, metadata: {}, recencyAt: 300 },
+      { id: "p-legacy", name: "Legacy", roots: [{ path: "/legacy" }], createdAt: 1, updatedAt: 1, metadata: {} },
+    ])).toBe(true);
+    expect(store.getSnapshot().projectsSnapshot).toEqual({
+      status: "ready",
+      entries: [
+        { projectId: "p-first", name: "First", path: "/first", recencyAt: null },
+        { projectId: "p-active", name: "Active", path: "/active", recencyAt: 300 },
+        { projectId: "p-legacy", name: "Legacy", path: "/legacy", recencyAt: null },
+      ],
+    });
     store.consume({ method: "thread/project/updated", params: { threadId: "t", projectId: null } });
     store.consume({ method: "thread/environment/connected", params: { threadId: "t", environmentId: "e" } });
     store.consume({ method: "remoteControl/status/changed", params: { installationId: "device", serverName: "desktop", status: "connected" } });

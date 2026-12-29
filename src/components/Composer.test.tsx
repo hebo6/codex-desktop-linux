@@ -83,6 +83,7 @@ function projectList(...paths: string[]) {
       path,
       name: path.split("/").at(-1)!,
       projectId: `p${index}`,
+      recencyAt: null,
     })),
   };
 }
@@ -1365,7 +1366,7 @@ describe("Composer", () => {
     const search = screen.getByRole("searchbox", { name: "搜索项目" });
     await user.type(search, "other");
     fireEvent.keyDown(search, { key: "Enter" });
-    expect(onCwdChange).toHaveBeenCalledWith({ path: "/workspace/other", name: "other", projectId: "p1" });
+    expect(onCwdChange).toHaveBeenCalledWith({ path: "/workspace/other", name: "other", projectId: "p1", recencyAt: null });
     expect(screen.queryByRole("dialog", { name: "项目设置" })).not.toBeInTheDocument();
 
     await user.click(trigger);
@@ -1492,7 +1493,7 @@ describe("Composer", () => {
   it("按服务端项目名搜索，同一路径可选择不同项目，选择器不提供删除操作", async () => {
     const user = userEvent.setup();
     const onCwdChange = vi.fn();
-    const first = { projectId: "1", name: "Alpha", path: "/workspace/project" };
+    const first = { projectId: "1", name: "Alpha", path: "/workspace/project", recencyAt: null };
     const second = { ...first, projectId: "2", name: "Beta" };
     const { onSend, rerender } = renderComposer({
       projectId: first.projectId,
@@ -2576,7 +2577,7 @@ describe("Composer", () => {
     const cwdPicker = screen.getByRole("button", { name: "项目" });
     await user.click(cwdPicker);
     await user.click(screen.getByRole("option", { name: /recent/u }));
-    expect(onCwdChange).toHaveBeenCalledWith({ path: "/workspace/recent", name: "recent", projectId: "p0" });
+    expect(onCwdChange).toHaveBeenCalledWith({ path: "/workspace/recent", name: "recent", projectId: "p0", recencyAt: null });
 
     await user.click(cwdPicker);
     await user.click(screen.getByRole("button", { name: "输入自定义目录…" }));

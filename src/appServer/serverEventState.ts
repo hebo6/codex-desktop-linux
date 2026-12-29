@@ -166,6 +166,7 @@ export interface ProjectDirectory {
   readonly projectId: string;
   readonly name: string;
   readonly path: string;
+  readonly recencyAt: number | null;
 }
 
 export interface ServerProjects {
@@ -610,9 +611,9 @@ export class ServerEventStore {
   hydrateProjects(version: number, projects: ProjectListResponse["data"]): boolean {
     if (!this.snapshot.connected || this.snapshot.projectVersion !== version) return false;
     const entries = new Map<string, ProjectDirectory>();
-    for (const { id, name, roots } of projects) {
+    for (const { id, name, roots, recencyAt } of projects) {
       for (const { path } of roots) {
-        entries.set(keyOf(id, path), { projectId: id, name, path });
+        entries.set(keyOf(id, path), { projectId: id, name, path, recencyAt: recencyAt ?? null });
       }
     }
     this.patch({ projectsSnapshot: { status: "ready", entries: [...entries.values()] } });
