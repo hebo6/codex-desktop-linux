@@ -29,7 +29,9 @@ import {
 } from "../app/threadImageLoader";
 import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import type { TurnItemPageState } from "../app/useThreadSession";
+import { parseAnsiOutput } from "../content/ansiOutput";
 import { decodeDataImageUrl, type DecodedDataImage } from "../content/dataImage";
+import { resolveLink } from "../content/linkResolver";
 import {
   browserBlobUrls,
   useBlobUrl,
@@ -38,7 +40,10 @@ import {
 import type { ThreadImageRef } from "../protocol/generated";
 import { recordConversationFirstCommit } from "../diagnostics/conversationLoadDiagnostics";
 import { AnsiCommandOutput } from "./AnsiCommandOutput";
-import { commandActivityTitle, commandDisplayText } from "./commandDisplay";
+import { activitySteps, commandGroupTitle, isEmptyReasoning, reasoningParts } from "./activitySteps";
+import { commandActivityTitle, commandDisplayText, commandStatus, semanticAction } from "./commandDisplay";
+import { MarkdownFileContext } from "./MarkdownFileContext";
+import { MarkdownImage } from "./MarkdownImage";
 import { markdownToPlainText, SafeMarkdown } from "./SafeMarkdown";
 import {
   captureReadingAnchor,
@@ -46,7 +51,7 @@ import {
   restoreReadingAnchor,
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
-import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
+import { CheckIcon, ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { overflowTitleProps } from "./overflowTitle";
 import styles from "./ConversationView.module.css";
 
@@ -536,6 +541,12 @@ export function ConversationView({
     }
     const content = contentRef.current;
     const scroller = scrollerRef.current;
+    if (runningTurnId !== null && scroller !== null) {
+      // 即使详情暂时没有超出视口，也不能在下一次流式追加时把用户带离阅读位置
+      followBottomRef.current = false;
+      updateBottomState(scroller);
+      return;
+    }
     if (
       content !== null &&
       scroller !== null &&
@@ -545,7 +556,7 @@ export function ConversationView({
       followBottomRef.current = false;
       setShowJumpToBottom(true);
     }
-  }, []);
+  }, [runningTurnId, updateBottomState]);
 
   const finishUserActivityCollapse = useCallback((
     element: HTMLElement,
@@ -1015,11 +1026,16 @@ export function ConversationView({
     ) {
       return;
     }
-    const wasFollowing = followBottomRef.current;
+    const scroller = scrollerRef.current;
+    // 用户已开始收起详情且仍在底部时，最终回答可以接管尚未结束的收起动画
+    const wasFollowing = followBottomRef.current || (
+      userActivityCollapsesRef.current.size > 0 &&
+      scroller !== null &&
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_THRESHOLD
+    );
     setUserActivityCollapseCompleted(false);
     userScrollTopRef.current = null;
     followBottomRef.current = false;
-    const scroller = scrollerRef.current;
     const content = contentRef.current;
     const finalAnswer = scroller === null
       ? null
@@ -1655,6 +1671,7 @@ export function ConversationView({
           }}
           type="button"
           aria-label={hasUnreadContent ? "有新内容，回到底部" : "回到底部"}
+          title={hasUnreadContent ? "有新内容，回到底部" : "回到底部"}
         >
           {hasUnreadContent ? <span>有新内容</span> : null}
           <svg
@@ -2008,13 +2025,7 @@ function ItemView({
     case "webSearch":
       return <ActivityLine label={`网页搜索 · ${item.query}`} status="notice" />;
     case "imageView":
-      return (
-        <ActivityLine
-          label={`查看图片 · ${item.path}`}
-          {...(onOpenLink === undefined ? {} : { onClick: () => onOpenLink(item.path) })}
-          status="notice"
-        />
-      );
+      return <ImageActivity images={[item]} onOpenLink={onOpenLink} />;
     case "sleep":
       return (
         <ActivityLine
@@ -2763,7 +2774,15 @@ function ActivityGroup({
   const previousDetailsHydratedRef = useRef(detailsHydrated);
   const userExpansionPendingRef = useRef(false);
   const duration = useTurnDuration(turn, workRunning);
-  const visibleItems = items;
+  // 用户正在阅读或曾定位过的命令保持独立，避免下一条命令完成后把详情收进新分组
+  const [standaloneCommands, setStandaloneCommands] = useState<ReadonlySet<string>>(() => new Set());
+  const keepStandalone = useCallback((id: string) => {
+    setStandaloneCommands(previous => previous.has(id) ? previous : new Set(previous).add(id));
+  }, []);
+  const steps = useMemo(
+    () => transition.contentMounted ? activitySteps(items, standaloneCommands) : [],
+    [items, standaloneCommands, transition.contentMounted],
+  );
   const setOpen = transition.setOpen;
   const setUserOpen = transition.setUserOpen;
   const canLoadDetails = onLoadDetails !== undefined &&
@@ -2774,10 +2793,9 @@ function ActivityGroup({
     detailsPage?.error === true;
   const showLoadMore = canLoadDetails && detailsHydrated;
   const commandLocationRequestId = commandLocationRequest?.requestId;
-  const runningCommand = visibleItems.findLast(
-    (item): item is Extract<ThreadItem, { type: "commandExecution" }> =>
-      item.type === "commandExecution" && item.status === "inProgress",
-  );
+  const activeStepId = items.findLast(item =>
+    isEmptyReasoning(item) || ("status" in item && item.status === "inProgress"),
+  )?.id;
 
   useEffect(() => {
     const wasAutomaticallyExpanded =
@@ -2805,11 +2823,12 @@ function ActivityGroup({
   useEffect(() => {
     if (
       commandLocationRequest !== null &&
-      visibleItems.some(({ id }) => id === commandLocationRequest.itemId)
+      items.some(({ id }) => id === commandLocationRequest.itemId)
     ) {
+      keepStandalone(commandLocationRequest.itemId);
       setOpen(true);
     }
-  }, [commandLocationRequestId, setOpen]);
+  }, [commandLocationRequestId, keepStandalone, setOpen]);
 
   const toggle = () => {
     const nextExpanded = !transition.targetExpandedRef.current;
@@ -2866,30 +2885,40 @@ function ActivityGroup({
         <div className={styles.activityGroupSize}>
           <div className={styles.activityGroupClip}>
             <div className={styles.activityGroupContent} data-visible={transition.contentVisible}>
-            {visibleItems.map((item) => (
-              isEmptyReasoning(item) ? (
-                <div className={styles.thinking} key={item.id} role="status">Thinking</div>
-              ) : (
-                <ItemView
-                  blobUrlFactory={blobUrlFactory}
-                  item={item}
-                  key={item.id}
-                  threadId={threadId}
-                  {...(onOpenLink === undefined ? {} : { onOpenLink })}
-                  {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
-                  {...(onOpenImage === undefined ? {} : { onOpenImage })}
-                  {...(readThreadImage === undefined ? {} : { readThreadImage })}
-                />
-              )
-            ))}
-            {runningCommand === undefined ? null : (
-              <div className={styles.activityProgress} role="status">
-                正在运行命令
-                {typeof runningCommand.durationMs === "number"
-                  ? ` · ${formatDuration(runningCommand.durationMs)}`
-                  : ""}
+            {steps.map((step) => (
+              <div
+                className={styles.activityStep}
+                data-current={step.id === activeStepId}
+                key={step.id}
+              >
+                <span aria-hidden="true" className={styles.stepMarker}>
+                  {step.type === "item" && step.item.type === "agentMessage" ? <CheckIcon size={12} /> : null}
+                </span>
+                {step.type === "images" ? (
+                  <ImageActivity images={step.images} onOpenLink={onOpenLink} />
+                ) : step.type === "commands" ? (
+                  step.commands.length === 1 ? (
+                    <CommandActivity item={step.commands[0]!} onInspect={keepStandalone} />
+                  ) : (
+                    <ActivityDisclosure label={commandGroupTitle(step.commands)} status="completed">
+                      {step.commands.map(command => <CommandActivity item={command} key={command.id} />)}
+                    </ActivityDisclosure>
+                  )
+                ) : isEmptyReasoning(step.item) ? (
+                  <div className={styles.thinking} role="status">正在思考</div>
+                ) : (
+                  <ItemView
+                    blobUrlFactory={blobUrlFactory}
+                    item={step.item}
+                    threadId={threadId}
+                    {...(onOpenLink === undefined ? {} : { onOpenLink })}
+                    {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+                    {...(onOpenImage === undefined ? {} : { onOpenImage })}
+                    {...(readThreadImage === undefined ? {} : { readThreadImage })}
+                  />
+                )}
               </div>
-            )}
+            ))}
             {showLoadMore ? (
               <button
                 className={styles.activityGroupLoadMore}
@@ -2912,22 +2941,101 @@ function ActivityGroup({
   );
 }
 
+function ImageActivity({
+  images,
+  onOpenLink,
+}: {
+  readonly images: readonly Extract<ThreadItem, { type: "imageView" }>[];
+  readonly onOpenLink: ConversationViewProps["onOpenLink"];
+}) {
+  const { client, cwd } = useContext(MarkdownFileContext);
+  return (
+    <ActivityDisclosure initiallyExpanded label={`查看了 ${images.length} 张图片`} status="completed">
+      <div className={styles.activityImages}>
+        {images.map(({ id, path }) => {
+          // imageView 只携带服务器文件路径，不能把它当作可自动下载的外部 URL
+          const source = path.replace(/%/gu, "%25").replace(/#/gu, "%23");
+          const file = resolveLink(source, cwd).type === "file";
+          const name = pathName(path);
+          return client !== null && file ? (
+            <div className={styles.activityImage} key={id}>
+              <MarkdownImage
+                alt={name}
+                source={source}
+                title={path}
+                insideLink={false}
+                {...(onOpenLink === undefined ? {} : { onOpenLink })}
+              />
+              <span {...overflowTitleProps}>{name}</span>
+            </div>
+          ) : (
+            <ActivityLine
+              key={id}
+              label={`查看图片 · ${path}`}
+              {...(!file || onOpenLink === undefined ? {} : { onClick: () => onOpenLink(source) })}
+              status="notice"
+            />
+          );
+        })}
+      </div>
+    </ActivityDisclosure>
+  );
+}
+
 function CommandActivity({
   item,
+  onInspect,
 }: {
   readonly item: CommandExecutionItem;
+  readonly onInspect?: (id: string) => void;
 }) {
-  const output = item.aggregatedOutput?.trim().length === 0
-    ? null
-    : item.aggregatedOutput ?? null;
+  const status = commandStatus(item);
+  const label = commandActivityTitle(item);
+  const output = item.aggregatedOutput;
+  const failure = useMemo(() => {
+    if (status !== "failed") return "";
+    const firstLine = parseAnsiOutput(output?.slice(0, 512) ?? "")
+      .map(token => token.text).join("").trim().split(/[\r\n]/u, 1)[0];
+    return [item.exitCode == null ? null : `退出码 ${item.exitCode}`, firstLine]
+      .filter(Boolean).join(" · ");
+  }, [status, output, item.exitCode]);
   return (
     <ActivityDisclosure
       dataItemId={item.id}
-      label={commandActivityTitle(item)}
-      status={item.status}
+      label={label}
+      onExpand={() => onInspect?.(item.id)}
+      status={status}
+      description={status === "inProgress" && typeof item.durationMs === "number"
+        ? formatDuration(item.durationMs)
+        : failure}
     >
-      {output === null ? null : <AnsiCommandOutput output={output} />}
+      <CommandDetails item={item} />
     </ActivityDisclosure>
+  );
+}
+
+function CommandDetails({ item }: { readonly item: CommandExecutionItem }) {
+  const paths = new Set(item.commandActions.flatMap(action =>
+    action.type !== "unknown" && action.path ? [action.path] : [],
+  ));
+  const [first] = item.commandActions;
+  const titleIsCommand = first === undefined || (
+    item.commandActions.length === 1 && semanticAction(first) === null && first.command === item.command
+  );
+  return (
+    <>
+      <dl className={styles.commandDetails}>
+        {titleIsCommand ? null : <><dt>命令</dt><dd><code>{item.command}</code></dd></>}
+        <dt>工作目录</dt><dd><code>{item.cwd}</code></dd>
+        {paths.size === 0 ? null : (
+          <>
+            <dt>路径</dt>
+            <dd>{[...paths].map(path => <code key={path}>{path}</code>)}</dd>
+          </>
+        )}
+      </dl>
+      {item.aggregatedOutput?.trim() ? <AnsiCommandOutput output={item.aggregatedOutput} /> : null}
+    </>
   );
 }
 
@@ -3000,8 +3108,8 @@ function ReasoningActivity({
   const content = reasoningParts(item.content);
   return (
     <ActivityDisclosure
-      ariaLabel={summary.length === 0 ? "Thinking" : reasoningAccessibleLabel(summary)}
-      label={summary.length === 0 ? "Thinking" : <ReasoningTitle parts={summary} />}
+      ariaLabel={summary.length === 0 ? "思考内容" : reasoningAccessibleLabel(summary)}
+      label={summary.length === 0 ? "思考内容" : <ReasoningTitle parts={summary} />}
       status="notice"
     >
       {content.length === 0
@@ -3091,16 +3199,22 @@ function ActivityDisclosure({
   ariaLabel,
   children,
   dataItemId,
+  description,
+  initiallyExpanded = false,
   label,
+  onExpand,
   status,
 }: {
   readonly ariaLabel?: string;
   readonly children?: ReactNode;
   readonly dataItemId?: string;
+  readonly description?: string;
+  readonly initiallyExpanded?: boolean;
   readonly label: ReactNode;
+  readonly onExpand?: () => void;
   readonly status: string;
 }) {
-  const transition = useCollapsibleContent(false);
+  const transition = useCollapsibleContent(initiallyExpanded);
   const [titleTruncated, setTitleTruncated] = useState(false);
   const titleRef = useRef<HTMLSpanElement>(null);
   const hasDetails = Children.toArray(children).length > 0;
@@ -3147,6 +3261,7 @@ function ActivityDisclosure({
 
   const toggle = () => {
     const nextExpanded = !transition.targetExpandedRef.current;
+    if (nextExpanded) onExpand?.();
     transition.setUserOpen(nextExpanded);
   };
 
@@ -3156,6 +3271,7 @@ function ActivityDisclosure({
         {label}
       </span>
       {expandable ? <span aria-hidden="true" className={styles.activityRowChevron}><ChevronRightIcon size={14} /></span> : null}
+      {description ? <span className={styles.activityDescription}>{description}</span> : null}
     </>
   );
 
@@ -3594,7 +3710,7 @@ function initialQuestionTop(scroller: HTMLElement): number {
 
 function isWorkActivity(item: ThreadItem): boolean {
   if (item.type === "agentMessage") {
-    return item.phase === "commentary";
+    return item.phase === "commentary" && !isAsyncQuestionMessage(item);
   }
   if (isUserShellCommand(item)) {
     return false;
@@ -3652,6 +3768,7 @@ function groupTurnItems(
   };
   items.forEach((item, itemIndex) => {
     if (isWorkActivity(item)) {
+      if (item.type === "agentMessage" && !item.text.trim()) return;
       const workRunning = running && itemIndex > lastFinalAnswerIndex;
       if (
         isEmptyReasoning(item) &&
@@ -3668,12 +3785,6 @@ function groupTurnItems(
   });
   flush();
   return segments;
-}
-
-function isEmptyReasoning(item: ThreadItem): item is Extract<ThreadItem, { type: "reasoning" }> {
-  return item.type === "reasoning" &&
-    !(item.summary?.some((part) => part.trim().length > 0) ?? false) &&
-    !(item.content?.some((part) => part.trim().length > 0) ?? false);
 }
 
 function singleLinePreview(value: string): string {
@@ -3731,12 +3842,6 @@ function userShellStatus(item: CommandExecutionItem): string {
     case "inProgress":
       return `正在运行${duration}`;
   }
-}
-
-function reasoningParts(parts: readonly string[] | undefined): readonly string[] {
-  return parts
-    ?.map((part) => part.trim())
-    .filter((part) => part.length > 0) ?? [];
 }
 
 function reasoningAccessibleLabel(parts: readonly string[]): string {

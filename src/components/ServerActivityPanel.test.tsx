@@ -52,7 +52,7 @@ describe("ServerActivityPanel", () => {
     terminalInput(store, "\u0003");
     render(<ServerActivityPanel store={store} threadId="thread-1" turns={[COMMAND_TURN]} />);
     openPanel();
-    expect(screen.getByLabelText("对应命令")).toHaveTextContent(/^Running pnpm dev --host 127\.0\.0\.1$/u);
+    expect(screen.getByLabelText("对应命令")).toHaveTextContent(/^正在运行 pnpm dev --host 127\.0\.0\.1$/u);
     expect(screen.queryByText(/\/usr\/bin\/zsh/u)).not.toBeInTheDocument();
     expect(screen.getByText("进程 2557")).toBeVisible();
     expect(screen.getByText("已发送")).toBeVisible();
@@ -67,11 +67,13 @@ describe("ServerActivityPanel", () => {
     const { rerender } = render(<ServerActivityPanel store={store} threadId="thread-1" turns={[COMMAND_TURN]} />);
     openPanel();
     for (const [status, title] of [
-      ["completed", "Ran"], ["failed", "Failed to run"], ["declined", "Did not run"],
+      ["completed", "运行了 pnpm dev --host 127.0.0.1"],
+      ["failed", "运行 pnpm dev --host 127.0.0.1 · 失败"],
+      ["declined", "运行 pnpm dev --host 127.0.0.1 · 已取消"],
     ] as const) {
       const turn: ThreadTurn = { ...COMMAND_TURN, items: [{ ...COMMAND_TURN.items[0]!, status }] };
       rerender(<ServerActivityPanel store={store} threadId="thread-1" turns={[turn]} />);
-      expect(screen.getByLabelText("对应命令").textContent).toBe(`${title} pnpm dev --host 127.0.0.1`);
+      expect(screen.getByLabelText("对应命令").textContent).toBe(title);
       expect(screen.getByLabelText("对应命令")).toHaveAttribute("data-status", status);
       expect(screen.getByText("已发送")).toBeVisible();
     }
@@ -90,7 +92,7 @@ describe("ServerActivityPanel", () => {
     }] };
     render(<ServerActivityPanel store={store} threadId="thread-1" turns={[turn]} />);
     openPanel();
-    expect(screen.getByLabelText("对应命令").textContent).toBe("Read README.md · Listed src · Searched “terminal” in src");
+    expect(screen.getByLabelText("对应命令").textContent).toBe("读取了 README.md · 浏览了 src · 搜索了 terminal · src");
   });
 
   it("命令未加载时不借用同进程号的其他命令，历史加载后自动显示对应命令", () => {

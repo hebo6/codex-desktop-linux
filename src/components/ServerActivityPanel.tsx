@@ -6,7 +6,7 @@ import type { ServerEventRecord, ServerEventSnapshot, ServerEventStore } from ".
 import { parseTurnDiff } from "../content/turnDiff";
 import type { ThreadGoal, ThreadRealtimeAudioChunk } from "../protocol/generated/types/ServerNotification";
 import { ComposerAccessoryDisclosure } from "./ComposerAccessoryPanel";
-import { commandActivityTitle } from "./commandDisplay";
+import { commandActivityTitle, commandStatus } from "./commandDisplay";
 import { formatTokenCount } from "./formatTokenCount";
 import { formatTerminalInput } from "./formatTerminalInput";
 import { overflowTitleProps } from "./overflowTitle";
@@ -230,7 +230,7 @@ function Records({ records, turns }: { readonly records: readonly ServerEventRec
       </> : <>
         {command === undefined
           ? <p className={styles.muted}>命令记录未加载</p>
-          : <p aria-label="对应命令" className={styles.terminalCommand} data-status={command.status}>{commandActivityTitle(command)}</p>}
+          : <p aria-label="对应命令" className={styles.terminalCommand} data-status={commandStatus(command)}>{commandActivityTitle(command)}</p>}
         <p className={styles.muted}>进程 {record.terminalInput.processId}</p>
         <pre aria-label="已发送的终端输入" className={styles.output}>{formatTerminalInput(record.text ?? "")}</pre>
       </>}

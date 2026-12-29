@@ -17,8 +17,10 @@ import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import type { TurnItemPageState } from "../app/useThreadSession";
 import { ConversationPlaceholder, ConversationView } from "./ConversationView";
 import { ConversationWorkspace } from "./ConversationWorkspace";
+import { MarkdownFileContext } from "./MarkdownFileContext";
 
 const OriginalResizeObserver = globalThis.ResizeObserver;
+type Command = Extract<ThreadTurn["items"][number], { type: "commandExecution" }>;
 const OriginalClientWidth = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "clientWidth",
@@ -183,6 +185,7 @@ async function finishAnimationFrame() {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   Object.defineProperty(globalThis, "ResizeObserver", {
     configurable: true,
@@ -286,11 +289,11 @@ const RESTORED = {
 } satisfies RestoredThread;
 
 describe("ConversationView", () => {
-  it("异步提问使用结构化内容，按需定位后保持阅读位置", async () => {
+  it.each(["final_answer", "commentary"] as const)("异步提问 %s 使用结构化内容，按需定位后保持阅读位置", async phase => {
     const onReply = vi.fn(async () => true);
     const question = {
       id: "async-question", type: "agentMessage", delivery: "async",
-      phase: "final_answer", text: "原始文本不重复展示",
+      phase, text: "原始文本不重复展示",
       questions: [{ title: "选择说明方式", options: ["简洁", "详细"] }],
     } satisfies ThreadTurn["items"][number];
     const restored = { ...RESTORED, turns: [{ ...TURN, items: [TURN.items[0]!, question] }] };
@@ -429,7 +432,7 @@ describe("ConversationView", () => {
       expect(screen.getByRole("button", { name: /已运行/u }))
         .toHaveAttribute("aria-expanded", "true");
     });
-    await waitFor(() => expect(screen.getByText("Ran pnpm test")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("运行了 pnpm test")).toBeVisible());
     fireEvent.click(screen.getByRole("button", { name: "加载更多活动" }));
     expect(onLoadTurnItemPage).toHaveBeenCalledTimes(2);
 
@@ -1018,8 +1021,8 @@ describe("ConversationView", () => {
       }
     });
     await waitFor(() => expect(screen.getByText("Hook 提示")).toBeVisible());
-    fireEvent.click(screen.getByRole("button", { name: "Ran pnpm test" }));
-    const commandHeading = screen.getByRole("button", { name: "Ran pnpm test" });
+    fireEvent.click(screen.getByRole("button", { name: "运行了 pnpm test" }));
+    const commandHeading = screen.getByRole("button", { name: "运行了 pnpm test" });
     await waitFor(() => {
       expect(getComputedStyle(commandHeading).position).toBe("static");
     });
@@ -1032,7 +1035,7 @@ describe("ConversationView", () => {
         "已经完成检查",
         "计划",
         "检查关键路径",
-        "Ran pnpm test",
+        "运行了 pnpm test",
         "Updated",
         "src/App.tsx",
         "MCP · docs / search · 完成",
@@ -1058,7 +1061,7 @@ describe("ConversationView", () => {
   });
 
   it("优先使用 commandActions 生成命令标题", async () => {
-    mockOverflowingTitle("Ran pnpm test");
+    mockOverflowingTitle("运行了 pnpm test");
     const commandTurn = {
       durationMs: 2_000,
       id: "turn-command-actions",
@@ -1116,17 +1119,181 @@ describe("ConversationView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
     const semanticCommand = await screen.findByRole("button", {
-      name: "Read App.tsx · Searched “expanded” in src",
+      name: "读取了 App.tsx · 搜索了 expanded · src",
     });
-    const rawCommand = await screen.findByRole("button", { name: "Ran pnpm test" });
+    const rawCommand = await screen.findByRole("button", { name: "运行了 pnpm test" });
     expect(semanticCommand).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(semanticCommand);
     await waitFor(() => expect(screen.getByText("匹配结果")).toBeVisible());
-    expect(screen.queryByText("cat src/App.tsx && rg expanded src")).not.toBeInTheDocument();
+    expect(screen.getByText("cat src/App.tsx && rg expanded src")).toBeVisible();
+    expect(screen.getByText("/workspace/project/src/App.tsx")).toBeVisible();
+    expect(screen.getByText("/workspace/project")).toBeVisible();
     fireEvent.click(rawCommand);
     expect(rawCommand).toHaveAttribute("aria-expanded", "true");
-    expect(rawCommand.closest("section")?.querySelector("[data-activity-detail]"))
-      .not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("/usr/bin/bash -lc 'pnpm test'")).toBeVisible());
+  });
+
+  it("将连续查看和搜索分别聚合，展开到单条才挂载命令与输出，异常独立呈现", async () => {
+    const file: Command = {
+      type: "commandExecution", id: "read", status: "completed", command: "cat readme",
+      cwd: "/workspace", aggregatedOutput: "文件内容",
+      commandActions: [{ type: "read", name: "readme", path: "/workspace/readme", command: "cat readme" }],
+    };
+    const search: Command = {
+      ...file, id: "search", command: "rg title src",
+      commandActions: [{ type: "search", path: "src", query: "title", command: "rg title src" }],
+    };
+    const turn: ThreadTurn = {
+      ...TURN, status: "inProgress",
+      items: [
+        file,
+        { id: "empty", type: "reasoning", summary: ["  <!-- -->  \n<!-- -->"] },
+        { id: "draft", type: "agentMessage", phase: "commentary", text: " \n" },
+        { ...file, id: "again" },
+        {
+          ...file, id: "list", command: "ls src",
+          commandActions: [{ type: "listFiles", path: "src", command: "ls src" }],
+        },
+        { ...file, id: "error", exitCode: 2, aggregatedOutput: "\u001b[31m未找到文件\u001b[0m\n其他输出" },
+        { ...file, id: "single" },
+        { ...file, id: "declined", status: "declined" },
+        search, { ...search, id: "search2" },
+        { ...search, id: "no-path", commandActions: [{ type: "search", query: "title", command: "rg title" }] },
+        { ...search, id: "unknown", commandActions: [{ type: "unknown", command: "ls" }] },
+        { ...search, id: "mixed", commandActions: [...file.commandActions, ...search.commandActions] },
+        { ...search, id: "running", status: "inProgress" },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+
+    expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
+    expect(screen.getByText("读取 readme · 失败")).toBeVisible();
+    expect(screen.getByText("退出码 2 · 未找到文件")).toBeVisible();
+    expect(screen.getByText("读取 readme · 已取消")).toBeVisible();
+    expect(screen.getByText("读取了 readme")).toBeVisible();
+    expect(screen.getByText("搜索了 2 次")).toBeVisible();
+    expect(screen.getByText("运行了 rg title")).toBeVisible();
+    expect(screen.getByText("运行了 ls")).toBeVisible();
+    expect(screen.getByText("读取了 readme · 搜索了 title · src")).toBeVisible();
+    expect(screen.getByText("正在搜索 title · src")).toBeVisible();
+    expect(screen.queryByText("浏览了 src")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "查看了 1 个目录和 1 个文件" }));
+    const child = await screen.findByRole("button", { name: "浏览了 src" });
+    expect(child).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("文件内容")).not.toBeInTheDocument();
+    fireEvent.click(child);
+    await waitFor(() => expect(screen.getByText("文件内容")).toBeVisible());
+    expect(screen.getByText("ls src")).toBeVisible();
+    expect(screen.getByText("/workspace")).toBeVisible();
+  });
+
+  it("相对路径按所属工作目录去重，最终回答前后的操作分开显示", () => {
+    const read: Command = {
+      type: "commandExecution", id: "a", status: "completed", command: "cat a", cwd: "/workspace/",
+      commandActions: [{ type: "read", name: "a", path: "a", command: "cat a" }],
+    };
+    const turn: ThreadTurn = {
+      ...TURN, status: "inProgress", items: [
+        { ...read, id: "first" },
+        { id: "answer", type: "agentMessage", phase: "final_answer", text: "结果" },
+        read,
+        { ...read, id: "b", cwd: "/another" },
+        { ...read, id: "c", commandActions: [{ type: "read", name: "a", path: "/workspace/a", command: "cat a" }] },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+    expect(screen.getByText("读取了 2 个文件")).toBeVisible();
+    expect(document.querySelectorAll("[data-activity-group]")).toHaveLength(2);
+  });
+
+  it("空思考只在活动末尾暂时出现，进度说明与有标题的思考分隔同类操作", () => {
+    const read: Command = {
+      type: "commandExecution", id: "a", status: "completed", command: "cat a", cwd: "/workspace",
+      commandActions: [{ type: "read", name: "a", path: "/workspace/a", command: "cat a" }],
+    };
+    const turn: ThreadTurn = {
+      ...TURN, status: "inProgress",
+      items: [
+        read,
+        { id: "progress", type: "agentMessage", phase: "commentary", text: "先检查输入框" },
+        { ...read, id: "b" },
+        { id: "heading", type: "reasoning", summary: ["**确认菜单入口**\n\n<!-- -->"] },
+        { ...read, id: "c" },
+        { id: "waiting", type: "reasoning", summary: ["  "], content: ["<!-- -->"] },
+      ],
+    };
+    const { rerender } = render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+    expect(screen.getAllByText("读取了 a")).toHaveLength(3);
+    expect(screen.getByText("先检查输入框")).toBeVisible();
+    expect(screen.getByText("确认菜单入口")).toBeVisible();
+    expect(screen.getByText("正在思考")).toBeVisible();
+    rerender(<ConversationView restoredThread={{
+      ...RESTORED,
+      turns: [{ ...turn, status: "completed", items: [turn.items.at(-1)!] }],
+    }} />);
+    expect(document.querySelector("[data-activity-group]")).toBeNull();
+  });
+
+  it("流式追加同类命令不会折叠正在阅读的单条详情", async () => {
+    const read: Command = {
+      type: "commandExecution", id: "a", status: "completed", command: "cat a",
+      cwd: "/workspace", aggregatedOutput: "已展开内容",
+      commandActions: [{ type: "read", name: "a", path: "/workspace/a", command: "cat a" }],
+    };
+    const turn: ThreadTurn = { ...TURN, items: [read], status: "inProgress" };
+    const { rerender } = render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+    const trigger = screen.getByRole("button", { name: "读取了 a" });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.getByText("已展开内容")).toBeVisible());
+    rerender(<ConversationView restoredThread={{
+      ...RESTORED,
+      turns: [{ ...turn, items: [read, { ...read, id: "b" }, { ...read, id: "c" }] }],
+    }} />);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("已展开内容")).toBeVisible();
+    expect(screen.getByText("读取了 1 个文件")).toBeVisible();
+  });
+
+  it("连续图片在活动组展开时读取服务器文件，保留路径中的特殊字符并阻止自动加载外部地址", async () => {
+    const onOpenLink = vi.fn();
+    const client = {
+      getMetadata: vi.fn(() => ({
+        stage: "pending" as const, epoch: 1, id: 1,
+        result: Promise.resolve({ isFile: true, isDirectory: false, isSymlink: false, createdAtMs: 0, modifiedAtMs: 0 }),
+      })),
+      readFile: vi.fn(() => ({
+        stage: "pending" as const, epoch: 1, id: 2,
+        result: Promise.resolve({ dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==" }),
+      })),
+    };
+    const turn: ThreadTurn = {
+      ...TURN, items: [
+        { id: "pic1", type: "imageView", path: "./ui#1.png" },
+        { id: "pic2", type: "imageView", path: "https://example.com/ui.png" },
+      ],
+    };
+    const blob = vi.fn(() => "blob:preview");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+      static override createObjectURL = blob;
+      static override revokeObjectURL = revoke;
+    });
+    render(
+      <MarkdownFileContext value={{ client, cwd: "/workspace" }}>
+        <ConversationView onOpenLink={onOpenLink} restoredThread={{ ...RESTORED, turns: [turn] }} />
+      </MarkdownFileContext>,
+    );
+    expect(client.readFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    const group = await screen.findByRole("button", { name: "查看了 2 张图片" });
+    expect(group).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(await screen.findByRole("button", { name: "查看图片：ui#1.png" }));
+    expect(client.readFile).toHaveBeenCalledExactlyOnceWith("/workspace/ui#1.png");
+    expect(blob).toHaveBeenCalledOnce();
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith("/workspace/ui%231.png");
+    expect(screen.getByText("查看图片 · https://example.com/ui.png")).toBeVisible();
+    fireEvent.click(group);
+    await waitFor(() => expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:preview"));
   });
 
   it("将用户 Shell 从 AI 活动组拆出并显示原始命令", async () => {
@@ -1197,7 +1364,7 @@ describe("ConversationView", () => {
     expect(within(shellRecord!).getByText("pnpm test -- --runInBand")).toBeVisible();
     expect(within(shellRecord!).queryByText(/你执行的 Shell/u)).not.toBeInTheDocument();
     expect(within(shellRecord!).queryByText(/\/usr\/bin\/zsh/u)).not.toBeInTheDocument();
-    expect(screen.queryByText("Read package.json")).not.toBeInTheDocument();
+    expect(screen.queryByText("读取了 package.json")).not.toBeInTheDocument();
     expect(shellHeader).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/Test Files\s+73 passed/u)).toBeVisible();
 
@@ -1338,7 +1505,7 @@ describe("ConversationView", () => {
     expect(within(summarizedReasoning).getByText("分析").tagName).toBe("STRONG");
     expect(within(summarizedReasoning).getByText("关键路径").tagName).toBe("CODE");
     expect(summarizedReasoning.querySelectorAll("[data-activity-title-line]")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Thinking" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "思考内容" })).toBeVisible();
     fireEvent.click(summarizedReasoning);
     await waitFor(() => expect(screen.getByRole("heading", { name: "完整思考内容" })).toBeVisible());
     const reasoningDetail = screen.getByRole("heading", {
@@ -1557,8 +1724,8 @@ describe("ConversationView", () => {
 
     const group = screen.getByRole("button", { name: "正在运行" });
     expect(group).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getAllByText("Thinking")).toHaveLength(1);
-    expect(screen.getByText("Thinking")).toBeVisible();
+    expect(screen.getAllByText("正在思考")).toHaveLength(1);
+    expect(screen.getByText("正在思考")).toBeVisible();
     expect(screen.getByText("阶段结果已发送")).toBeVisible();
 
     const commandTurn = {
@@ -1579,13 +1746,13 @@ describe("ConversationView", () => {
       <ConversationView restoredThread={{ ...RESTORED, turns: [commandTurn] }} />,
     );
 
-    expect(screen.queryByText("Thinking")).not.toBeInTheDocument();
+    expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
     expect(group).toHaveAccessibleName("1 个命令正在运行");
     expect(group).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Running pnpm test")).toBeVisible();
+    expect(screen.getByText("正在运行 pnpm test")).toBeVisible();
     fireEvent.click(group);
     expect(group).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(screen.queryByText("Running pnpm test")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("正在运行 pnpm test")).not.toBeInTheDocument());
 
     rerender(
       <ConversationView restoredThread={{
@@ -2212,7 +2379,7 @@ describe("ConversationView", () => {
     act(() => contentResize());
     expect(scroller.scrollTop).toBe(800);
     act(() => vi.advanceTimersByTime(270));
-    expect(screen.getByText("Ran pnpm test")).toBeVisible();
+    expect(screen.getByText("运行了 pnpm test")).toBeVisible();
 
     scrollHeight = 1_100;
     act(() => contentResize());
@@ -2252,7 +2419,7 @@ describe("ConversationView", () => {
       expect(scroller.scrollTop).toBe(800);
 
       const header = screen.getByRole("button", {
-        name: detail === "命令输出" ? "Ran pnpm test" : "检查关键路径",
+        name: detail === "命令输出" ? "运行了 pnpm test" : "检查关键路径",
       });
       fireEvent.click(header);
       act(() => vi.advanceTimersByTime(20));
@@ -2857,7 +3024,7 @@ describe("ConversationView", () => {
       const view = setup({ activity, contentHeight: 1_182 });
       act(() => vi.advanceTimersByTime(20));
       const itemHeader = within(view.group).getByRole("button", {
-        name: detail === "命令输出" ? "Ran pnpm test" : label,
+        name: detail === "命令输出" ? "运行了 pnpm test" : label,
       });
       const item = itemHeader.closest<HTMLElement>("section")!;
       fireEvent.click(itemHeader);
@@ -2869,6 +3036,17 @@ describe("ConversationView", () => {
       expect(view.floor).toHaveStyle({ minHeight: "1548px" });
       return { ...view, item, itemHeader };
     }
+
+    it("展开后仍在底部时也暂停跟随，后续内容增长不带走阅读位置", () => {
+      const { layout, notify, scroller } = setupItem("命令输出");
+      const top = scroller.scrollTop;
+      expect(top + scroller.clientHeight).toBe(scroller.scrollHeight);
+      layout.contentHeight += 420;
+      notify(scroller.querySelector("[data-conversation-list]")!);
+      expect(scroller.scrollTop).toBe(top);
+      fireEvent.click(screen.getByRole("button", { name: "回到底部" }));
+      expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
+    });
 
     it.each(["命令输出", "思考详情", "省略标题"])(
       "收起%s时逐帧回收占位，保留底部留白和未越界的阅读位置",
@@ -3749,7 +3927,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.getByText("Thinking")).toBeVisible();
+    expect(screen.getByText("正在思考")).toBeVisible();
 
     const commandTurn = {
       ...thinkingTurn,
@@ -3773,10 +3951,10 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.queryByText("Thinking")).not.toBeInTheDocument();
-    expect(screen.getByText("正在运行命令 · 12 秒")).toBeVisible();
+    expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
+    expect(screen.getByText("12 秒")).toBeVisible();
     expect(screen.queryByText("处理中")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Running pnpm test" }));
+    fireEvent.click(screen.getByRole("button", { name: "正在运行 pnpm test 12 秒" }));
     await waitFor(() => expect(screen.getByText("处理中")).toBeVisible());
     expect(screen.getByText("处理中")).toHaveStyle({
       color: "var(--ansi-color-2)",

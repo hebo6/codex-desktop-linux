@@ -1,4 +1,5 @@
 .conversation {
+  container-type: inline-size;
   position: relative;
   height: 100%;
   min-height: 0;
@@ -605,6 +606,7 @@ button.imageAttachment {
 
 .activityGroupContent {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   padding: var(--space-2) 0 0 var(--space-2);
   opacity: 0;
@@ -615,6 +617,112 @@ button.imageAttachment {
 .activityGroupContent[data-visible="true"] {
   opacity: 1;
   visibility: visible;
+}
+
+.activityStep {
+  --marker-top: 16px;
+  position: relative;
+  min-width: 0;
+  padding-inline-start: 28px;
+}
+
+.activityStep:not(:last-child)::before {
+  position: absolute;
+  inset-block: var(--marker-top) calc(-1 * var(--marker-top) - var(--space-1));
+  inset-inline-start: 8px;
+  width: 1px;
+  background: var(--color-divider-strong);
+  content: "";
+}
+
+.stepMarker {
+  position: absolute;
+  top: calc(var(--marker-top) - 2.5px);
+  inset-inline-start: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-divider-strong);
+  box-shadow: 0 0 0 4px var(--color-content-bg);
+}
+
+.stepMarker:not(:empty) {
+  display: grid;
+  place-items: center;
+  top: calc(var(--marker-top) - 8px);
+  inset-inline-start: 0;
+  width: 17px;
+  height: 17px;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-low);
+}
+
+.activityStep .agentMessage {
+  padding-block: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.activityStep[data-current="true"] > .stepMarker {
+  top: calc(var(--marker-top) - 7px);
+  inset-inline-start: 1.5px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-spinner-track);
+  border-top-color: var(--color-status-progress);
+  border-right-color: var(--color-status-progress);
+  background: var(--color-content-bg);
+  animation: activity-running 1s linear infinite;
+}
+
+@keyframes activity-running {
+  to { transform: rotate(360deg); }
+}
+
+.activityImages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.activityImages > .activityLine {
+  grid-column: 1 / -1;
+}
+
+.activityImage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.activityImage > :first-child {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+}
+
+.activityImage img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: image-fade-in var(--duration-panel) var(--ease-standard);
+}
+
+.activityImage > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activityImage > span:has([role="status"]),
+.activityImage > span[role="status"] {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.activityImage > span[role="status"] {
+  animation: image-placeholder-pulse 1.6s ease-in-out infinite;
 }
 
 .activityGroupLoadMore {
@@ -637,26 +745,22 @@ button.imageAttachment {
   opacity: 0.72;
 }
 
-.activityDisclosure[data-command-item-id]:focus-within {
+.activityDisclosure[data-command-item-id] {
+  padding-inline: var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
   border-radius: var(--radius-sm);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.activityDisclosure[data-command-item-id]:focus-within {
   background: var(--color-fill-subtle);
 }
 
-.thinking,
-.activityProgress {
-  padding: var(--space-1) var(--space-2);
-  color: var(--color-text-tertiary);
-  font-size: 13px;
-}
-
 .thinking {
-  animation: thinking-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes thinking-pulse {
-  50% {
-    color: var(--color-text-secondary);
-  }
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text-secondary);
 }
 
 .activityRowHeader {
@@ -680,7 +784,7 @@ button.activityRowHeader {
   cursor: pointer;
 }
 
-.activityDisclosure[data-status="failed"] .activityRowHeader,
+.activityDisclosure[data-status="failed"] > .activityRowHeader,
 .activityLine[data-status="failed"],
 .fileChangeRow[data-status="failed"] {
   color: var(--color-status-danger);
@@ -707,14 +811,14 @@ button.activityRowHeader {
   white-space: nowrap;
 }
 
-.activityDisclosure[data-expanded="true"] .activityRowTitle {
+.activityDisclosure[data-expanded="true"] > .activityRowHeader .activityRowTitle {
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.activityDisclosure[data-expanded="true"] .reasoningTitleLine {
+.activityDisclosure[data-expanded="true"] > .activityRowHeader .reasoningTitleLine {
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
@@ -739,8 +843,30 @@ button.activityRowHeader:hover .activityRowChevron {
   color: var(--color-text-secondary);
 }
 
-.activityDisclosure[data-expanded="true"] .activityRowChevron {
+.activityDisclosure[data-expanded="true"] > .activityRowHeader .activityRowChevron {
   transform: rotate(90deg);
+}
+
+.activityDescription {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.activityDisclosure[data-status="inProgress"] > .activityRowHeader:has(.activityDescription) {
+  grid-template-columns: minmax(0, auto) auto max-content;
+  justify-content: start;
+}
+
+.activityDisclosure[data-status="failed"] > .activityRowHeader .activityDescription {
+  grid-column: 1 / -1;
+}
+
+.activityDisclosure[data-expanded="true"][data-status="failed"] > .activityRowHeader .activityDescription {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .activityDetailSize {
@@ -749,7 +875,7 @@ button.activityRowHeader:hover .activityRowChevron {
   transition: grid-template-rows var(--duration-panel) var(--ease-standard);
 }
 
-.activityDisclosure[data-expanded="true"] .activityDetailSize {
+.activityDisclosure[data-expanded="true"] > .activityDetailSize {
   grid-template-rows: 1fr;
 }
 
@@ -760,6 +886,7 @@ button.activityRowHeader:hover .activityRowChevron {
 
 .activityDetail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-2) 0 var(--space-2) var(--space-4);
   color: var(--color-text-secondary);
@@ -797,6 +924,32 @@ button.activityRowHeader:hover .activityRowChevron {
 
 .activityDetail > samp {
   display: block;
+}
+
+.commandDetails {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.commandDetails dd {
+  margin: 0;
+}
+
+.commandDetails code {
+  display: block;
+  font: 12px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+.commandDetails + samp {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-divider-subtle);
 }
 
 .activityLine {
@@ -900,7 +1053,7 @@ button.fileChangeRow {
 .jumpToBottom {
   position: absolute;
   z-index: 2;
-  right: 24px;
+  right: max(24px, 50% - 440px);
   bottom: 24px;
   width: 36px;
   height: 36px;
@@ -923,7 +1076,7 @@ button.fileChangeRow {
 
 .jumpToBottom:hover {
   transform: translateY(1px);
-  background-color: var(--color-fill-hover);
+  background-color: var(--color-surface-low);
 }
 
 .jumpToNewContent {
@@ -933,12 +1086,6 @@ button.fileChangeRow {
   border-radius: 18px;
   font: inherit;
   font-size: 12px;
-}
-
-@media (min-width: 928px) {
-  .jumpToBottom {
-    right: calc(50% - 440px);
-  }
 }
 
 @keyframes jumpToBottomFadeIn {
@@ -1047,12 +1194,6 @@ button.fileChangeRow {
   visibility: visible;
 }
 
-@media (max-width: 1000px) {
-  .messageColumnWithQuestionNavigation {
-    padding-left: 64px;
-  }
-}
-
 @media (max-width: 720px) {
   .messageColumn {
     padding-inline: 12px;
@@ -1071,7 +1212,24 @@ button.fileChangeRow {
   }
 }
 
+@container (max-width: 976px) {
+  .messageColumnWithQuestionNavigation {
+    padding-left: 64px;
+  }
+}
+
 @media (pointer: coarse) {
+  .activityStep {
+    --marker-top: 22px;
+  }
+
+  .activityGroupHeader,
+  .activityRowHeader,
+  .activityGroupLoadMore,
+  .activityLine {
+    min-height: 44px;
+  }
+
   .userActions,
   .agentActions .messageActionButton {
     opacity: 1;
@@ -1079,6 +1237,7 @@ button.fileChangeRow {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .jumpToBottom,
   .activityGroupHeader > span:last-child,
   .activityGroupSize,
   .activityGroupContent,
@@ -1094,7 +1253,10 @@ button.fileChangeRow {
     transition: none;
   }
 
-  .thinking,
+  .jumpToBottom,
+  .activityStep[data-current="true"] > .stepMarker,
+  .activityImage img,
+  .activityImage > span[role="status"],
   .imageAttachmentLoading,
   .imageAttachmentFadeIn {
     animation: none;
