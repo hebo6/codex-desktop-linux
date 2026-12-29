@@ -3243,6 +3243,7 @@ function ImageActivity({
                 source={source}
                 title={path}
                 insideLink={false}
+                showLabelInStatus={false}
                 {...(onOpenLink === undefined ? {} : { onOpenLink })}
               />
               <span {...overflowTitleProps}>{name}</span>

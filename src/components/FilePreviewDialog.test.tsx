@@ -523,4 +523,58 @@ describe("FilePreviewDialog", () => {
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(copyPath).toHaveFocus();
   });
+
+  it("远程文件已不存在时展示缺失提示，其他读取错误保留通用失败提示", async () => {
+    const missingClient: FileClient = {
+      getMetadata: vi.fn(() => ({
+        ...handle({
+          createdAtMs: 1,
+          isDirectory: false,
+          isFile: true,
+          isSymlink: false,
+          modifiedAtMs: 1,
+        }),
+        result: Promise.reject(new Error("No such file or directory (os error 2)")),
+      })),
+      readFile: vi.fn(() => ({
+        ...handle({ dataBase64: "" }),
+        result: Promise.reject(new Error("No such file or directory (os error 2)")),
+      })),
+    };
+    const { rerender } = render(
+      <FilePreviewDialog
+        client={missingClient}
+        onClose={vi.fn()}
+        request={{ path: "/tmp/gone.png" }}
+        serverName="服务器"
+      />,
+    );
+    expect(await screen.findByText("原文件已不存在")).toBeVisible();
+
+    const failedClient: FileClient = {
+      getMetadata: vi.fn(() => ({
+        ...handle({
+          createdAtMs: 1,
+          isDirectory: false,
+          isFile: true,
+          isSymlink: false,
+          modifiedAtMs: 1,
+        }),
+        result: Promise.reject(new Error("Permission denied (os error 13)")),
+      })),
+      readFile: vi.fn(() => ({
+        ...handle({ dataBase64: "" }),
+        result: Promise.reject(new Error("Permission denied (os error 13)")),
+      })),
+    };
+    rerender(
+      <FilePreviewDialog
+        client={failedClient}
+        onClose={vi.fn()}
+        request={{ path: "/remote/secret.txt" }}
+        serverName="服务器"
+      />,
+    );
+    expect(await screen.findByText("无法从当前服务器读取此文件")).toBeVisible();
+  });
 });

@@ -16,6 +16,10 @@ import {
 import { decodedBase64Size, parseDataImageUrl } from "../content/dataImage";
 import { decodePreview, type DecodedPreview } from "../content/filePreview";
 import {
+  isMissingRemoteFileError,
+  MISSING_REMOTE_FILE_MESSAGE,
+} from "../content/remoteFileError";
+import {
   syntaxHighlighter as sharedSyntaxHighlighter,
   type HighlightedLines,
   type HighlightedToken,
@@ -215,9 +219,13 @@ export function FilePreviewDialog({
         setLoaded({ dataBase64: response.dataBase64, modifiedAtMs: metadata.modifiedAtMs });
         setLoading(false);
       },
-      () => {
+      (readError: unknown) => {
         if (!disposed) {
-          setError("无法从当前服务器读取此文件");
+          setError(
+            isMissingRemoteFileError(readError)
+              ? MISSING_REMOTE_FILE_MESSAGE
+              : "无法从当前服务器读取此文件",
+          );
           setLoading(false);
         }
       },

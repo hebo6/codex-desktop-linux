@@ -161,6 +161,14 @@ span.imageReference {
   font-size: 0.9em;
 }
 
+.imageStatus[data-image-status="missing"] {
+  justify-content: center;
+  border-style: dashed;
+  color: var(--color-text-tertiary);
+  text-align: center;
+  animation: image-fade-in var(--duration-panel) var(--ease-standard);
+}
+
 .imageStatus button {
   flex-shrink: 0;
   padding: 2px 8px;
@@ -445,6 +453,16 @@ span.imageReference {
   }
 }
 
+@keyframes image-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 @media (pointer: coarse) {
   .tableCopyButton {
     opacity: 1;
@@ -452,6 +470,7 @@ span.imageReference {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .imageStatus[data-image-status="missing"],
   .shellConfirmation {
     animation: none;
   }

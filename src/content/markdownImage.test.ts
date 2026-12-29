@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { FileClient } from "../appServer";
 import type { RequestHandle } from "../protocol/rpc";
 import { resolveLink } from "./linkResolver";
-import { loadMarkdownImage } from "./markdownImage";
+import {
+  loadMarkdownImage,
+  MarkdownImageLoadError,
+} from "./markdownImage";
+import { MISSING_REMOTE_FILE_MESSAGE } from "./remoteFileError";
 
 const PNG_BASE64 = "iVBORw0KGgo=";
 const PNG_DATA_URL = `data:image/png;base64,${PNG_BASE64}`;
@@ -108,6 +112,27 @@ describe("loadMarkdownImage", () => {
 
     await expect(loadMarkdownImage("screen.png", client, "/remote"))
       .rejects.toThrow("文件已被删除");
+  });
+
+  it.each([
+    ["getMetadata", "No such file or directory (os error 2)"],
+    ["readFile", "The system cannot find the path specified. (os error 3)"],
+  ] as const)("%s 返回远程文件不存在错误时转换为 missing 错误", async (method, message) => {
+    const client = clientFor();
+    vi.mocked(client[method]).mockImplementation(() => ({
+      ...handle(method === "getMetadata"
+        ? { createdAtMs: 1, modifiedAtMs: 1, isDirectory: false, isFile: true, isSymlink: false }
+        : { dataBase64: "" }),
+      result: Promise.reject(new Error(message)),
+    }) as never);
+
+    await expect(loadMarkdownImage("/tmp/deleted.png", client, "/remote"))
+      .rejects.toMatchObject({
+        kind: "missing",
+        message: MISSING_REMOTE_FILE_MESSAGE,
+      });
+    await expect(loadMarkdownImage("/tmp/deleted.png", client, "/remote"))
+      .rejects.toBeInstanceOf(MarkdownImageLoadError);
   });
 
   it("拒绝超过 16 MiB 的文件和内嵌图片", async () => {

@@ -13,6 +13,7 @@ import type {
   HighlightedLines,
   SyntaxHighlighter,
 } from "../content/syntaxHighlighting";
+import { MarkdownFileContext } from "./MarkdownFileContext";
 import { markdownToPlainText, SafeMarkdown } from "./SafeMarkdown";
 
 vi.mock("./MermaidPreview", () => ({
@@ -468,5 +469,27 @@ describe("SafeMarkdown", () => {
     const target = onOpenLink.mock.calls[0]?.[0] as string;
     expect(target.startsWith("#")).toBe(true);
     expect(container.querySelector(`[id="${target.slice(1)}"]`)).not.toBeNull();
+  });
+
+  it("正文中的服务器图片文件已不存在时展示温和提示且不提供重试", async () => {
+    const client = {
+      getMetadata: vi.fn(() => ({
+        epoch: 1,
+        id: 1,
+        stage: "pending" as const,
+        result: Promise.reject(new Error("No such file or directory (os error 2)")),
+      })),
+      readFile: vi.fn(),
+    };
+    render(
+      <MarkdownFileContext value={{ client, cwd: "/workspace" }}>
+        <SafeMarkdown source="![截图](/tmp/missing.png)" />
+      </MarkdownFileContext>,
+    );
+    const status = await screen.findByText("截图：原文件已不存在");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status.parentElement).toHaveAttribute("data-image-status", "missing");
+    expect(status.parentElement).not.toHaveAttribute("role", "status");
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
   });
 });

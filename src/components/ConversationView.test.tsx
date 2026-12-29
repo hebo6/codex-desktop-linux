@@ -1314,6 +1314,36 @@ describe("ConversationView", () => {
     await waitFor(() => expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:preview"));
   });
 
+  it("查看图片活动遇到已清理的临时文件时显示温和缺失提示、不重复文件名且不提供重试", async () => {
+    const client = {
+      getMetadata: vi.fn(() => ({
+        stage: "pending" as const, epoch: 1, id: 1,
+        result: Promise.reject(new Error("No such file or directory (os error 2)")),
+      })),
+      readFile: vi.fn(),
+    };
+    const turn: ThreadTurn = {
+      ...TURN, items: [
+        { id: "missing-pic", type: "imageView", path: "/tmp/cleaned-shot.png" },
+      ],
+    };
+    render(
+      <MarkdownFileContext value={{ client, cwd: "/workspace" }}>
+        <ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />
+      </MarkdownFileContext>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /查看了 1 张图片/u }));
+    const status = await screen.findByText("原文件已不存在");
+    expect(status).toHaveAttribute("role", "status");
+    const wrapper = status.parentElement;
+    expect(wrapper).toHaveAttribute("data-image-status", "missing");
+    expect(wrapper).not.toHaveAttribute("role", "status");
+    expect(wrapper).toHaveAttribute("title", "/tmp/cleaned-shot.png");
+    expect(screen.getAllByText(/cleaned-shot\.png/u)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  });
+
   it("将用户 Shell 从 AI 活动组拆出并显示原始命令", async () => {
     const shellTurn = {
       durationMs: 3_000,

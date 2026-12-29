@@ -5,6 +5,7 @@ import type { FileClient } from "../appServer";
 import type { RequestHandle } from "../protocol/rpc";
 import { readRemoteImage } from "../transport/remoteImage";
 import { MarkdownFileContext } from "./MarkdownFileContext";
+import { MarkdownImage } from "./MarkdownImage";
 import { SafeMarkdown } from "./SafeMarkdown";
 
 vi.mock("../transport/remoteImage", () => ({ readRemoteImage: vi.fn() }));
@@ -130,6 +131,71 @@ describe("Markdown 图片", () => {
     expect(onOpenLink).toHaveBeenCalledExactlyOnceWith("https://example.com");
     fireEvent.error(image);
     expect(container.querySelector("button button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  });
+
+  it("服务器原文件不存在时展示温和缺失提示、保留路径悬停且不提供重试", async () => {
+    const client = clientFor();
+    vi.mocked(client.getMetadata).mockImplementation(() => handle(
+      Promise.reject(new Error("No such file or directory (os error 2)")),
+    ));
+    render(
+      <MarkdownFileContext value={{ client, cwd: "/remote/project" }}>
+        <SafeMarkdown source="![历史截图](/tmp/gone.png)" />
+      </MarkdownFileContext>,
+    );
+
+    const status = await screen.findByText("历史截图：原文件已不存在");
+    expect(status).toHaveAttribute("role", "status");
+    const wrapper = status.parentElement;
+    expect(wrapper).toHaveAttribute("data-image-status", "missing");
+    expect(wrapper).not.toHaveAttribute("role", "status");
+    expect(wrapper).toHaveAttribute("title", "/tmp/gone.png");
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  });
+
+  it("关闭状态标签前缀时不在加载、缺失和错误态重复显示文件名", async () => {
+    let rejectRead: ((reason: unknown) => void) | undefined;
+    const client: FileClient = {
+      getMetadata: vi.fn(() => handle(Promise.resolve({
+        createdAtMs: 0, modifiedAtMs: 0, isDirectory: false, isFile: true, isSymlink: false,
+      }))),
+      readFile: vi.fn(() => handle(new Promise<{ dataBase64: string }>((_resolve, reject) => {
+        rejectRead = reject;
+      }))),
+    };
+    const { rerender } = render(
+      <MarkdownFileContext value={{ client, cwd: "/remote" }}>
+        <MarkdownImage alt="shot.png" insideLink={false} showLabelInStatus={false} source="/tmp/shot.png" title="/tmp/shot.png" />
+      </MarkdownFileContext>,
+    );
+
+    const loading = screen.getByText("正在加载图片");
+    expect(loading).toHaveAttribute("role", "status");
+    expect(loading).toHaveAttribute("data-image-status", "loading");
+
+    await waitFor(() => expect(rejectRead).toBeDefined());
+    await act(async () => {
+      rejectRead?.(new Error("Permission denied (os error 13)"));
+    });
+    const failed = await screen.findByText("Permission denied (os error 13)");
+    expect(failed).toHaveAttribute("role", "status");
+    expect(failed.parentElement).toHaveAttribute("data-image-status", "error");
+    expect(screen.getByRole("button", { name: "重试" })).toBeVisible();
+
+    vi.mocked(client.readFile).mockImplementation(() => handle(
+      Promise.reject(new Error("No such file or directory (os error 2)")),
+    ));
+    rerender(
+      <MarkdownFileContext value={{ client, cwd: "/remote" }}>
+        <MarkdownImage alt="shot2.png" insideLink={false} showLabelInStatus={false} source="/tmp/shot2.png" title="/tmp/shot2.png" />
+      </MarkdownFileContext>,
+    );
+    const missing = await screen.findByText("原文件已不存在");
+    expect(missing).toHaveAttribute("role", "status");
+    expect(missing.parentElement).toHaveAttribute("data-image-status", "missing");
+    expect(missing.parentElement).not.toHaveAttribute("role", "status");
+    expect(missing.parentElement).toHaveAttribute("title", "/tmp/shot2.png");
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
   });
 });
