@@ -11,6 +11,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -39,8 +40,41 @@ import {
 } from "../content/useBlobUrl";
 import type { ThreadImageRef } from "../protocol/generated";
 import { recordConversationFirstCommit } from "../diagnostics/conversationLoadDiagnostics";
+import {
+  AlertStepIcon,
+  CollabStepIcon,
+  CommandStepIcon,
+  FileEditIcon,
+  FileReadIcon,
+  FolderIcon,
+  GlobeStepIcon,
+  HookStepIcon,
+  ImageStepIcon,
+  InfoStepIcon,
+  PlanStepIcon,
+  SearchStepIcon,
+  ThinkingIcon,
+  ToolStepIcon,
+  WaitStepIcon,
+} from "./ActivityIcons";
 import { AnsiCommandOutput } from "./AnsiCommandOutput";
-import { activitySteps, commandGroupTitle, isEmptyReasoning, reasoningParts } from "./activitySteps";
+import {
+  activitySteps,
+  blockItemDurationMs,
+  commandGroupTitle,
+  commandStepIconKind,
+  fileChangeStats,
+  fileChangeVerb,
+  formatFileChangeStats,
+  groupTurnItems,
+  isCommentaryMessage,
+  isEmptyReasoning,
+  isFinalAnswer,
+  isUserShellCommand,
+  reasoningParts,
+  summarizeProcessBlock,
+  type TurnSegment,
+} from "./activitySteps";
 import { commandActivityTitle, commandDisplayText, commandStatus, semanticAction } from "./commandDisplay";
 import { MarkdownFileContext } from "./MarkdownFileContext";
 import { MarkdownImage } from "./MarkdownImage";
@@ -51,7 +85,7 @@ import {
   restoreReadingAnchor,
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
-import { CheckIcon, ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
+import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { overflowTitleProps } from "./overflowTitle";
 import styles from "./ConversationView.module.css";
 
@@ -129,10 +163,13 @@ type ThreadItem = ThreadTurn["items"][number];
 type UserMessageItem = Extract<ThreadItem, { type: "userMessage" }>;
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 type FileChangeItem = Extract<ThreadItem, { type: "fileChange" }>;
-type FileUpdateChange = FileChangeItem["changes"][number];
 type ReasoningItem = Extract<ThreadItem, { type: "reasoning" }>;
 
-const PANEL_TRANSITION_MS = 210;
+const EXPAND_SIZE_MS = 200;
+const COLLAPSE_HIDE_MS = 80;
+const COLLAPSE_SIZE_MS = 170;
+const PANEL_TRANSITION_MS = EXPAND_SIZE_MS;
+const TICKER_TRANSITION_MS = 180;
 const FIRST_TURN_ROW_PADDING = 24;
 const BOTTOM_THRESHOLD = 1;
 const HISTORY_LOAD_THRESHOLD = 96;
@@ -226,20 +263,25 @@ function useCollapsibleContent(initiallyExpanded: boolean) {
         timerRef.current = window.setTimeout(() => {
           setContentVisible(true);
           timerRef.current = null;
-        }, panelTransitionDuration());
+        }, expandTransitionDuration());
       });
       return;
     }
 
     setContentVisible(false);
-    frameRef.current = window.requestAnimationFrame(() => {
+    const hideDelay = collapseHideDuration();
+    if (hideDelay === 0) {
       setExpanded(false);
-      frameRef.current = null;
+      setContentMounted(false);
+      return;
+    }
+    timerRef.current = window.setTimeout(() => {
+      setExpanded(false);
       timerRef.current = window.setTimeout(() => {
         setContentMounted(false);
         timerRef.current = null;
-      }, panelTransitionDuration());
-    });
+      }, collapseSizeDuration());
+    }, hideDelay);
   }, [cancelTransition, finishCollapse, finishUserExpansion]);
 
   const setUserOpen = useCallback((open: boolean) => {
@@ -287,6 +329,12 @@ interface PendingFinalAnswerQuestionPosition {
   readonly turnId: string;
 }
 
+interface TurnBatchToggle {
+  readonly expanded: boolean;
+  readonly seq: number;
+  readonly turnId: string;
+}
+
 type ConversationRow =
   | { readonly key: "action-error"; readonly type: "actionError" }
   | { readonly key: "empty"; readonly type: "empty" }
@@ -295,7 +343,9 @@ type ConversationRow =
       readonly type: "segment";
       readonly firstInTurn: boolean;
       readonly hostsTurnDetails: boolean;
+      readonly isLastSegmentInTurn: boolean;
       readonly isLatestTurn: boolean;
+      readonly processBlockCountInTurn: number;
       readonly segment: TurnSegment;
       readonly turn: ThreadTurn;
     };
@@ -342,6 +392,7 @@ export function ConversationView({
   const completedUserActivityExpansionRef = useRef(false);
   const userActivityExpansionCountRef = useRef(0);
   const userActivityCollapsesRef = useRef(new Map<HTMLElement, {
+    readonly cancel: () => void;
     readonly finish: () => void;
     readonly reclaim: () => void;
   }>());
@@ -366,6 +417,14 @@ export function ConversationView({
     hasUnreadContent,
   });
   const [scrollerHeight, setScrollerHeight] = useState(0);
+  const [turnBatchToggle, setTurnBatchToggle] = useState<TurnBatchToggle | null>(null);
+  const handleBatchToggleTurn = useCallback((turnId: string, expanded: boolean) => {
+    setTurnBatchToggle((previous) => ({
+      expanded,
+      seq: (previous?.seq ?? 0) + 1,
+      turnId,
+    }));
+  }, []);
   useLayoutEffect(() => {
     recordConversationFirstCommit(restoredThread.metadata);
   }, [restoredThread.metadata]);
@@ -648,6 +707,14 @@ export function ConversationView({
     const observer = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(reclaimFloor);
+    const cancel = () => {
+      if (!observing) {
+        return;
+      }
+      observer?.disconnect();
+      observing = false;
+      collapses.delete(element);
+    };
     const finish = () => {
       if (!observing) {
         return;
@@ -660,7 +727,7 @@ export function ConversationView({
       }
       collapses.delete(element);
     };
-    collapses.set(element, { finish, reclaim: reclaimFloor });
+    collapses.set(element, { cancel, finish, reclaim: reclaimFloor });
     observer?.observe(element);
   }, [runningTurnFloor, runningTurnFloorVisible, updateBottomState]);
 
@@ -729,7 +796,7 @@ export function ConversationView({
       userScrollTopRef.current = null;
       scroller.scrollTop = targetTop;
       setShowJumpToBottom(false);
-      if (!turnHasMountedActivityContent(scroller, pending.turnId)) {
+      if (userActivityCollapsesRef.current.size === 0) {
         pendingFinalAnswerQuestionPositionRef.current = null;
         updateBottomState(scroller);
       }
@@ -1054,6 +1121,9 @@ export function ConversationView({
     const targetTop = questionTargetTop(scroller, runningQuestion);
     if (targetTop === null) {
       return;
+    }
+    for (const collapse of userActivityCollapsesRef.current.values()) {
+      collapse.cancel();
     }
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = {
@@ -1626,9 +1696,11 @@ export function ConversationView({
                     {...(readThreadImage === undefined
                       ? {}
                       : { readThreadImage })}
+                    onBatchToggleTurn={handleBatchToggleTurn}
                     row={row}
                     shellCommandDisabled={shellCommandDisabled}
                     threadId={restoredThread.metadata.id}
+                    turnBatchToggle={turnBatchToggle}
                     {...(
                       row.type !== "segment" || !turnItemPages.has(row.turn.id)
                         ? {}
@@ -1730,6 +1802,7 @@ function ConversationRowView({
   actionError,
   blobUrlFactory,
   commandLocationRequest,
+  onBatchToggleTurn,
   onLoadTurnItemPage,
   onForkTurn,
   onOpenLink,
@@ -1740,6 +1813,7 @@ function ConversationRowView({
   row,
   shellCommandDisabled,
   threadId,
+  turnBatchToggle,
   turnItemPage,
 }: {
   readonly onReplyToAsyncQuestion?: (text: string) => Promise<boolean>;
@@ -1747,6 +1821,7 @@ function ConversationRowView({
   readonly actionError: string | null;
   readonly blobUrlFactory: BlobUrlFactory;
   readonly commandLocationRequest: ItemLocationRequest | null;
+  readonly onBatchToggleTurn: (turnId: string, expanded: boolean) => void;
   readonly onLoadTurnItemPage?: (turnId: string) => Promise<boolean>;
   readonly onForkTurn?: (turnId: string, isLatest: boolean) => void;
   readonly onOpenLink?: (link: string) => void;
@@ -1757,6 +1832,7 @@ function ConversationRowView({
   readonly row: ConversationRow;
   readonly shellCommandDisabled: boolean;
   readonly threadId: string;
+  readonly turnBatchToggle: TurnBatchToggle | null;
   readonly turnItemPage?: TurnItemPageState;
 }) {
   if (row.type === "actionError") {
@@ -1771,7 +1847,7 @@ function ConversationRowView({
       {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
       blobUrlFactory={blobUrlFactory}
       item={row.segment.item}
-      streaming={row.turn.status === "inProgress"}
+      streaming={row.turn.status === "inProgress" && row.isLastSegmentInTurn}
       {...(row.turn.completedAt === undefined
         ? {}
         : { turnCompletedAt: row.turn.completedAt })}
@@ -1794,12 +1870,15 @@ function ConversationRowView({
       threadId={threadId}
     />
   ) : (
-    <ActivityGroup
+    <ProcessBlock
       blobUrlFactory={blobUrlFactory}
       commandLocationRequest={commandLocationRequest}
       items={row.segment.items}
+      onBatchToggleTurn={onBatchToggleTurn}
+      processBlockCountInTurn={row.processBlockCountInTurn}
       threadId={threadId}
       turn={row.turn}
+      turnBatchToggle={turnBatchToggle}
       workRunning={row.segment.workRunning}
       {...(
         !row.hostsTurnDetails || turnItemPage === undefined
@@ -1913,6 +1992,7 @@ function ItemView({
     case "hookPrompt":
       return (
         <ActivityDisclosure
+          icon={<HookStepIcon />}
           label="Hook 提示"
           status="notice"
         >
@@ -1923,7 +2003,11 @@ function ItemView({
       );
     case "functionCallOutput":
       return (
-        <ActivityDisclosure label={`工具结果 · ${item.name}`} status="completed">
+        <ActivityDisclosure
+          icon={<ToolStepIcon />}
+          label={`工具结果 · ${item.name}`}
+          status="completed"
+        >
           {typeof item.output === "string"
             ? <pre>{item.output}</pre>
             : <JsonBlock value={item.output} />}
@@ -1946,6 +2030,7 @@ function ItemView({
     case "plan":
       return (
         <ActivityDisclosure
+          icon={<PlanStepIcon />}
           label="计划"
           status="notice"
         >
@@ -1977,6 +2062,7 @@ function ItemView({
     case "mcpToolCall":
       return (
         <ActivityDisclosure
+          icon={item.status === "failed" ? <AlertStepIcon /> : <ToolStepIcon />}
           label={toolActivityLabel(
             `MCP · ${item.server} / ${item.tool}`,
             item.status,
@@ -1992,6 +2078,7 @@ function ItemView({
     case "dynamicToolCall":
       return (
         <ActivityDisclosure
+          icon={item.status === "failed" ? <AlertStepIcon /> : <ToolStepIcon />}
           label={toolActivityLabel(
             `工具 · ${item.namespace ?? "client"} / ${item.tool}`,
             item.status,
@@ -2008,6 +2095,7 @@ function ItemView({
     case "collabAgentToolCall":
       return (
         <ActivityDisclosure
+          icon={item.status === "failed" ? <AlertStepIcon /> : <CollabStepIcon />}
           label={toolActivityLabel(`协作代理 · ${item.tool}`, item.status)}
           status={item.status}
         >
@@ -2018,17 +2106,25 @@ function ItemView({
     case "subAgentActivity":
       return (
         <ActivityLine
+          icon={<CollabStepIcon />}
           label={`子代理 · ${item.kind} · ${item.agentPath}`}
           status="notice"
         />
       );
     case "webSearch":
-      return <ActivityLine label={`网页搜索 · ${item.query}`} status="notice" />;
+      return (
+        <ActivityLine
+          icon={<GlobeStepIcon />}
+          label={`网页搜索 · ${item.query}`}
+          status="notice"
+        />
+      );
     case "imageView":
       return <ImageActivity images={[item]} onOpenLink={onOpenLink} />;
     case "sleep":
       return (
         <ActivityLine
+          icon={<WaitStepIcon />}
           label={`等待 · ${formatDuration(item.durationMs)}`}
           status="notice"
         />
@@ -2045,6 +2141,7 @@ function ItemView({
         : null;
       return (
         <ActivityDisclosure
+          icon={item.status === "failed" ? <AlertStepIcon /> : <ImageStepIcon />}
           label={toolActivityLabel("图片生成", item.status)}
           status={item.status}
         >
@@ -2661,7 +2758,8 @@ function AgentMessage({
   readonly turnCompletedAt?: number | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
-  const isFinalAnswer = item.phase === "final_answer";
+  const isFinal = item.phase === "final_answer";
+  const isCommentary = isCommentaryMessage(item);
   const completedAt = typeof turnCompletedAt === "number"
     ? new Date(turnCompletedAt * 1_000)
     : null;
@@ -2670,8 +2768,9 @@ function AgentMessage({
     : formatRelativeTime(completedAt, now);
   return (
     <article
-      className={styles.agentMessage}
-      data-final-answer={isFinalAnswer}
+      className={`${styles.agentMessage}${isCommentary ? ` ${styles.commentaryMessage}` : ""}`}
+      data-commentary={isCommentary || undefined}
+      data-final-answer={isFinal}
       data-item-id={item.id}
       tabIndex={0}
       onMouseEnter={() => setNow(Date.now())}
@@ -2691,14 +2790,14 @@ function AgentMessage({
             source={item.text}
             {...(onOpenLink === undefined ? {} : { onOpenLink })}
             {...(
-              !isFinalAnswer || onRunShellCommand === undefined
+              !isFinal || onRunShellCommand === undefined
                 ? {}
                 : { onRunShellCommand }
             )}
           />
         )}
       </div>
-      {isFinalAnswer ? (
+      {isFinal ? (
         <div className={styles.agentActions}>
           <CopyButton
             alternateValue={markdownToPlainText(item.text, { answer: true })}
@@ -2728,31 +2827,113 @@ function AgentMessage({
   );
 }
 
-function ActivityGroup({
+function ProcessTickerText({
+  shimmer,
+  text,
+}: {
+  readonly shimmer: boolean;
+  readonly text: string;
+}) {
+  const [ticker, setTicker] = useState<{
+    readonly current: string;
+    readonly previous: string | null;
+    readonly seq: number;
+  }>({ current: text, previous: null, seq: 0 });
+
+  if (text !== ticker.current) {
+    const reducedMotion = typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animate = shimmer && !reducedMotion;
+    setTicker({
+      current: text,
+      previous: animate ? ticker.current : null,
+      seq: animate ? ticker.seq + 1 : 0,
+    });
+  }
+
+  useEffect(() => {
+    if (ticker.previous === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setTicker((state) => state.previous === null ? state : { ...state, previous: null });
+    }, TICKER_TRANSITION_MS);
+    return () => window.clearTimeout(timer);
+  }, [ticker.previous, ticker.seq]);
+
+  const labelClass = shimmer
+    ? `${styles.processSummaryText} ${styles.processSummaryShimmer}`
+    : styles.processSummaryText;
+
+  if (ticker.previous === null) {
+    return <span className={labelClass}>{ticker.current}</span>;
+  }
+
+  return (
+    <span className={styles.processTicker}>
+      <span
+        aria-hidden="true"
+        className={`${labelClass} ${styles.processTickerExiting}`}
+        key={`out-${ticker.seq}`}
+      >
+        {ticker.previous}
+      </span>
+      <span
+        className={`${labelClass} ${styles.processTickerEntering}`}
+        key={`in-${ticker.seq}`}
+      >
+        {ticker.current}
+      </span>
+    </span>
+  );
+}
+
+function renderCommandStepIcon(commands: readonly CommandExecutionItem[]): ReactNode {
+  switch (commandStepIconKind(commands)) {
+    case "alert":
+      return <AlertStepIcon />;
+    case "read":
+      return <FileReadIcon />;
+    case "folder":
+      return <FolderIcon />;
+    case "search":
+      return <SearchStepIcon />;
+    case "command":
+      return <CommandStepIcon />;
+  }
+}
+
+function ProcessBlock({
   blobUrlFactory,
   commandLocationRequest,
   detailsPage,
   items,
+  onBatchToggleTurn,
   onLoadDetails,
   onOpenDiff,
   onOpenImage,
   onOpenLink,
+  processBlockCountInTurn,
   readThreadImage,
   threadId,
   turn,
+  turnBatchToggle,
   workRunning,
 }: {
   readonly blobUrlFactory: BlobUrlFactory;
   readonly commandLocationRequest: ItemLocationRequest | null;
   readonly detailsPage?: TurnItemPageState;
   readonly items: readonly ThreadItem[];
+  readonly onBatchToggleTurn: (turnId: string, expanded: boolean) => void;
   readonly onLoadDetails?: () => Promise<boolean>;
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onOpenLink?: (link: string) => void;
+  readonly processBlockCountInTurn: number;
   readonly readThreadImage?: ThreadImageReader;
   readonly threadId: string;
   readonly turn: ThreadTurn;
+  readonly turnBatchToggle: TurnBatchToggle | null;
   readonly workRunning: boolean;
 }) {
   const runningCommandCount = items.filter(
@@ -2762,22 +2943,44 @@ function ActivityGroup({
   const groupStatus = turn.status === "inProgress" && !workRunning
     ? "completed"
     : turn.status;
-  const automaticallyExpanded = workRunning;
   const detailsHydrated = detailsPage !== undefined && (
     detailsPage.items.length > 0 ||
     detailsPage.nextCursor !== null ||
     detailsPage.complete
   );
-  const initiallyExpanded = automaticallyExpanded || detailsHydrated;
-  const transition = useCollapsibleContent(initiallyExpanded);
-  const previousAutomaticallyExpandedRef = useRef(automaticallyExpanded);
+  // 所有过程块（包含运行中）默认折叠，仅响应用户手动展开、加载详情或命令定位
+  const transition = useCollapsibleContent(false);
   const previousDetailsHydratedRef = useRef(detailsHydrated);
   const userExpansionPendingRef = useRef(false);
-  const duration = useTurnDuration(turn, workRunning);
+  const lastAppliedBatchSeqRef = useRef(0);
+  const activeClock = workRunning || runningCommandCount > 0;
+  const turnDuration = useTurnDuration(turn, activeClock);
+  const itemDuration = useMemo(() => blockItemDurationMs(items), [items]);
+  const [blockStartedAt] = useState(() => Date.now());
+  const [blockClockNow, setBlockClockNow] = useState(() => Date.now());
+  const useBlockLocalClock = processBlockCountInTurn > 1 && activeClock && itemDuration === null;
+
+  useEffect(() => {
+    if (!useBlockLocalClock) {
+      return;
+    }
+    setBlockClockNow(Date.now());
+    const timer = window.setInterval(() => setBlockClockNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [useBlockLocalClock]);
+
+  const durationMs = processBlockCountInTurn <= 1
+    ? turnDuration
+    : itemDuration !== null
+      ? itemDuration
+      : useBlockLocalClock
+        ? Math.max(0, blockClockNow - blockStartedAt)
+        : null;
+
   // 用户正在阅读或曾定位过的命令保持独立，避免下一条命令完成后把详情收进新分组
   const [standaloneCommands, setStandaloneCommands] = useState<ReadonlySet<string>>(() => new Set());
   const keepStandalone = useCallback((id: string) => {
-    setStandaloneCommands(previous => previous.has(id) ? previous : new Set(previous).add(id));
+    setStandaloneCommands((previous) => previous.has(id) ? previous : new Set(previous).add(id));
   }, []);
   const steps = useMemo(
     () => transition.contentMounted ? activitySteps(items, standaloneCommands) : [],
@@ -2793,19 +2996,17 @@ function ActivityGroup({
     detailsPage?.error === true;
   const showLoadMore = canLoadDetails && detailsHydrated;
   const commandLocationRequestId = commandLocationRequest?.requestId;
-  const activeStepId = items.findLast(item =>
+  const activeStepId = items.findLast((item) =>
     isEmptyReasoning(item) || ("status" in item && item.status === "inProgress"),
   )?.id;
 
-  useEffect(() => {
-    const wasAutomaticallyExpanded =
-      previousAutomaticallyExpandedRef.current;
-    previousAutomaticallyExpandedRef.current = automaticallyExpanded;
-    if (wasAutomaticallyExpanded === automaticallyExpanded) {
-      return;
-    }
-    setOpen(automaticallyExpanded);
-  }, [automaticallyExpanded, setOpen]);
+  const summary = useMemo(() => summarizeProcessBlock({
+    deferredPlaceholder: canLoadDetails && !detailsHydrated,
+    durationMs,
+    items,
+    status: groupStatus,
+    workRunning,
+  }), [canLoadDetails, detailsHydrated, durationMs, groupStatus, items, workRunning]);
 
   useEffect(() => {
     const wasHydrated = previousDetailsHydratedRef.current;
@@ -2830,8 +3031,33 @@ function ActivityGroup({
     }
   }, [commandLocationRequestId, keepStandalone, setOpen]);
 
-  const toggle = () => {
+  useEffect(() => {
+    if (
+      turnBatchToggle === null ||
+      turnBatchToggle.turnId !== turn.id ||
+      turnBatchToggle.seq === lastAppliedBatchSeqRef.current
+    ) {
+      return;
+    }
+    lastAppliedBatchSeqRef.current = turnBatchToggle.seq;
+    if (turnBatchToggle.expanded && canLoadDetails && !detailsHydrated) {
+      userExpansionPendingRef.current = true;
+      void onLoadDetails();
+      return;
+    }
+    if (transition.targetExpandedRef.current !== turnBatchToggle.expanded) {
+      userExpansionPendingRef.current = false;
+      setUserOpen(turnBatchToggle.expanded);
+    }
+  }, [canLoadDetails, detailsHydrated, onLoadDetails, setUserOpen, transition.targetExpandedRef, turn.id, turnBatchToggle]);
+
+  const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const nextExpanded = !transition.targetExpandedRef.current;
+    if (event.altKey) {
+      event.preventDefault();
+      onBatchToggleTurn(turn.id, nextExpanded);
+      return;
+    }
     if (nextExpanded && canLoadDetails && !detailsHydrated) {
       userExpansionPendingRef.current = true;
       void onLoadDetails();
@@ -2843,96 +3069,144 @@ function ActivityGroup({
 
   return (
     <section
-      className={styles.activityGroup}
+      className={styles.processBlock}
       data-activity-group
       data-content-mounted={transition.contentMounted}
       data-expanded={transition.expanded}
-      data-status={runningCommandCount > 0 ? "inProgress" : groupStatus}
+      data-has-error={summary.hasError || undefined}
+      data-status={summary.isRunning ? "inProgress" : summary.hasError ? "failed" : groupStatus}
       ref={transition.elementRef}
     >
       <button
         aria-expanded={transition.targetExpanded}
         aria-busy={initialDetailsLoading}
-        className={styles.activityGroupHeader}
+        className={styles.processHeader}
         data-activity-group-header
+        data-running={summary.isRunning || undefined}
         disabled={initialDetailsLoading}
         onClick={toggle}
         type="button"
       >
-        <span>
-          {activityGroupLabel(
-            groupStatus,
-            duration,
-            runningCommandCount,
-          )}
-          {initialDetailsLoading ? (
-            <span className={styles.activityGroupLoadState} role="status">
+        {summary.hasError && !summary.isRunning ? (
+          <span aria-hidden="true" className={styles.processErrorIcon}>
+            <AlertStepIcon size={14} />
+          </span>
+        ) : null}
+        <ProcessTickerText shimmer={summary.isRunning} text={summary.label} />
+        {summary.additions > 0 || summary.deletions > 0 ? (
+          <>
+            {" "}
+            <span className={styles.processDiffStats}>
+              {summary.additions > 0 ? (
+                <span className={styles.fileChangeAdd}>+{summary.additions}</span>
+              ) : null}
+              {summary.additions > 0 && summary.deletions > 0 ? " " : null}
+              {summary.deletions > 0 ? (
+                <span className={styles.fileChangeRemove}>−{summary.deletions}</span>
+              ) : null}
+            </span>
+          </>
+        ) : null}
+        {summary.failedCount > 0 ? (
+          <>
+            {" "}
+            <span className={styles.processErrorBadge}>
+              · {summary.failedCount} 项失败
+            </span>
+          </>
+        ) : summary.hasError && !summary.isRunning && summary.label !== "执行失败" ? (
+          <>
+            {" "}
+            <span className={styles.processErrorBadge}>· 执行失败</span>
+          </>
+        ) : null}
+        {summary.durationText !== null ? (
+          <>
+            {" "}
+            <span className={styles.processDuration}>· {summary.durationText}</span>
+          </>
+        ) : null}
+        {initialDetailsLoading ? (
+          <>
+            {" "}
+            <span className={styles.processLoadState} role="status">
               正在加载
             </span>
-          ) : initialDetailsError ? (
+          </>
+        ) : initialDetailsError ? (
+          <>
+            {" "}
             <span
-              className={styles.activityGroupLoadState}
+              className={styles.processLoadState}
               data-status="error"
               role="alert"
             >
               加载失败，点击重试
             </span>
-          ) : null}
+          </>
+        ) : null}
+        <span aria-hidden="true" className={styles.processChevron}>
+          <ChevronRightIcon size={13} />
         </span>
-        <span aria-hidden="true" className={styles.activityGroupChevron}><ChevronRightIcon size={14} /></span>
       </button>
       {transition.contentMounted ? (
-        <div className={styles.activityGroupSize}>
-          <div className={styles.activityGroupClip}>
-            <div className={styles.activityGroupContent} data-visible={transition.contentVisible}>
-            {steps.map((step) => (
-              <div
-                className={styles.activityStep}
-                data-current={step.id === activeStepId}
-                key={step.id}
-              >
-                <span aria-hidden="true" className={styles.stepMarker}>
-                  {step.type === "item" && step.item.type === "agentMessage" ? <CheckIcon size={12} /> : null}
-                </span>
-                {step.type === "images" ? (
-                  <ImageActivity images={step.images} onOpenLink={onOpenLink} />
-                ) : step.type === "commands" ? (
-                  step.commands.length === 1 ? (
-                    <CommandActivity item={step.commands[0]!} onInspect={keepStandalone} />
+        <div className={styles.processSize}>
+          <div className={styles.processClip}>
+            <div className={styles.processPanel} data-visible={transition.contentVisible}>
+              {steps.map((step) => (
+                <div
+                  className={styles.processStep}
+                  data-current={step.id === activeStepId || undefined}
+                  key={step.id}
+                >
+                  {step.type === "images" ? (
+                    <ImageActivity images={step.images} onOpenLink={onOpenLink} />
+                  ) : step.type === "commands" ? (
+                    step.commands.length === 1 ? (
+                      <CommandActivity item={step.commands[0]!} onInspect={keepStandalone} />
+                    ) : (
+                      <ActivityDisclosure
+                        icon={renderCommandStepIcon(step.commands)}
+                        label={commandGroupTitle(step.commands)}
+                        status="completed"
+                      >
+                        {step.commands.map((command) => <CommandActivity item={command} key={command.id} />)}
+                      </ActivityDisclosure>
+                    )
+                  ) : isEmptyReasoning(step.item) ? (
+                    <div className={styles.thinkingRow} role="status">
+                      <span aria-hidden="true" className={styles.activityStepIcon}>
+                        <ThinkingIcon />
+                      </span>
+                      <span className={styles.processSummaryShimmer}>正在思考</span>
+                    </div>
                   ) : (
-                    <ActivityDisclosure label={commandGroupTitle(step.commands)} status="completed">
-                      {step.commands.map(command => <CommandActivity item={command} key={command.id} />)}
-                    </ActivityDisclosure>
-                  )
-                ) : isEmptyReasoning(step.item) ? (
-                  <div className={styles.thinking} role="status">正在思考</div>
-                ) : (
-                  <ItemView
-                    blobUrlFactory={blobUrlFactory}
-                    item={step.item}
-                    threadId={threadId}
-                    {...(onOpenLink === undefined ? {} : { onOpenLink })}
-                    {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
-                    {...(onOpenImage === undefined ? {} : { onOpenImage })}
-                    {...(readThreadImage === undefined ? {} : { readThreadImage })}
-                  />
-                )}
-              </div>
-            ))}
-            {showLoadMore ? (
-              <button
-                className={styles.activityGroupLoadMore}
-                disabled={detailsPage?.loading === true}
-                onClick={() => void onLoadDetails()}
-                type="button"
-              >
-                {detailsPage?.loading === true
-                  ? "正在加载更多活动"
-                  : detailsPage?.error === true
-                    ? "重试加载更多活动"
-                    : "加载更多活动"}
-              </button>
-            ) : null}
+                    <ItemView
+                      blobUrlFactory={blobUrlFactory}
+                      item={step.item}
+                      threadId={threadId}
+                      {...(onOpenLink === undefined ? {} : { onOpenLink })}
+                      {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+                      {...(onOpenImage === undefined ? {} : { onOpenImage })}
+                      {...(readThreadImage === undefined ? {} : { readThreadImage })}
+                    />
+                  )}
+                </div>
+              ))}
+              {showLoadMore ? (
+                <button
+                  className={styles.activityGroupLoadMore}
+                  disabled={detailsPage?.loading === true}
+                  onClick={() => void onLoadDetails()}
+                  type="button"
+                >
+                  {detailsPage?.loading === true
+                    ? "正在加载更多活动"
+                    : detailsPage?.error === true
+                      ? "重试加载更多活动"
+                      : "加载更多活动"}
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
@@ -2950,7 +3224,12 @@ function ImageActivity({
 }) {
   const { client, cwd } = useContext(MarkdownFileContext);
   return (
-    <ActivityDisclosure initiallyExpanded label={`查看了 ${images.length} 张图片`} status="completed">
+    <ActivityDisclosure
+      icon={<ImageStepIcon />}
+      initiallyExpanded
+      label={`查看了 ${images.length} 张图片`}
+      status="completed"
+    >
       <div className={styles.activityImages}>
         {images.map(({ id, path }) => {
           // imageView 只携带服务器文件路径，不能把它当作可自动下载的外部 URL
@@ -3002,6 +3281,7 @@ function CommandActivity({
   return (
     <ActivityDisclosure
       dataItemId={item.id}
+      icon={renderCommandStepIcon([item])}
       label={label}
       onExpand={() => onInspect?.(item.id)}
       status={status}
@@ -3109,6 +3389,7 @@ function ReasoningActivity({
   return (
     <ActivityDisclosure
       ariaLabel={summary.length === 0 ? "思考内容" : reasoningAccessibleLabel(summary)}
+      icon={<ThinkingIcon />}
       label={summary.length === 0 ? "思考内容" : <ReasoningTitle parts={summary} />}
       status="notice"
     >
@@ -3144,6 +3425,7 @@ function FileChangeActivity({
   readonly item: FileChangeItem;
   readonly onOpenDiff?: (path: string, diff: string) => void;
 }) {
+  const failed = item.status === "failed" || item.status === "declined";
   return (
     <div className={styles.fileChanges}>
       {item.changes.map((change) => {
@@ -3159,13 +3441,26 @@ function FileChangeActivity({
         const label = `${verb} ${path}`;
         const content = (
           <>
+            <span aria-hidden="true" className={styles.activityStepIcon}>
+              {failed ? <AlertStepIcon /> : <FileEditIcon />}
+            </span>
             <span className={styles.fileChangeTitle}>
               <strong>{verb}</strong>
               <code {...overflowTitleProps}>{path}</code>
             </span>
-            {statsText.length === 0 ? null : (
+            {stats === null ? null : (
               <span aria-hidden="true" className={styles.fileChangeStats}>
-                {statsText}
+                {stats.kind === "add" ? (
+                  <span className={styles.fileChangeAdd}>+{stats.additions}</span>
+                ) : stats.kind === "delete" ? (
+                  <span className={styles.fileChangeRemove}>−{stats.deletions}</span>
+                ) : (
+                  <>
+                    <span className={styles.fileChangeAdd}>+{stats.additions}</span>
+                    {" "}
+                    <span className={styles.fileChangeRemove}>−{stats.deletions}</span>
+                  </>
+                )}
               </span>
             )}
           </>
@@ -3200,6 +3495,7 @@ function ActivityDisclosure({
   children,
   dataItemId,
   description,
+  icon,
   initiallyExpanded = false,
   label,
   onExpand,
@@ -3209,6 +3505,7 @@ function ActivityDisclosure({
   readonly children?: ReactNode;
   readonly dataItemId?: string;
   readonly description?: string;
+  readonly icon?: ReactNode;
   readonly initiallyExpanded?: boolean;
   readonly label: ReactNode;
   readonly onExpand?: () => void;
@@ -3267,11 +3564,29 @@ function ActivityDisclosure({
 
   const title = (
     <>
+      {icon === undefined ? null : (
+        <span aria-hidden="true" className={styles.activityStepIcon}>{icon}</span>
+      )}
       <span className={styles.activityRowTitle} data-activity-title ref={titleRef}>
         {label}
       </span>
-      {expandable ? <span aria-hidden="true" className={styles.activityRowChevron}><ChevronRightIcon size={14} /></span> : null}
-      {description ? <span className={styles.activityDescription}>{description}</span> : null}
+      {description && status !== "failed" ? (
+        <>
+          {" "}
+          <span className={styles.activityDescription}>{description}</span>
+        </>
+      ) : null}
+      {expandable ? (
+        <span aria-hidden="true" className={styles.activityRowChevron}>
+          <ChevronRightIcon size={13} />
+        </span>
+      ) : null}
+      {description && status === "failed" ? (
+        <>
+          {" "}
+          <span className={styles.activityFailureDetail}>{description}</span>
+        </>
+      ) : null}
     </>
   );
 
@@ -3312,30 +3627,39 @@ function ActivityDisclosure({
 }
 
 function ActivityLine({
+  icon,
   label,
   onClick,
   status,
 }: {
+  readonly icon?: ReactNode;
   readonly label: string;
   readonly onClick?: () => void;
   readonly status: string;
 }) {
+  const content = (
+    <>
+      {icon === undefined ? null : (
+        <span aria-hidden="true" className={styles.activityStepIcon}>{icon}</span>
+      )}
+      <span className={styles.activityLineText} {...overflowTitleProps}>{label}</span>
+    </>
+  );
   if (onClick !== undefined) {
     return (
       <button
         className={styles.activityLine}
         data-status={status}
         onClick={onClick}
-        {...overflowTitleProps}
         type="button"
       >
-        {label}
+        {content}
       </button>
     );
   }
   return (
-    <div className={styles.activityLine} data-status={status} {...overflowTitleProps}>
-      {label}
+    <div className={styles.activityLine} data-status={status}>
+      {content}
     </div>
   );
 }
@@ -3364,29 +3688,6 @@ function useTurnDuration(turn: ThreadTurn, running: boolean): number | null {
   return null;
 }
 
-function activityGroupLabel(
-  status: ThreadTurn["status"],
-  duration: number | null,
-  runningCommandCount: number,
-): string {
-  if (runningCommandCount > 0) {
-    return `${runningCommandCount} 个命令正在运行`;
-  }
-  if (status === "interrupted") {
-    return duration === null ? "已停止" : `已停止 ${formatDuration(duration)}`;
-  }
-  if (status === "failed") {
-    return duration === null ? "工作失败" : `工作失败 ${formatDuration(duration)}`;
-  }
-  const completed = status === "completed";
-  if (duration === null) {
-    return completed ? "已完成" : "正在运行";
-  }
-  return completed
-    ? `已运行 ${formatDuration(duration)}`
-    : `正在运行 ${formatDuration(duration, "seconds")}`;
-}
-
 function JsonBlock({ value }: { readonly value: unknown }) {
   const serialized = JSON.stringify(redactSensitive(value), null, 2) ?? "null";
   return <pre className={styles.json}>{serialized}</pre>;
@@ -3402,6 +3703,7 @@ function UnknownItem({ item }: {
   const serialized = JSON.stringify(item, null, 2);
   return (
     <ActivityDisclosure
+      icon={<InfoStepIcon />}
       label="未知活动"
       status="notice"
     >
@@ -3509,14 +3811,6 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-type TurnSegment =
-  | { readonly type: "item"; readonly item: ThreadItem }
-  | {
-      readonly type: "activities";
-      readonly items: readonly ThreadItem[];
-      readonly workRunning: boolean;
-    };
-
 function conversationRows(
   turns: readonly ThreadTurn[],
   hasActionError: boolean,
@@ -3560,24 +3854,42 @@ function conversationRows(
       ? segments.findIndex((segment) => segment.type === "activities")
       : -1;
     if (canLoadTurnDetails && detailsHostIndex < 0) {
+      const previousSegment = deferredActivitiesIndex > 0
+        ? segments[deferredActivitiesIndex - 1]
+        : undefined;
+      const anchorId = previousSegment?.type === "item"
+        ? previousSegment.item.id
+        : "start";
       segments.splice(deferredActivitiesIndex, 0, {
         type: "activities",
+        anchorId,
         items: [],
         workRunning: false,
       });
       detailsHostIndex = deferredActivitiesIndex;
     }
-    let activityGroupIndex = 0;
+    const processBlockCountInTurn = segments.filter(
+      (segment) => segment.type === "activities",
+    ).length;
+    const usedIdentities = new Set<string>();
     segments.forEach((segment, segmentIndex) => {
-      const identity = segment.type === "item"
+      const baseIdentity = segment.type === "item"
         ? segment.item.id
-        : `activities-${activityGroupIndex++}`;
+        : `activities-${segment.anchorId}`;
+      let identity = baseIdentity;
+      let suffix = 1;
+      while (usedIdentities.has(identity)) {
+        identity = `${baseIdentity}-${suffix++}`;
+      }
+      usedIdentities.add(identity);
       rows.push({
         key: `${turn.id}:segment:${identity}`,
         type: "segment",
         firstInTurn: segmentIndex === 0,
         hostsTurnDetails: segmentIndex === detailsHostIndex,
+        isLastSegmentInTurn: segmentIndex === segments.length - 1,
         isLatestTurn: turnIndex === turns.length - 1,
+        processBlockCountInTurn,
         segment,
         turn,
       });
@@ -3695,96 +4007,8 @@ function turnActivityHeaderIsAboveViewport(
     headerRect.bottom <= scroller.getBoundingClientRect().top;
 }
 
-function turnHasMountedActivityContent(
-  scroller: HTMLElement,
-  turnId: string,
-): boolean {
-  return turnActivityGroups(scroller, turnId).some(
-    (group) => group.dataset.contentMounted === "true",
-  );
-}
-
 function initialQuestionTop(scroller: HTMLElement): number {
   return conversationListTop(scroller) + FIRST_TURN_ROW_PADDING;
-}
-
-function isWorkActivity(item: ThreadItem): boolean {
-  if (item.type === "agentMessage") {
-    return item.phase === "commentary" && !isAsyncQuestionMessage(item);
-  }
-  if (isUserShellCommand(item)) {
-    return false;
-  }
-  return [
-    "hookPrompt",
-    "functionCallOutput",
-    "plan",
-    "reasoning",
-    "commandExecution",
-    "fileChange",
-    "mcpToolCall",
-    "dynamicToolCall",
-    "collabAgentToolCall",
-    "subAgentActivity",
-    "webSearch",
-    "imageView",
-    "sleep",
-    "imageGeneration",
-  ].includes(item.type);
-}
-
-function isUserShellCommand(
-  item: ThreadItem,
-): item is CommandExecutionItem & { readonly source: "userShell" } {
-  return item.type === "commandExecution" && item.source === "userShell";
-}
-
-function isFinalAnswer(
-  item: ThreadItem,
-): item is Extract<ThreadItem, { type: "agentMessage" }> {
-  return item.type === "agentMessage"
-    && item.phase === "final_answer"
-    && !isAsyncQuestionMessage(item);
-}
-
-function groupTurnItems(
-  items: readonly ThreadItem[],
-  running: boolean,
-): readonly TurnSegment[] {
-  const segments: TurnSegment[] = [];
-  const lastFinalAnswerIndex = items.findLastIndex(isFinalAnswer);
-  const lastWorkActivityIndex = items.findLastIndex(isWorkActivity);
-  let activities: ThreadItem[] = [];
-  let activitiesRunning = false;
-  const flush = () => {
-    if (activities.length > 0) {
-      segments.push({
-        type: "activities",
-        items: activities,
-        workRunning: activitiesRunning,
-      });
-      activities = [];
-    }
-  };
-  items.forEach((item, itemIndex) => {
-    if (isWorkActivity(item)) {
-      if (item.type === "agentMessage" && !item.text.trim()) return;
-      const workRunning = running && itemIndex > lastFinalAnswerIndex;
-      if (
-        isEmptyReasoning(item) &&
-        (!workRunning || itemIndex < lastWorkActivityIndex)
-      ) {
-        return;
-      }
-      activities.push(item);
-      activitiesRunning = workRunning;
-      return;
-    }
-    flush();
-    segments.push({ type: "item", item });
-  });
-  flush();
-  return segments;
 }
 
 function singleLinePreview(value: string): string {
@@ -3851,92 +4075,6 @@ function reasoningAccessibleLabel(parts: readonly string[]): string {
     .join(" ");
 }
 
-function fileChangeVerb(
-  status: FileChangeItem["status"],
-  kind: FileUpdateChange["kind"]["type"],
-  moved: boolean,
-): string {
-  const type = moved ? "move" : kind;
-  const verbs = {
-    add: {
-      completed: "Added",
-      declined: "Did not add",
-      failed: "Failed to add",
-      inProgress: "Adding",
-    },
-    delete: {
-      completed: "Deleted",
-      declined: "Did not delete",
-      failed: "Failed to delete",
-      inProgress: "Deleting",
-    },
-    move: {
-      completed: "Moved",
-      declined: "Did not move",
-      failed: "Failed to move",
-      inProgress: "Moving",
-    },
-    update: {
-      completed: "Updated",
-      declined: "Did not update",
-      failed: "Failed to update",
-      inProgress: "Updating",
-    },
-  } as const;
-  return verbs[type][status];
-}
-
-function fileChangeStats(change: FileUpdateChange): {
-  readonly additions: number;
-  readonly deletions: number;
-  readonly kind: "add" | "delete" | "update";
-} | null {
-  if (isBinaryDiff(change.diff)) {
-    return null;
-  }
-  if (change.kind.type === "add") {
-    return { additions: contentLineCount(change.diff), deletions: 0, kind: "add" };
-  }
-  if (change.kind.type === "delete") {
-    return { additions: 0, deletions: contentLineCount(change.diff), kind: "delete" };
-  }
-  let additions = 0;
-  let deletions = 0;
-  for (const line of change.diff.split(/\r?\n/u)) {
-    if (line.startsWith("+") && !line.startsWith("+++")) {
-      additions += 1;
-    } else if (line.startsWith("-") && !line.startsWith("---")) {
-      deletions += 1;
-    }
-  }
-  return { additions, deletions, kind: "update" };
-}
-
-function isBinaryDiff(diff: string): boolean {
-  return diff.includes("\0") || /^(?:GIT binary patch|Binary files .+ differ)$/mu.test(diff);
-}
-
-function contentLineCount(content: string): number {
-  if (content.length === 0) {
-    return 0;
-  }
-  const lines = content.split(/\r?\n/u);
-  return lines.at(-1) === "" ? lines.length - 1 : lines.length;
-}
-
-function formatFileChangeStats(stats: ReturnType<typeof fileChangeStats>): string {
-  if (stats === null) {
-    return "";
-  }
-  if (stats.kind === "add") {
-    return `+${stats.additions}`;
-  }
-  if (stats.kind === "delete") {
-    return `−${stats.deletions}`;
-  }
-  return `+${stats.additions} −${stats.deletions}`;
-}
-
 function toolActivityLabel(
   label: string,
   status: string,
@@ -3976,11 +4114,21 @@ function formatDuration(
   return seconds === 0 ? `${minutes} 分钟` : `${minutes} 分 ${seconds} 秒`;
 }
 
-function panelTransitionDuration(): number {
+function isReducedMotion(): boolean {
   return typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ? 0
-    : PANEL_TRANSITION_MS;
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function expandTransitionDuration(): number {
+  return isReducedMotion() ? 0 : EXPAND_SIZE_MS;
+}
+
+function collapseHideDuration(): number {
+  return isReducedMotion() ? 0 : COLLAPSE_HIDE_MS;
+}
+
+function collapseSizeDuration(): number {
+  return isReducedMotion() ? 0 : COLLAPSE_SIZE_MS;
 }
 
 function formatTurnTime(timestamp: Date): string {

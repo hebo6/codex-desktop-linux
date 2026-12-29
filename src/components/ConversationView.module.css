@@ -281,6 +281,11 @@ button.userShellHeader:hover {
   background: transparent;
 }
 
+.commentaryMessage {
+  padding: var(--space-1) 0;
+  color: color-mix(in srgb, var(--color-text-primary) 84%, var(--color-text-secondary));
+}
+
 .agentText {
   line-height: 1.72;
   white-space: pre-wrap;
@@ -517,165 +522,267 @@ button.imageAttachment {
   font: inherit;
 }
 
-.activityGroup {
-  overflow: clip;
+.processBlock {
+  min-width: 0;
 }
 
-.activityGroupHeader {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+.processHeader {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 36px;
-  padding: 0;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% + 16px);
+  min-height: 28px;
+  padding: 4px 8px;
+  margin-inline-start: -8px;
   border: 0;
-  color: var(--color-text-secondary);
+  border-radius: 8px;
+  color: var(--color-text-tertiary);
   background: transparent;
   font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.activityGroupHeader > span:first-child {
-  color: var(--color-text-tertiary);
   font-size: 13px;
   font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
-.activityGroupHeader:disabled {
+.processHeader:hover:not(:disabled) {
+  color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
+}
+
+.processHeader:focus-visible {
+  color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
+  outline: 1px solid var(--color-divider-strong);
+  outline-offset: -1px;
+}
+
+.processHeader:disabled {
   cursor: default;
 }
 
-.activityGroupLoadState {
-  color: var(--color-text-tertiary);
+.processSummaryText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.activityGroupLoadState::before {
-  content: " · ";
+.processSummaryShimmer {
+  background-image: linear-gradient(
+    105deg,
+    var(--color-text-tertiary) 0%,
+    var(--color-text-tertiary) 36%,
+    var(--color-text-primary) 50%,
+    var(--color-text-tertiary) 64%,
+    var(--color-text-tertiary) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: process-text-shimmer 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.activityGroupLoadState[data-status="error"] {
+@keyframes process-text-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.processTicker {
+  position: relative;
+  display: inline-grid;
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  align-items: center;
+}
+
+.processTicker > span {
+  grid-area: 1 / 1;
+}
+
+.processTickerExiting {
+  pointer-events: none;
+  animation: process-ticker-out 180ms var(--ease-standard) forwards;
+}
+
+.processTickerEntering {
+  animation: process-ticker-in 180ms var(--ease-spring) forwards;
+}
+
+@keyframes process-ticker-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes process-ticker-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.processErrorIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
   color: var(--color-status-danger);
 }
 
-.activityGroupChevron,
-.activityGroupHeader > span:last-child {
+.processDiffStats {
   display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.processErrorBadge {
+  flex: none;
+  color: var(--color-status-danger);
+  white-space: nowrap;
+}
+
+.processDuration {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.processLoadState {
+  flex: none;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+
+.processLoadState::before {
+  content: " · ";
+}
+
+.processLoadState[data-status="error"] {
+  color: var(--color-status-danger);
+}
+
+.processChevron {
+  display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   color: var(--color-text-tertiary);
   transition:
-    transform var(--duration-panel) var(--ease-standard),
+    transform var(--duration-panel) var(--ease-spring),
     color var(--duration-fast) var(--ease-standard);
 }
 
-.activityGroupHeader:hover > span:first-child,
-.activityGroupHeader:hover .activityGroupChevron {
+.processHeader:hover:not(:disabled) .processChevron {
   color: var(--color-text-secondary);
+  transform: translateX(1.5px);
 }
 
-.activityGroupHeader::after {
-  height: 1px;
-  background: var(--color-divider-subtle);
-  content: "";
-}
-
-.activityGroup[data-status="failed"] .activityGroupHeader {
-  color: var(--color-status-danger);
-}
-
-.activityGroup[data-expanded="true"] .activityGroupHeader > span:last-child {
+.processBlock[data-expanded="true"] .processChevron,
+.processBlock[data-expanded="true"] .processHeader:hover:not(:disabled) .processChevron {
   transform: rotate(90deg);
 }
 
-.activityGroupSize {
+.processSize {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--duration-panel) var(--ease-standard);
+  transition: grid-template-rows 170ms var(--ease-standard);
 }
 
-.activityGroup[data-expanded="true"] .activityGroupSize {
+.processBlock[data-expanded="true"] .processSize {
   grid-template-rows: 1fr;
+  transition: grid-template-rows 200ms var(--ease-spring);
 }
 
-.activityGroupClip {
+.processClip {
   min-height: 0;
   overflow: clip;
 }
 
-.activityGroupContent {
+.processPanel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-  padding: var(--space-2) 0 0 var(--space-2);
+  gap: 2px;
+  padding: 6px 10px;
+  margin-top: 6px;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-low);
   opacity: 0;
-  transition: opacity 140ms ease;
+  transform: translateY(-3px);
+  transition:
+    opacity 80ms var(--ease-standard),
+    transform 80ms var(--ease-standard),
+    visibility 0s linear 80ms;
   visibility: hidden;
 }
 
-.activityGroupContent[data-visible="true"] {
+.processPanel[data-visible="true"] {
   opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 120ms var(--ease-standard),
+    transform 120ms var(--ease-spring),
+    visibility 0s;
   visibility: visible;
 }
 
-.activityStep {
-  --marker-top: 16px;
-  position: relative;
+.processStep {
   min-width: 0;
-  padding-inline-start: 28px;
 }
 
-.activityStep:not(:last-child)::before {
-  position: absolute;
-  inset-block: var(--marker-top) calc(-1 * var(--marker-top) - var(--space-1));
-  inset-inline-start: 8px;
-  width: 1px;
-  background: var(--color-divider-strong);
-  content: "";
+.activityStepIcon {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
 }
 
-.stepMarker {
-  position: absolute;
-  top: calc(var(--marker-top) - 2.5px);
-  inset-inline-start: 6px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--color-divider-strong);
-  box-shadow: 0 0 0 4px var(--color-content-bg);
-}
-
-.stepMarker:not(:empty) {
-  display: grid;
-  place-items: center;
-  top: calc(var(--marker-top) - 8px);
-  inset-inline-start: 0;
-  width: 17px;
-  height: 17px;
+.thinkingRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 6px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--color-text-secondary);
-  background: var(--color-surface-low);
-}
-
-.activityStep .agentMessage {
-  padding-block: var(--space-1) var(--space-2);
-  overflow-wrap: anywhere;
-}
-
-.activityStep[data-current="true"] > .stepMarker {
-  top: calc(var(--marker-top) - 7px);
-  inset-inline-start: 1.5px;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--color-spinner-track);
-  border-top-color: var(--color-status-progress);
-  border-right-color: var(--color-status-progress);
-  background: var(--color-content-bg);
-  animation: activity-running 1s linear infinite;
-}
-
-@keyframes activity-running {
-  to { transform: rotate(360deg); }
 }
 
 .activityImages {
@@ -729,15 +836,20 @@ button.imageAttachment {
   justify-self: start;
   padding: var(--space-1) var(--space-2);
   border: 0;
+  border-radius: var(--radius-xs);
   color: var(--color-text-tertiary);
   background: transparent;
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .activityGroupLoadMore:hover:not(:disabled) {
   color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
 }
 
 .activityGroupLoadMore:disabled {
@@ -746,9 +858,7 @@ button.imageAttachment {
 }
 
 .activityDisclosure[data-command-item-id] {
-  padding-inline: var(--space-2);
-  margin-inline: calc(-1 * var(--space-2));
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
@@ -756,37 +866,42 @@ button.imageAttachment {
   background: var(--color-fill-subtle);
 }
 
-.thinking {
-  padding: 6px 0;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--color-text-secondary);
-}
-
 .activityRowHeader {
   display: grid;
-  grid-template-columns: minmax(0, auto) auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 0 8px;
   width: 100%;
-  min-height: 32px;
-  padding: 6px 0;
+  min-height: 30px;
+  padding: 5px 6px;
   border: 0;
+  border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   background: transparent;
   font: inherit;
   font-size: 13px;
   line-height: 20px;
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 button.activityRowHeader {
   cursor: pointer;
 }
 
+button.activityRowHeader:hover {
+  color: var(--color-text-primary);
+  background: var(--color-fill-subtle);
+}
+
 .activityDisclosure[data-status="failed"] > .activityRowHeader,
+.activityDisclosure[data-status="failed"] > .activityRowHeader .activityStepIcon,
 .activityLine[data-status="failed"],
-.fileChangeRow[data-status="failed"] {
+.activityLine[data-status="failed"] .activityStepIcon,
+.fileChangeRow[data-status="failed"],
+.fileChangeRow[data-status="failed"] .activityStepIcon {
   color: var(--color-status-danger);
 }
 
@@ -827,16 +942,13 @@ button.activityRowHeader {
 
 .activityRowChevron {
   display: inline-flex;
+  height: 20px;
   align-items: center;
   justify-content: center;
   color: var(--color-text-tertiary);
   transition:
-    transform var(--duration-panel) var(--ease-standard),
+    transform var(--duration-panel) var(--ease-spring),
     color var(--duration-fast) var(--ease-standard);
-}
-
-button.activityRowHeader:hover {
-  color: var(--color-text-primary);
 }
 
 button.activityRowHeader:hover .activityRowChevron {
@@ -848,23 +960,26 @@ button.activityRowHeader:hover .activityRowChevron {
 }
 
 .activityDescription {
+  align-self: center;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  overflow: hidden;
+  font-size: 11.5px;
   white-space: nowrap;
+}
+
+.activityFailureDetail {
+  grid-column: 2 / -1;
+  margin-top: 2px;
+  color: var(--color-status-danger);
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.activityDisclosure[data-status="inProgress"] > .activityRowHeader:has(.activityDescription) {
-  grid-template-columns: minmax(0, auto) auto max-content;
-  justify-content: start;
-}
-
-.activityDisclosure[data-status="failed"] > .activityRowHeader .activityDescription {
-  grid-column: 1 / -1;
-}
-
-.activityDisclosure[data-expanded="true"][data-status="failed"] > .activityRowHeader .activityDescription {
+.activityDisclosure[data-expanded="true"] > .activityRowHeader .activityFailureDetail {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -872,11 +987,12 @@ button.activityRowHeader:hover .activityRowChevron {
 .activityDetailSize {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--duration-panel) var(--ease-standard);
+  transition: grid-template-rows 170ms var(--ease-standard);
 }
 
 .activityDisclosure[data-expanded="true"] > .activityDetailSize {
   grid-template-rows: 1fr;
+  transition: grid-template-rows 200ms var(--ease-spring);
 }
 
 .activityDetailClip {
@@ -888,16 +1004,25 @@ button.activityRowHeader:hover .activityRowChevron {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  padding: 6px 8px 8px 30px;
   color: var(--color-text-secondary);
   font-size: 13px;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transform: translateY(-2px);
+  transition:
+    opacity 80ms var(--ease-standard),
+    transform 80ms var(--ease-standard),
+    visibility 0s linear 80ms;
   visibility: hidden;
 }
 
 .activityDetail[data-visible="true"] {
   opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 120ms var(--ease-standard),
+    transform 120ms var(--ease-spring),
+    visibility 0s;
   visibility: visible;
 }
 
@@ -953,18 +1078,29 @@ button.activityRowHeader:hover .activityRowChevron {
 }
 
 .activityLine {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  min-height: 32px;
-  padding: 6px 0;
+  min-height: 30px;
+  padding: 5px 6px;
   overflow: hidden;
   border: 0;
+  border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   background: transparent;
   font: inherit;
   font-size: 13px;
   line-height: 20px;
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.activityLineText {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -973,29 +1109,44 @@ button.activityLine {
   cursor: pointer;
 }
 
+button.activityLine:hover {
+  color: var(--color-text-primary);
+  background: var(--color-fill-subtle);
+}
+
 .fileChanges {
   display: grid;
-  gap: var(--space-1);
+  gap: 2px;
 }
 
 .fileChangeRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-3);
+  gap: 8px;
   width: 100%;
-  min-height: 32px;
-  padding: 0;
+  min-height: 30px;
+  padding: 5px 6px;
   border: 0;
+  border-radius: var(--radius-xs);
   color: var(--color-text-secondary);
   background: transparent;
   font: inherit;
   font-size: 13px;
+  line-height: 20px;
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 button.fileChangeRow {
   cursor: pointer;
+}
+
+button.fileChangeRow:hover {
+  color: var(--color-text-primary);
+  background: var(--color-fill-subtle);
 }
 
 .fileChangeTitle {
@@ -1021,9 +1172,22 @@ button.fileChangeRow {
 }
 
 .fileChangeStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--color-text-tertiary);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fileChangeAdd {
+  color: var(--color-status-success);
+}
+
+.fileChangeRemove {
+  color: var(--color-status-danger);
 }
 
 .timeline {
@@ -1219,14 +1383,11 @@ button.fileChangeRow {
 }
 
 @media (pointer: coarse) {
-  .activityStep {
-    --marker-top: 22px;
-  }
-
-  .activityGroupHeader,
+  .processHeader,
   .activityRowHeader,
   .activityGroupLoadMore,
-  .activityLine {
+  .activityLine,
+  .fileChangeRow {
     min-height: 44px;
   }
 
@@ -1236,14 +1397,33 @@ button.fileChangeRow {
   }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .processHeader:hover:not(:disabled),
+  .processHeader:focus-visible,
+  button.activityRowHeader:hover,
+  button.activityLine:hover,
+  button.fileChangeRow:hover,
+  .activityGroupLoadMore:hover:not(:disabled) {
+    background: var(--color-surface-low);
+  }
+
+  .processPanel {
+    border-color: var(--color-divider-strong);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .jumpToBottom,
-  .activityGroupHeader > span:last-child,
-  .activityGroupSize,
-  .activityGroupContent,
+  .processHeader,
+  .processChevron,
+  .processSize,
+  .processPanel,
+  .activityRowHeader,
   .activityRowChevron,
   .activityDetailSize,
   .activityDetail,
+  .activityLine,
+  .fileChangeRow,
   .userShellChevron,
   .userShellOutputSize,
   .userShellOutput,
@@ -1254,11 +1434,21 @@ button.fileChangeRow {
   }
 
   .jumpToBottom,
-  .activityStep[data-current="true"] > .stepMarker,
+  .processTickerExiting,
+  .processTickerEntering,
   .activityImage img,
   .activityImage > span[role="status"],
   .imageAttachmentLoading,
   .imageAttachmentFadeIn {
     animation: none;
+  }
+
+  .processSummaryShimmer {
+    animation: none;
+    background-image: none;
+    background-clip: border-box;
+    -webkit-background-clip: border-box;
+    color: var(--color-text-secondary);
+    -webkit-text-fill-color: currentColor;
   }
 }

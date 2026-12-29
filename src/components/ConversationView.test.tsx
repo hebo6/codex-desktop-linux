@@ -355,7 +355,7 @@ describe("ConversationView", () => {
       }} />,
     );
     expect(screen.queryByText("工作区检查完成")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: /调用了 1 个工具/u }));
     const output = await screen.findByRole("button", { name: "工具结果 · check_workspace" });
     fireEvent.click(output);
     await waitFor(() => expect(screen.getByText("工作区检查完成")).toBeVisible());
@@ -405,7 +405,7 @@ describe("ConversationView", () => {
     expect(screen.getByText("已经完成检查")).toBeVisible();
     expect(screen.queryByText("pnpm test")).not.toBeInTheDocument();
     expect(screen.queryByText(/展开.*详细过程/u)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: /查看处理过程/u }));
     expect(onLoadTurnItemPage).toHaveBeenCalledWith("turn-1");
 
     const partialTurn = {
@@ -429,7 +429,7 @@ describe("ConversationView", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /已运行/u }))
+      expect(screen.getByRole("button", { name: /运行了 1 条命令/u }))
         .toHaveAttribute("aria-expanded", "true");
     });
     await waitFor(() => expect(screen.getByText("运行了 pnpm test")).toBeVisible());
@@ -452,7 +452,7 @@ describe("ConversationView", () => {
 
     expect(screen.queryByRole("button", { name: /加载更多活动/u }))
       .not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /已运行/u }))
+    expect(screen.getAllByRole("button", { name: /执行了 1 项操作|完成了/u })[0])
       .toHaveAttribute("aria-expanded", "true");
 
     rerender(
@@ -464,8 +464,8 @@ describe("ConversationView", () => {
         }}
       />,
     );
-    expect(screen.queryByRole("button", { name: /已运行/u }))
-      .not.toBeInTheDocument();
+    expect(document.querySelector("[data-activity-group]"))
+      .toBeNull();
   });
 
   it("加载回合详情时只展开承载入口的活动组", async () => {
@@ -504,7 +504,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    const collapsedGroups = screen.getAllByRole("button", { name: /已运行/u });
+    const collapsedGroups = screen.getAllByRole("button", { name: "已思考" });
     expect(collapsedGroups).toHaveLength(2);
     fireEvent.click(collapsedGroups[0]!);
     expect(onLoadTurnItemPage).toHaveBeenCalledWith("turn-1");
@@ -528,7 +528,7 @@ describe("ConversationView", () => {
     );
 
     await waitFor(() => {
-      const groups = screen.getAllByRole("button", { name: /已运行/u });
+      const groups = screen.getAllByRole("button", { name: "已思考" });
       expect(groups[0]).toHaveAttribute("aria-expanded", "true");
       expect(groups[1]).toHaveAttribute("aria-expanded", "false");
     });
@@ -558,7 +558,7 @@ describe("ConversationView", () => {
     );
 
     const loadingGroup = screen.getByRole("button", {
-      name: /已运行.*正在加载/u,
+      name: /查看处理过程.*正在加载/u,
     });
     expect(loadingGroup).toBeDisabled();
     expect(loadingGroup).toHaveAttribute("aria-busy", "true");
@@ -578,7 +578,7 @@ describe("ConversationView", () => {
     );
 
     const failedGroup = screen.getByRole("button", {
-      name: /已运行.*加载失败，点击重试/u,
+      name: /查看处理过程.*加载失败，点击重试/u,
     });
     expect(failedGroup).toBeEnabled();
     fireEvent.click(failedGroup);
@@ -637,7 +637,6 @@ describe("ConversationView", () => {
       ],
     };
     render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
     expect(await screen.findAllByText(/无法加载可视化/u)).toHaveLength(2);
     await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
   });
@@ -961,7 +960,7 @@ describe("ConversationView", () => {
     expect(readRpc).not.toHaveBeenCalled();
 
     // 展开外层活动组后，图片生成详情仍处于折叠状态，依然不得提前请求
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: /生成了 2 张图片/u }));
     const disclosures = await screen.findAllByRole("button", {
       name: /图片生成/u,
     });
@@ -1006,11 +1005,15 @@ describe("ConversationView", () => {
       />,
     );
 
-    const activityGroups = screen.getAllByRole("button", { name: /已运行/u });
-    expect(activityGroups).toHaveLength(1);
+    const activityGroups = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
+    );
+    expect(activityGroups).toHaveLength(2);
     expect(getComputedStyle(activityGroups[0]!).position).toBe("static");
     expect(screen.getByText("已经完成检查")).toBeVisible();
-    expect(screen.queryByText("我会先检查关键路径")).not.toBeInTheDocument();
+    // 进度说明正文直出，不折叠在过程块内
+    expect(screen.getByText("我会先检查关键路径")).toBeVisible();
+    expect(screen.getByText("我会先检查关键路径").closest("[data-commentary]")).not.toBeNull();
     for (const activityGroup of activityGroups) {
       expect(activityGroup).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(activityGroup);
@@ -1117,7 +1120,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: /完成了 3 项操作/u }));
     const semanticCommand = await screen.findByRole("button", {
       name: "读取了 App.tsx · 搜索了 expanded · src",
     });
@@ -1166,8 +1169,13 @@ describe("ConversationView", () => {
     };
     render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
 
+    // 运行中过程块默认折叠，头部展示活跃动作
+    const groupHeader = screen.getByRole("button", { name: /正在搜索 title/u });
+    expect(groupHeader).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(groupHeader);
+
+    await waitFor(() => expect(screen.getByText("读取 readme · 失败")).toBeVisible());
     expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
-    expect(screen.getByText("读取 readme · 失败")).toBeVisible();
     expect(screen.getByText("退出码 2 · 未找到文件")).toBeVisible();
     expect(screen.getByText("读取 readme · 已取消")).toBeVisible();
     expect(screen.getByText("读取了 readme")).toBeVisible();
@@ -1206,7 +1214,7 @@ describe("ConversationView", () => {
     expect(document.querySelectorAll("[data-activity-group]")).toHaveLength(2);
   });
 
-  it("空思考只在活动末尾暂时出现，进度说明与有标题的思考分隔同类操作", () => {
+  it("空思考只在活动末尾暂时出现，进度说明与有标题的思考分隔同类操作", async () => {
     const read: Command = {
       type: "commandExecution", id: "a", status: "completed", command: "cat a", cwd: "/workspace",
       commandActions: [{ type: "read", name: "a", path: "/workspace/a", command: "cat a" }],
@@ -1223,10 +1231,19 @@ describe("ConversationView", () => {
       ],
     };
     const { rerender } = render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
-    expect(screen.getAllByText("读取了 a")).toHaveLength(3);
+    // 进度说明直出，分隔前后两个过程块
     expect(screen.getByText("先检查输入框")).toBeVisible();
-    expect(screen.getByText("确认菜单入口")).toBeVisible();
-    expect(screen.getByText("正在思考")).toBeVisible();
+    const groups = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
+    );
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toHaveAccessibleName(/读取了 1 个文件/u);
+    expect(groups[1]).toHaveAccessibleName(/正在思考/u);
+    fireEvent.click(groups[0]!);
+    fireEvent.click(groups[1]!);
+    await waitFor(() => expect(screen.getByText("确认菜单入口")).toBeVisible());
+    expect(screen.getAllByText("读取了 a")).toHaveLength(3);
+    expect(screen.getAllByText("正在思考").length).toBeGreaterThanOrEqual(1);
     rerender(<ConversationView restoredThread={{
       ...RESTORED,
       turns: [{ ...turn, status: "completed", items: [turn.items.at(-1)!] }],
@@ -1242,7 +1259,8 @@ describe("ConversationView", () => {
     };
     const turn: ThreadTurn = { ...TURN, items: [read], status: "inProgress" };
     const { rerender } = render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
-    const trigger = screen.getByRole("button", { name: "读取了 a" });
+    fireEvent.click(screen.getByRole("button", { name: /读取了 1 个文件/u }));
+    const trigger = await screen.findByRole("button", { name: "读取了 a" });
     fireEvent.click(trigger);
     await waitFor(() => expect(screen.getByText("已展开内容")).toBeVisible());
     rerender(<ConversationView restoredThread={{
@@ -1251,7 +1269,7 @@ describe("ConversationView", () => {
     }} />);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("已展开内容")).toBeVisible();
-    expect(screen.getByText("读取了 1 个文件")).toBeVisible();
+    expect(within(trigger.closest("[data-activity-group]")!).getByRole("button", { name: "读取了 1 个文件" })).toBeVisible();
   });
 
   it("连续图片在活动组展开时读取服务器文件，保留路径中的特殊字符并阻止自动加载外部地址", async () => {
@@ -1284,7 +1302,7 @@ describe("ConversationView", () => {
       </MarkdownFileContext>,
     );
     expect(client.readFile).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: /查看了 2 张图片/u }));
     const group = await screen.findByRole("button", { name: "查看了 2 张图片" });
     expect(group).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(await screen.findByRole("button", { name: "查看图片：ui#1.png" }));
@@ -1354,7 +1372,9 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.getAllByRole("button", { name: /已运行/u })).toHaveLength(2);
+    expect(document.querySelectorAll("[data-activity-group]")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "已思考" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "运行了 1 条命令" })).toBeVisible();
     const shellHeader = screen.getByRole("button", {
       name: "pnpm test -- --runInBand，已完成 · 1.5 秒",
     });
@@ -1493,7 +1513,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: "思考了 1.0s" }));
     await waitFor(() => expect(screen.getByText("仅有摘要")).toBeVisible());
     expect(screen.queryByRole("button", { name: "短摘要" })).not.toBeInTheDocument();
     const summaryOnly = await screen.findByRole("button", { name: "仅有摘要" });
@@ -1574,7 +1594,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(screen.getByRole("button", { name: /更新了 5 个文件/u }));
     const added = await screen.findByRole("button", { name: "Added src/new.ts +2" });
     expect(added).not.toHaveAttribute("aria-expanded");
     expect(screen.getByRole("button", {
@@ -1591,12 +1611,16 @@ describe("ConversationView", () => {
     expect(onOpenDiff).toHaveBeenCalledWith("src/to.ts", movedDiff);
   });
 
-  it("最终回答开始时自动折叠已工作活动组", async () => {
+  it("运行中过程块默认折叠，最终回答开始时平滑封口且不强行收起用户手动展开的块", async () => {
     const runningTurn = {
       ...TURN,
       completedAt: null,
       items: TURN.items.filter(
-        (item) => item.type !== "agentMessage" || item.phase !== "final_answer",
+        (item) =>
+          (item.type !== "agentMessage" || item.phase !== "final_answer") &&
+          item.type !== "enteredReviewMode" &&
+          item.type !== "exitedReviewMode" &&
+          item.type !== "contextCompaction",
       ),
       status: "inProgress" as const,
     };
@@ -1611,9 +1635,20 @@ describe("ConversationView", () => {
       />,
     );
 
-    for (const activityGroup of screen.getAllByRole("button", { name: /正在运行/u })) {
-      expect(activityGroup).toHaveAttribute("aria-expanded", "true");
-    }
+    const headers = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
+    );
+    expect(headers).toHaveLength(2);
+    // 默认折叠，即使处于运行中
+    expect(headers[0]).toHaveAttribute("aria-expanded", "false");
+    expect(headers[1]).toHaveAttribute("aria-expanded", "false");
+    expect(headers[1]).toHaveAttribute("data-running", "true");
+    // 进度说明正文直出
+    expect(screen.getByText("我会先检查关键路径")).toBeVisible();
+
+    // 用户手动展开第一个过程块
+    fireEvent.click(headers[0]!);
+    expect(headers[0]).toHaveAttribute("aria-expanded", "true");
 
     const finalAnswerTurn = {
       ...runningTurn,
@@ -1625,19 +1660,18 @@ describe("ConversationView", () => {
       />,
     );
 
-    await waitFor(() => {
-      for (const activityGroup of screen.getAllByRole("button", { name: /已运行/u })) {
-        expect(activityGroup).toHaveAttribute("aria-expanded", "false");
-      }
-    });
-    expect(screen.getByText("已经完成检查")).toBeVisible();
-    await waitFor(() =>
-      expect(screen.queryByText("我会先检查关键路径")).not.toBeInTheDocument(),
+    const updatedHeaders = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
     );
+    // 用户手动展开的块保持展开；未展开的块封口为静态摘要
+    expect(updatedHeaders[0]).toHaveAttribute("aria-expanded", "true");
+    expect(updatedHeaders[1]).toHaveAttribute("aria-expanded", "false");
+    expect(updatedHeaders[1]).not.toHaveAttribute("data-running");
+    expect(screen.getByText("已经完成检查")).toBeVisible();
   });
 
   it.each(["最终回答", "回合完成"] as const)(
-    "最终回答后新增活动独立展开和计时，直到下一次%s才折叠",
+    "最终回答后新增过程块独立计时，直到下一次%s才封口为静态摘要",
     async (ending) => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-09-25T10:00:00Z"));
@@ -1645,7 +1679,7 @@ describe("ConversationView", () => {
         id: "turn-resumed-work",
         items: [
           { id: "user-resumed-work", type: "userMessage", content: [{ type: "text", text: "检查项目" }] },
-          { id: "progress-before-answer", type: "agentMessage", phase: "commentary", text: "检查已完成" },
+          { id: "reasoning-before-answer", type: "reasoning", summary: ["检查已完成"] },
           { id: "first-answer", type: "agentMessage", phase: "final_answer", text: "第一阶段结果" },
         ],
         itemsView: "full",
@@ -1655,7 +1689,7 @@ describe("ConversationView", () => {
       const { rerender } = render(
         <ConversationView restoredThread={{ ...RESTORED, turns: [answeringTurn] }} />,
       );
-      const previousGroup = screen.getByRole("button", { name: "已运行 5.0 秒" });
+      const previousGroup = screen.getByRole("button", { name: "思考了 5.0s" });
       expect(previousGroup).toHaveAttribute("aria-expanded", "false");
 
       await act(() => vi.advanceTimersByTimeAsync(1_000));
@@ -1663,23 +1697,21 @@ describe("ConversationView", () => {
         ...answeringTurn,
         items: [
           ...answeringTurn.items,
-          { id: "progress-after-answer", type: "agentMessage", phase: "commentary", text: "继续验证结果" },
+          { id: "reasoning-after-answer", type: "reasoning", summary: ["继续验证结果"] },
         ],
       } satisfies ThreadTurn;
       rerender(
         <ConversationView restoredThread={{ ...RESTORED, turns: [resumedTurn] }} />,
       );
 
-      const resumedGroup = screen.getByRole("button", { name: "正在运行 6 秒" });
-      expect(resumedGroup).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText("继续验证结果")).toBeVisible();
+      const resumedGroup = screen.getByRole("button", { name: /正在思考/u });
+      expect(resumedGroup).toHaveAttribute("aria-expanded", "false");
+      expect(resumedGroup).toHaveAttribute("data-running", "true");
       expect(previousGroup).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByText("检查已完成")).not.toBeInTheDocument();
       expect(screen.getByText("第一阶段结果")).toBeVisible();
 
       await act(() => vi.advanceTimersByTimeAsync(1_000));
-      expect(resumedGroup).toHaveAccessibleName("正在运行 7 秒");
-      expect(previousGroup).toHaveAccessibleName("已运行 5.0 秒");
+      expect(resumedGroup).toHaveAccessibleName(/正在思考.*1s/u);
 
       const finishedTurn: ThreadTurn = ending === "最终回答"
         ? {
@@ -1695,10 +1727,8 @@ describe("ConversationView", () => {
       );
 
       expect(resumedGroup).toHaveAttribute("aria-expanded", "false");
-      expect(resumedGroup).toHaveAccessibleName("已运行 7.0 秒");
-      await act(() => vi.advanceTimersByTimeAsync(1_000));
-      expect(screen.queryByText("继续验证结果")).not.toBeInTheDocument();
-      expect(resumedGroup).toHaveAccessibleName("已运行 7.0 秒");
+      expect(resumedGroup).not.toHaveAttribute("data-running");
+      expect(resumedGroup).toHaveAccessibleName("已思考");
       expect(screen.getByText("第一阶段结果")).toBeVisible();
       if (ending === "最终回答") {
         expect(screen.getByText("验证结束")).toBeVisible();
@@ -1706,7 +1736,7 @@ describe("ConversationView", () => {
     },
   );
 
-  it("恢复最终回答后的空思考占位，工具到达后保留新活动组及用户收起选择", async () => {
+  it("恢复最终回答后的空思考占位，工具到达后切换为动作摘要并尊重用户展开选择", async () => {
     const thinkingTurn = {
       id: "turn-thinking-after-answer",
       items: [
@@ -1722,10 +1752,9 @@ describe("ConversationView", () => {
       <ConversationView restoredThread={{ ...RESTORED, turns: [thinkingTurn] }} />,
     );
 
-    const group = screen.getByRole("button", { name: "正在运行" });
-    expect(group).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getAllByText("正在思考")).toHaveLength(1);
-    expect(screen.getByText("正在思考")).toBeVisible();
+    const group = screen.getByRole("button", { name: "正在思考" });
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(group).toHaveAttribute("data-running", "true");
     expect(screen.getByText("阶段结果已发送")).toBeVisible();
 
     const commandTurn = {
@@ -1746,13 +1775,16 @@ describe("ConversationView", () => {
       <ConversationView restoredThread={{ ...RESTORED, turns: [commandTurn] }} />,
     );
 
-    expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
-    expect(group).toHaveAccessibleName("1 个命令正在运行");
+    expect(group).toHaveAccessibleName("正在运行 pnpm test");
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(group);
     expect(group).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("正在运行 pnpm test")).toBeVisible();
+    await waitFor(() => expect(screen.getByText("正在运行 pnpm test", { selector: "[data-activity-title]" })).toBeVisible());
+    expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
+
     fireEvent.click(group);
     expect(group).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(screen.queryByText("正在运行 pnpm test")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("正在运行 pnpm test", { selector: "[data-activity-title]" })).not.toBeInTheDocument());
 
     rerender(
       <ConversationView restoredThread={{
@@ -1765,11 +1797,11 @@ describe("ConversationView", () => {
         }],
       }} />,
     );
-    expect(group).toHaveAccessibleName("正在运行");
+    expect(group).toHaveAccessibleName("运行了 1 条命令");
     expect(group).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("最终回答开始时自动折叠仍有运行中命令的活动组", async () => {
+  it("最终回答开始时仍有运行中命令的过程块保留运行中命令计数且不标为已完成", async () => {
     const runningTurn = {
       id: "turn-running-command-collapse",
       items: [
@@ -1802,9 +1834,9 @@ describe("ConversationView", () => {
       />,
     );
     const activityGroup = screen.getByRole("button", {
-      name: "1 个命令正在运行",
+      name: "正在运行 pnpm test",
     });
-    expect(activityGroup).toHaveAttribute("aria-expanded", "true");
+    expect(activityGroup).toHaveAttribute("aria-expanded", "false");
 
     const answeringTurn = {
       ...runningTurn,
@@ -1824,15 +1856,12 @@ describe("ConversationView", () => {
       />,
     );
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", {
-        name: "1 个命令正在运行",
-      })).toHaveAttribute("aria-expanded", "false")
-    );
+    const sealedGroup = screen.getByRole("button", {
+      name: "1 个命令正在运行",
+    });
+    expect(sealedGroup).toHaveAttribute("aria-expanded", "false");
+    expect(sealedGroup).toHaveAttribute("data-running", "true");
     expect(screen.getByText("命令仍在后台运行")).toBeVisible();
-    await waitFor(() =>
-      expect(screen.queryByText("等待命令完成")).not.toBeInTheDocument()
-    );
   });
 
   it.each(["按钮", "滚轮", "键盘", "触摸惯性", "滚动条", "异步回答"])("最终回答开始时暂停，通过%s回到底部后继续跟随回答和工具执行", async (resumeWith) => {
@@ -2023,7 +2052,7 @@ describe("ConversationView", () => {
     act(() => contentResize?.());
     expect(scroller.scrollTop).toBe(800);
     expect(scroller.querySelector("[data-activity-group]"))
-      .toHaveAttribute("data-expanded", "true");
+      .toHaveAttribute("data-expanded", "false");
 
     const answeringTurn = {
       ...runningTurn,
@@ -2038,6 +2067,8 @@ describe("ConversationView", () => {
         },
       ],
     } satisfies ThreadTurn;
+    contentHeight = 500;
+    finalAnswerDocumentTop = 400;
     rerender(
       <ConversationView
         restoredThread={{ ...RESTORED, turns: [answeringTurn] }}
@@ -2052,10 +2083,8 @@ describe("ConversationView", () => {
     expect(screen.queryByRole("button", { name: "回到底部" }))
       .not.toBeInTheDocument();
 
-    contentHeight = 500;
-    finalAnswerDocumentTop = 400;
     act(() => contentResize?.());
-    // 活动收起后的原生滚动事件只能更新底部位置，不能恢复跟随
+    // 原生滚动事件只能更新底部位置，不能恢复跟随
     fireEvent.scroll(scroller);
 
     await waitFor(() => expect(question?.getBoundingClientRect().top).toBe(52));
@@ -2338,7 +2367,7 @@ describe("ConversationView", () => {
     scroller.scrollTop = 800;
     fireEvent.scroll(scroller);
 
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]")[1]!);
     scrollHeight = 1_400;
     contentDocumentBottom = 1_200;
     act(() => contentResize());
@@ -2373,7 +2402,7 @@ describe("ConversationView", () => {
     scroller.scrollTop = 800;
     fireEvent.scroll(scroller);
 
-    fireEvent.click(screen.getByRole("button", { name: /已运行/u }));
+    fireEvent.click(document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]")[1]!);
     scrollHeight = 1_080;
     contentDocumentBottom = 950;
     act(() => contentResize());
@@ -2416,6 +2445,12 @@ describe("ConversationView", () => {
         scrollHeight: { configurable: true, get: () => scrollHeight },
       });
       act(() => vi.advanceTimersByTime(20));
+      expect(scroller.scrollTop).toBe(800);
+
+      // 先展开默认折叠的运行中过程块，再回到自动跟随状态测试展开内部单项
+      fireEvent.click(document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!);
+      act(() => vi.advanceTimersByTime(270));
+      fireEvent.wheel(scroller, { deltaY: 1 });
       expect(scroller.scrollTop).toBe(800);
 
       const header = screen.getByRole("button", {
@@ -2975,7 +3010,9 @@ describe("ConversationView", () => {
       };
       updateTurn(turn);
       const group = scroller.querySelector<HTMLElement>("[data-activity-group]")!;
-      const header = within(group).getByRole("button", { name: "正在运行" });
+      const header = group.querySelector<HTMLButtonElement>("[data-activity-group-header]")!;
+      // 运行中过程块默认折叠；手动展开以进入收起测试场景
+      fireEvent.click(header);
       const floor = scroller.querySelector<HTMLElement>(
         '[data-running-turn-floor="true"]',
       )!;
@@ -3022,7 +3059,9 @@ describe("ConversationView", () => {
             ...(detail === "思考详情" ? { content: ["详细检查过程"] } : {}),
           };
       const view = setup({ activity, contentHeight: 1_182 });
-      act(() => vi.advanceTimersByTime(20));
+      act(() => vi.advanceTimersByTime(270));
+      // 展开外层后重新在底部恢复自动跟随，再测试内部单项展开与收起
+      fireEvent.wheel(view.scroller, { deltaY: 1 });
       const itemHeader = within(view.group).getByRole("button", {
         name: detail === "命令输出" ? "运行了 pnpm test" : label,
       });
@@ -3233,7 +3272,6 @@ describe("ConversationView", () => {
       act(() => observer.deliver());
       notify(scroller.querySelector("[data-conversation-list]")!);
       act(() => vi.advanceTimersByTime(270));
-      expect(group).toHaveAttribute("data-content-mounted", "false");
       expect(floor).toHaveStyle({ minHeight: "1548px" });
       expect(scroller.scrollTop).toBe(948);
     });
@@ -3318,7 +3356,6 @@ describe("ConversationView", () => {
       layout.contentHeight = 1_100;
       notify(scroller.querySelector("[data-conversation-list]")!);
       act(() => vi.advanceTimersByTime(270));
-      expect(group).toHaveAttribute("data-content-mounted", "false");
       const pausedTop = scroller.scrollTop;
 
       layout.contentHeight = 1_800;
@@ -3342,7 +3379,8 @@ describe("ConversationView", () => {
           content: ["较长的思考详情"],
         },
       });
-      act(() => vi.advanceTimersByTime(20));
+      act(() => vi.advanceTimersByTime(270));
+      fireEvent.wheel(scroller, { deltaY: 1 });
       const itemHeader = within(group).getByRole("button", { name: "查看详细过程" });
       const item = itemHeader.closest<HTMLElement>("section")!;
       fireEvent.click(itemHeader);
@@ -3498,7 +3536,16 @@ describe("ConversationView", () => {
 
     it("最终回答暂停跟随后手动重新展开再收起，触底后恢复跟随", async () => {
       const { floor, group, header, layout, notify, scroller, turn, updateTurn } = setup();
-      await finishAnimationFrame();
+      await waitFor(() =>
+        expect(group.querySelector("[data-visible]"))
+          .toHaveAttribute("data-visible", "true")
+      );
+      // 先收起并恢复自动跟随，再模拟最终回答到达
+      fireEvent.click(header);
+      layout.groupHeight = 36;
+      layout.contentHeight = 1_100;
+      notify(group);
+      await waitFor(() => expect(group).toHaveAttribute("data-content-mounted", "false"));
       const finalAnswer = {
         id: "final-reopened-collapse",
         phase: "final_answer" as const,
@@ -3506,9 +3553,6 @@ describe("ConversationView", () => {
         type: "agentMessage" as const,
       };
       updateTurn({ ...turn, items: [...turn.items, finalAnswer] });
-      layout.groupHeight = 36;
-      layout.contentHeight = 1_100;
-      await waitFor(() => expect(group).toHaveAttribute("data-content-mounted", "false"));
       notify(scroller.querySelector("[data-conversation-list]")!);
       expect(floor).toHaveStyle({ minHeight: "1548px" });
       expect(scroller.scrollTop).toBe(948);
@@ -3538,11 +3582,20 @@ describe("ConversationView", () => {
     });
 
     it.each(["收起期间", "收起完成后"])("%s已在底部时向下输入恢复跟随，并取消最终回答定位", async (timing) => {
-      const { group, layout, notify, scroller, turn, updateTurn } = setup({
+      const { group, header, layout, notify, scroller, turn, updateTurn } = setup({
         questionTop: 52,
         contentHeight: 500,
       });
-      await finishAnimationFrame();
+      await waitFor(() =>
+        expect(group.querySelector("[data-visible]"))
+          .toHaveAttribute("data-visible", "true")
+      );
+      fireEvent.click(header);
+      layout.groupHeight = 36;
+      if (timing === "收起完成后") {
+        await waitFor(() => expect(group).toHaveAttribute("data-content-mounted", "false"));
+        notify(scroller.querySelector("[data-conversation-list]")!);
+      }
       const finalAnswer = {
         id: "final-short-answer",
         phase: "final_answer" as const,
@@ -3550,11 +3603,6 @@ describe("ConversationView", () => {
         type: "agentMessage" as const,
       };
       updateTurn({ ...turn, items: [...turn.items, finalAnswer] });
-      if (timing === "收起完成后") {
-        layout.groupHeight = 36;
-        await waitFor(() => expect(group).toHaveAttribute("data-content-mounted", "false"));
-        notify(scroller.querySelector("[data-conversation-list]")!);
-      }
       expect(scroller.scrollTop).toBe(0);
       expect(scroller.scrollHeight).toBe(600);
 
@@ -3927,7 +3975,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.getByText("正在思考")).toBeVisible();
+    expect(screen.getByRole("button", { name: /正在思考/u })).toBeVisible();
 
     const commandTurn = {
       ...thinkingTurn,
@@ -3951,8 +3999,10 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
-    expect(screen.getByText("12 秒")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("正在思考")).not.toBeInTheDocument());
+    const processHeader = screen.getByRole("button", { name: /正在运行 pnpm test/u });
+    fireEvent.click(processHeader);
+    await waitFor(() => expect(screen.getByText("12 秒")).toBeVisible());
     expect(screen.queryByText("处理中")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "正在运行 pnpm test 12 秒" }));
     await waitFor(() => expect(screen.getByText("处理中")).toBeVisible());
@@ -3961,13 +4011,21 @@ describe("ConversationView", () => {
     });
   });
 
-  it("用户停止后保留最终回答并以中性标题冻结耗时", () => {
+  it("用户停止后保留最终回答和直出进度说明，过程块以中性停止摘要冻结耗时", () => {
     const interruptedTurn = {
       durationMs: 10_000,
       id: "turn-interrupted",
       items: [
         { id: "user-interrupted", type: "userMessage", content: [{ type: "text", text: "执行计划" }] },
         { id: "commentary-interrupted", phase: "commentary", type: "agentMessage", text: "正在准备执行" },
+        {
+          id: "read-interrupted",
+          type: "commandExecution",
+          command: "cat README.md",
+          commandActions: [{ type: "read", name: "README.md", path: "/workspace/README.md", command: "cat README.md" }],
+          cwd: "/workspace",
+          status: "completed",
+        },
         { id: "answer-interrupted", phase: "final_answer", type: "agentMessage", text: "计划已制定" },
       ],
       itemsView: "full",
@@ -3980,12 +4038,109 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "已停止 10 秒" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /已停止 · 读取了 1 个文件 · 10s/u })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
     expect(screen.getByText("计划已制定")).toBeVisible();
-    expect(screen.queryByText("正在准备执行")).not.toBeInTheDocument();
+    expect(screen.getByText("正在准备执行")).toBeVisible();
+  });
+
+  it("支持 Alt+点击 批量展开或收起同回合内全部过程块，不影响其他回合", async () => {
+    const turnA: ThreadTurn = {
+      id: "turn-alt-a",
+      status: "completed",
+      itemsView: "full",
+      items: [
+        { id: "u-a", type: "userMessage", content: [{ type: "text", text: "任务 A" }] },
+        { id: "r-a1", type: "reasoning", summary: ["阶段一思考"] },
+        { id: "c-a", type: "agentMessage", phase: "commentary", text: "阶段一完成" },
+        { id: "r-a2", type: "reasoning", summary: ["阶段二思考"] },
+        { id: "ans-a", type: "agentMessage", phase: "final_answer", text: "任务 A 完成" },
+      ],
+    };
+    const turnB: ThreadTurn = {
+      id: "turn-alt-b",
+      status: "completed",
+      itemsView: "full",
+      items: [
+        { id: "u-b", type: "userMessage", content: [{ type: "text", text: "任务 B" }] },
+        { id: "r-b1", type: "reasoning", summary: ["另一回合思考"] },
+        { id: "ans-b", type: "agentMessage", phase: "final_answer", text: "任务 B 完成" },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turnA, turnB] }} />);
+
+    const headers = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
+    );
+    expect(headers).toHaveLength(3);
+    expect(headers.every((header) => header.getAttribute("aria-expanded") === "false")).toBe(true);
+
+    // Alt + 点击回合 A 的第一个过程块 -> 回合 A 全部展开，回合 B 保持折叠
+    fireEvent.click(headers[0]!, { altKey: true });
+    expect(headers[0]).toHaveAttribute("aria-expanded", "true");
+    expect(headers[1]).toHaveAttribute("aria-expanded", "true");
+    expect(headers[2]).toHaveAttribute("aria-expanded", "false");
+
+    // 再次 Alt + 点击回合 A 的第二个过程块 -> 回合 A 全部收起
+    fireEvent.click(headers[1]!, { altKey: true });
+    expect(headers[0]).toHaveAttribute("aria-expanded", "false");
+    expect(headers[1]).toHaveAttribute("aria-expanded", "false");
+    expect(headers[2]).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("过程块折叠态穿透文件增删统计与失败计数，并在命令定位时自动展开对应过程块", async () => {
+    const turn: ThreadTurn = {
+      id: "turn-surface",
+      durationMs: 2_400,
+      status: "completed",
+      itemsView: "full",
+      items: [
+        { id: "u-s", type: "userMessage", content: [{ type: "text", text: "检查异常" }] },
+        {
+          id: "fc-s",
+          type: "fileChange",
+          status: "completed",
+          changes: [
+            { path: "src/app.ts", kind: { type: "update" }, diff: "--- a/src/app.ts\n+++ b/src/app.ts\n+a\n+b\n-c" },
+          ],
+        },
+        {
+          id: "cmd-fail-s",
+          type: "commandExecution",
+          status: "completed",
+          exitCode: 1,
+          command: "pnpm test",
+          commandActions: [],
+          cwd: "/workspace",
+          aggregatedOutput: "FAIL src/app.test.ts",
+        },
+        { id: "ans-s", type: "agentMessage", phase: "final_answer", text: "测试存在失败" },
+      ],
+    };
+    const { rerender } = render(
+      <ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />,
+    );
+
+    const header = document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!;
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(header).toHaveTextContent("更新了 1 个文件，运行了 1 条命令");
+    expect(header).toHaveTextContent("+2");
+    expect(header).toHaveTextContent("−1");
+    expect(header).toHaveTextContent("1 项失败");
+    expect(header).toHaveTextContent("2.4s");
+    expect(header.closest("[data-activity-group]")).toHaveAttribute("data-has-error", "true");
+
+    // 触发命令定位 -> 自动展开所属过程块
+    rerender(
+      <ConversationView
+        commandLocationRequest={{ itemId: "cmd-fail-s", requestId: 1 }}
+        restoredThread={{ ...RESTORED, turns: [turn] }}
+      />,
+    );
+    await waitFor(() => expect(header).toHaveAttribute("aria-expanded", "true"));
+    await waitFor(() => expect(screen.getByText("运行 pnpm test · 失败")).toBeVisible());
   });
 
   it("用户问题达到四个时显示预览并跳转到对应问题", () => {
@@ -4298,7 +4453,7 @@ describe("ConversationView", () => {
     expect(scroller.scrollTop).toBe(1_500);
     expect(screen.queryByRole("button", { name: "回到底部" }))
       .not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /正在运行/u })).toBeVisible();
+    expect(screen.getByRole("button", { name: /正在思考/u })).toBeVisible();
 
     scrollHeight = 2_200;
     rerender(

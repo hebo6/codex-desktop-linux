@@ -1,0 +1,373 @@
+import { describe, expect, it } from "vitest";
+
+import type { ThreadTurn } from "../app/useServerThreads";
+import {
+  activitySteps,
+  commandStepIconKind,
+  formatCompactDuration,
+  groupTurnItems,
+  summarizeProcessBlock,
+} from "./activitySteps";
+
+type Item = ThreadTurn["items"][number];
+type Command = Extract<Item, { type: "commandExecution" }>;
+
+const READ_CMD = (id: string, name: string, path: string, status: Command["status"] = "completed"): Command => ({
+  id,
+  type: "commandExecution",
+  status,
+  command: `cat ${path}`,
+  cwd: "/workspace",
+  commandActions: [{ type: "read", name, path, command: `cat ${path}` }],
+});
+
+const LIST_CMD = (id: string, path: string, status: Command["status"] = "completed"): Command => ({
+  id,
+  type: "commandExecution",
+  status,
+  command: `ls ${path}`,
+  cwd: "/workspace",
+  commandActions: [{ type: "listFiles", path, command: `ls ${path}` }],
+});
+
+const SEARCH_CMD = (id: string, query: string, path = "src", status: Command["status"] = "completed"): Command => ({
+  id,
+  type: "commandExecution",
+  status,
+  command: `rg ${query} ${path}`,
+  cwd: "/workspace",
+  commandActions: [{ type: "search", query, path, command: `rg ${query} ${path}` }],
+});
+
+describe("groupTurnItems", () => {
+  it("按服务端顺序切分直出叙事段与过程折叠块，空进度说明不拆分连续活动", () => {
+    const items: Item[] = [
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "重构工作流" }] },
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "先读取相关文件" },
+      READ_CMD("r1", "a.ts", "src/a.ts"),
+      { id: "c-empty", type: "agentMessage", phase: "commentary", text: "   \n " },
+      SEARCH_CMD("s1", "ProcessBlock"),
+      { id: "c2", type: "agentMessage", phase: "commentary", text: "找到入口，准备修改" },
+      {
+        id: "f1",
+        type: "fileChange",
+        status: "completed",
+        changes: [{ path: "src/a.ts", kind: { type: "update" }, diff: "+line\n-old" }],
+      },
+      { id: "compact", type: "contextCompaction" },
+      { id: "shell", type: "commandExecution", source: "userShell", status: "completed", command: "pwd", commandActions: [], cwd: "/workspace" },
+      { id: "ans", type: "agentMessage", phase: "final_answer", text: "已完成升级" },
+    ];
+
+    const segments = groupTurnItems(items, false);
+    expect(segments.map((segment) => segment.type === "item" ? segment.item.id : `block:${segment.anchorId}:${segment.items.length}`)).toEqual([
+      "u1",
+      "c1",
+      "block:c1:2",
+      "c2",
+      "block:c2:1",
+      "compact",
+      "shell",
+      "ans",
+    ]);
+  });
+
+  it("空思考仅在运行中过程块末尾保留，被新工具或叙事段封口后不残留", () => {
+    const emptyReasoning: Item = { id: "r-empty", type: "reasoning", summary: [" <!-- --> "] };
+    const runningOnlyEmpty = groupTurnItems([
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "开始" }] },
+      emptyReasoning,
+    ], true);
+    expect(runningOnlyEmpty).toHaveLength(2);
+    expect(runningOnlyEmpty[1]).toMatchObject({
+      type: "activities",
+      anchorId: "u1",
+      workRunning: true,
+      items: [emptyReasoning],
+    });
+
+    const withFollowingCommand = groupTurnItems([
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "开始" }] },
+      emptyReasoning,
+      READ_CMD("cmd1", "App.tsx", "src/App.tsx", "inProgress"),
+    ], true);
+    expect(withFollowingCommand[1]).toMatchObject({
+      type: "activities",
+      anchorId: "u1",
+      workRunning: true,
+      items: [expect.objectContaining({ id: "cmd1" })],
+    });
+
+    const sealedByCommentary = groupTurnItems([
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "开始" }] },
+      emptyReasoning,
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "说明进度" },
+    ], true);
+    expect(sealedByCommentary.map((segment) => segment.type === "item" ? segment.item.id : "block")).toEqual([
+      "u1",
+      "c1",
+    ]);
+
+    const completedTurn = groupTurnItems([emptyReasoning], false);
+    expect(completedTurn).toEqual([]);
+  });
+
+  it("运行中回合仅最后一个未封口的过程块处于 workRunning 状态", () => {
+    const segments = groupTurnItems([
+      READ_CMD("r1", "a.ts", "src/a.ts"),
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "进入下一步" },
+      READ_CMD("r2", "b.ts", "src/b.ts", "inProgress"),
+    ], true);
+    expect(segments[0]).toMatchObject({ type: "activities", workRunning: false });
+    expect(segments[1]).toMatchObject({ type: "item" });
+    expect(segments[2]).toMatchObject({ type: "activities", workRunning: true });
+  });
+});
+
+describe("summarizeProcessBlock", () => {
+  it("运行中显示当前活跃动作的自然标题，无进行中项时显示累计摘要", () => {
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 2_300,
+      items: [{ id: "r1", type: "reasoning" }],
+      status: "inProgress",
+      workRunning: true,
+    })).toMatchObject({
+      isRunning: true,
+      label: "正在思考",
+      durationText: "2s",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 5_000,
+      items: [READ_CMD("c1", "ConversationView.tsx", "src/components/ConversationView.tsx", "inProgress")],
+      status: "inProgress",
+      workRunning: true,
+    })).toMatchObject({
+      isRunning: true,
+      label: "正在读取 ConversationView.tsx",
+      durationText: "5s",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: null,
+      items: [SEARCH_CMD("s1", "activitySteps", "src", "inProgress")],
+      status: "inProgress",
+      workRunning: true,
+    })).toMatchObject({
+      isRunning: true,
+      label: "正在搜索 activitySteps",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: null,
+      items: [
+        READ_CMD("r1", "a.ts", "src/a.ts", "completed"),
+        READ_CMD("r2", "b.ts", "src/b.ts", "completed"),
+      ],
+      status: "inProgress",
+      workRunning: true,
+    })).toMatchObject({
+      isRunning: true,
+      label: "读取了 2 个文件",
+    });
+  });
+
+  it("完成后按语义分类生成高信息量短语，超过两类收口为总操作数", () => {
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 2_400,
+      items: [{ id: "r1", type: "reasoning", summary: ["分析问题"] }],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      isRunning: false,
+      label: "思考了 2.4s",
+      durationText: null,
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: null,
+      items: [{ id: "r1", type: "reasoning", summary: ["分析问题"] }],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      label: "已思考",
+      durationText: null,
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 1_500,
+      items: [
+        READ_CMD("r1", "a.ts", "src/a.ts"),
+        READ_CMD("r2", "b.ts", "src/b.ts"),
+        READ_CMD("r3", "c.ts", "src/c.ts"),
+        SEARCH_CMD("s1", "foo"),
+        SEARCH_CMD("s2", "bar"),
+      ],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      label: "读取了 3 个文件，搜索了 2 次",
+      durationText: "1.5s",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 1_200,
+      items: [
+        LIST_CMD("l1", "src"),
+        LIST_CMD("l2", "docs"),
+        READ_CMD("r1", "a.ts", "src/a.ts"),
+        READ_CMD("r2", "b.ts", "src/b.ts"),
+        READ_CMD("r3", "c.ts", "src/c.ts"),
+        READ_CMD("r4", "d.ts", "src/d.ts"),
+      ],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      label: "浏览了 2 个目录，读取了 4 个文件",
+      durationText: "1.2s",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 3_000,
+      items: [
+        {
+          id: "fc1",
+          type: "fileChange",
+          status: "completed",
+          changes: [
+            { path: "src/a.ts", kind: { type: "update" }, diff: "--- a/src/a.ts\n+++ b/src/a.ts\n+one\n+two\n-old" },
+            { path: "src/b.ts", kind: { type: "add" }, diff: "line1\nline2\nline3\n" },
+          ],
+        },
+        {
+          id: "cmd1",
+          type: "commandExecution",
+          status: "completed",
+          command: "pnpm test",
+          commandActions: [],
+          cwd: "/workspace",
+        },
+      ],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      label: "更新了 2 个文件，运行了 1 条命令",
+      additions: 5,
+      deletions: 1,
+      durationText: "3.0s",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 4_000,
+      items: [
+        READ_CMD("r1", "a.ts", "src/a.ts"),
+        SEARCH_CMD("s1", "foo"),
+        { id: "web1", type: "webSearch", query: "codex" },
+      ],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      label: "完成了 3 项操作",
+      durationText: "4.0s",
+    });
+  });
+
+  it("穿透失败计数、后台运行命令、停止态与未加载占位入口", () => {
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 900,
+      items: [
+        {
+          id: "cmd-fail",
+          type: "commandExecution",
+          status: "completed",
+          exitCode: 1,
+          command: "vitest",
+          commandActions: [],
+          cwd: "/workspace",
+        },
+      ],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      hasError: true,
+      failedCount: 1,
+      label: "运行了 1 条命令",
+      durationText: "900ms",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: null,
+      items: [
+        {
+          id: "bg",
+          type: "commandExecution",
+          status: "inProgress",
+          command: "pnpm dev",
+          commandActions: [],
+          cwd: "/workspace",
+        },
+      ],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      isRunning: true,
+      label: "1 个命令正在运行",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 10_000,
+      items: [READ_CMD("r1", "a.ts", "src/a.ts")],
+      status: "interrupted",
+      workRunning: false,
+    })).toMatchObject({
+      isRunning: false,
+      hasError: false,
+      label: "已停止 · 读取了 1 个文件",
+      durationText: "10s",
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: true,
+      durationMs: 1_500,
+      items: [],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      isRunning: false,
+      label: "查看处理过程",
+      durationText: "1.5s",
+    });
+  });
+});
+
+describe("formatCompactDuration & icons", () => {
+  it("按紧凑规则格式化耗时", () => {
+    expect(formatCompactDuration(480)).toBe("480ms");
+    expect(formatCompactDuration(2_400)).toBe("2.4s");
+    expect(formatCompactDuration(2_400, "seconds")).toBe("2s");
+    expect(formatCompactDuration(12_000)).toBe("12s");
+    expect(formatCompactDuration(60_000)).toBe("1m");
+    expect(formatCompactDuration(75_000)).toBe("1m 15s");
+  });
+
+  it("为命令步骤选择正确语义图标类别", () => {
+    expect(commandStepIconKind([READ_CMD("r1", "a.ts", "src/a.ts")])).toBe("read");
+    expect(commandStepIconKind([LIST_CMD("l1", "src")])).toBe("folder");
+    expect(commandStepIconKind([SEARCH_CMD("s1", "q")])).toBe("search");
+    expect(commandStepIconKind([READ_CMD("r2", "a.ts", "src/a.ts", "failed")])).toBe("alert");
+    expect(activitySteps([READ_CMD("r1", "a.ts", "src/a.ts"), LIST_CMD("l1", "src")], new Set())).toHaveLength(1);
+  });
+});
