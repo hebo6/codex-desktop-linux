@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CSSProperties } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   HighlightedLines,
@@ -21,6 +21,8 @@ vi.mock("../transport/protocolTrace", () => ({
 
 describe("ProtocolDebugWindow", () => {
   let deliver: (batch: ProtocolTraceBatch) => void;
+
+  afterEach(() => vi.unstubAllGlobals());
 
   beforeEach(() => {
     traceMocks.clear.mockClear();
@@ -94,6 +96,43 @@ describe("ProtocolDebugWindow", () => {
         "--shiki-light: #123456",
       );
     });
+  });
+
+  it("离开列表底部时切换虚拟窗口，不重复读取已选消息的 JSON", async () => {
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    const { container } = render(
+      <ProtocolDebugWindow syntaxHighlighter={{
+        highlight: async (source) => highlightedLines(source),
+      }} />,
+    );
+    const scroller = screen.getByText("等待 app-server 协议消息").parentElement!;
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 420 },
+      scrollHeight: { value: 4_200 },
+    });
+    const sample = batch().entries[0]!;
+    const readPayload = vi.fn(() => sample.payload);
+    const entries = Array.from({ length: 100 }, (_, index) => ({
+      ...sample,
+      sequence: index + 1,
+      method: `event/${index + 1}`,
+      get payload() { return readPayload(); },
+    }));
+    act(() => deliver({ ...batch(), entries, retainedCount: entries.length }));
+    await waitFor(() => expect(container.querySelector("pre code span")).toBeVisible());
+    expect(screen.getByTitle("event/100")).toBeInTheDocument();
+    expect(readPayload).toHaveBeenCalled();
+
+    readPayload.mockClear();
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(screen.getByTitle("event/1")).toBeInTheDocument();
+    expect(screen.queryByTitle("event/100")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "继续跟随" })).toBeVisible();
+    expect(readPayload).not.toHaveBeenCalled();
   });
 
   it("切换消息后忽略上一条消息延迟返回的高亮结果", async () => {

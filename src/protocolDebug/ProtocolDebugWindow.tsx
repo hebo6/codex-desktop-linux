@@ -1,4 +1,5 @@
 import {
+  memo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -38,6 +39,15 @@ const EMPTY_SUMMARY: TraceSummary = {
   retainedBytes: 0,
   evictedCount: 0,
 };
+
+const traceRowSize = () => 42;
+const TRACE_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
+  hour12: false,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  fractionalSecondDigits: 3,
+});
 
 export function ProtocolDebugWindow({
   syntaxHighlighter = sharedSyntaxHighlighter,
@@ -116,13 +126,18 @@ export function ProtocolDebugWindow({
     ),
     [direction, entries, kind, normalizedQuery, scope, serverId, windowLabel],
   );
-  const selected = entries.find(({ sequence }) =>
-    sequence === selectedSequence
-  ) ?? null;
+  const selected = useMemo(
+    () => entries.find(({ sequence }) => sequence === selectedSequence) ?? null,
+    [entries, selectedSequence],
+  );
+  const getTraceKey = useCallback(
+    (index: number) => String(filtered[index]?.sequence ?? index),
+    [filtered],
+  );
   const virtual = useVirtualRows({
     count: filtered.length,
-    estimateSize: () => 42,
-    getKey: (index) => String(filtered[index]?.sequence ?? index),
+    getSize: traceRowSize,
+    getKey: getTraceKey,
     scrollerRef: listRef,
     threshold: 80,
     overscan: 420,
@@ -317,7 +332,7 @@ export function ProtocolDebugWindow({
                       title={entry.method ?? entry.requestId ?? "协议消息"}
                       type="button"
                     >
-                      <time>{formatTime(entry.timestampMs)}</time>
+                      <time>{TRACE_TIME_FORMATTER.format(entry.timestampMs)}</time>
                       <span
                         className={entry.direction === "outbound"
                           ? styles.outbound
@@ -393,7 +408,7 @@ export function ProtocolDebugWindow({
   );
 }
 
-function JsonPayload({ entry, syntaxHighlighter }: {
+const JsonPayload = memo(function JsonPayload({ entry, syntaxHighlighter }: {
   readonly entry: ProtocolTraceEntry;
   readonly syntaxHighlighter: SyntaxHighlighter;
 }) {
@@ -428,7 +443,7 @@ function JsonPayload({ entry, syntaxHighlighter }: {
       </code>
     </pre>
   );
-}
+});
 
 function highlightedText(lines: HighlightedLines): string {
   return lines
@@ -515,16 +530,6 @@ function directionLabel(direction: ProtocolTraceDirection): string {
 
 function transportLabel(transport: ProtocolTraceEntry["transport"]): string {
   return transport === "localStdio" ? "本机 stdio" : "远程 WebSocket";
-}
-
-function formatTime(timestampMs: number): string {
-  return new Date(timestampMs).toLocaleTimeString("zh-CN", {
-    hour12: false,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    fractionalSecondDigits: 3,
-  });
 }
 
 function formatDuration(durationMs: number): string {

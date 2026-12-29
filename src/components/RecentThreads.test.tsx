@@ -697,12 +697,26 @@ describe("RecentThreads", () => {
     expect(scroller.querySelector("[data-sticky-group-heading]")).toBeNull();
   });
 
-  it("标记服务端已确认移除的会话行", () => {
-    renderThreads({ removingThreadIds: [THREAD_ONE.id] });
+  it("移除时相邻行与列表同步收起，撤销后同一会话恢复完整高度", () => {
+    const { rerenderThreads } = renderThreads();
+    const first = getThreadRow("服务端标题").closest("[data-virtual-key]");
+    const next = getThreadRow("预览标题").closest("[data-virtual-key]");
+    const canvas = first?.parentElement;
+    expect(next).toHaveStyle({ transform: "translateY(88px)" });
+    expect(canvas).toHaveStyle({ height: "144px" });
 
-    expect(
-      getThreadRow("服务端标题").closest("[data-removing]"),
-    ).toHaveAttribute("data-removing", "true");
+    rerenderThreads({ removingThreadIds: [THREAD_ONE.id] });
+    expect(first).toHaveAttribute("data-removing", "true");
+    expect(first).toHaveStyle({ height: "0px" });
+    expect(next).toHaveStyle({ transform: "translateY(32px)" });
+    expect(canvas).toHaveStyle({ height: "88px" });
+
+    rerenderThreads({ threads: [THREAD_TWO] });
+    expect(next).toHaveStyle({ transform: "translateY(32px)" });
+    rerenderThreads({});
+    expect(getThreadRow("服务端标题").closest("[data-virtual-key]"))
+      .toHaveStyle({ height: "56px" });
+    expect(canvas).toHaveStyle({ height: "144px" });
   });
 
   it("提供归档、删除和撤销操作且进行中禁用整行", () => {

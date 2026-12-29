@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from "react";
 
-export interface VirtualRow {
+interface VirtualRow {
   readonly index: number;
   readonly key: string;
   readonly size: number;
@@ -16,7 +16,7 @@ export interface VirtualRow {
 
 interface VirtualRowsOptions {
   readonly count: number;
-  readonly estimateSize: (index: number) => number;
+  readonly getSize: (index: number) => number;
   readonly getKey: (index: number) => string;
   readonly pinnedKeys?: ReadonlySet<string>;
   readonly scrollerRef: RefObject<HTMLElement | null>;
@@ -24,65 +24,39 @@ interface VirtualRowsOptions {
   readonly threshold?: number;
 }
 
-interface VirtualRowsResult {
-  readonly rows: readonly VirtualRow[];
-  readonly totalSize: number;
-  readonly virtualized: boolean;
-  readonly isMeasured: (key: string) => boolean;
-  readonly measureElement: (key: string) => (element: HTMLElement | null) => void;
-  readonly scrollToBottom: () => void;
-  readonly scrollToIndex: (index: number) => void;
-  readonly scrollToOffset: (offset: number) => void;
-  readonly keyAtOffset: (offset: number) => string | null;
-}
-
-interface ObservedElement {
-  readonly element: HTMLElement;
-  readonly observer: ResizeObserver;
-}
+const EMPTY_KEYS = new Set<string>();
 
 export function useVirtualRows({
   count,
-  estimateSize,
+  getSize,
   getKey,
   pinnedKeys = EMPTY_KEYS,
   scrollerRef,
   overscan = 480,
   threshold = 40,
-}: VirtualRowsOptions): VirtualRowsResult {
+}: VirtualRowsOptions) {
   const virtualized = typeof ResizeObserver !== "undefined" && count > threshold;
-  const sizesRef = useRef(new Map<string, number>());
-  const observersRef = useRef(new Map<string, ObservedElement>());
-  const callbacksRef = useRef(
-    new Map<string, (element: HTMLElement | null) => void>(),
-  );
-  const [measureVersion, setMeasureVersion] = useState(0);
   const [viewport, setViewport] = useState({ height: 800, top: 0 });
+  const viewportRef = useRef(viewport);
 
   const updateViewport = useCallback(() => {
     const scroller = scrollerRef.current;
-    if (scroller === null) {
+    if (scroller === null) return;
+    const height = Math.max(1, scroller.clientHeight);
+    const top = scroller.scrollTop;
+    // 浏览器在已有行内原生滚动，消耗一半缓冲区后再补充两侧的行
+    const current = viewportRef.current;
+    if (current.height === height && Math.abs(current.top - top) <= overscan / 2) {
       return;
     }
-    setViewport((current) => {
-      const next = {
-        height: Math.max(1, scroller.clientHeight),
-        top: scroller.scrollTop,
-      };
-      return current.height === next.height && current.top === next.top
-        ? current
-        : next;
-    });
-  }, [scrollerRef]);
+    viewportRef.current = { height, top };
+    setViewport(viewportRef.current);
+  }, [overscan, scrollerRef]);
 
   useLayoutEffect(() => {
-    if (!virtualized) {
-      return;
-    }
+    if (!virtualized) return;
     const scroller = scrollerRef.current;
-    if (scroller === null) {
-      return;
-    }
+    if (scroller === null) return;
     updateViewport();
     scroller.addEventListener("scroll", updateViewport, { passive: true });
     const observer = new ResizeObserver(updateViewport);
@@ -93,142 +67,73 @@ export function useVirtualRows({
     };
   }, [scrollerRef, updateViewport, virtualized]);
 
-  useLayoutEffect(
-    () => () => {
-      for (const observed of observersRef.current.values()) {
-        observed.observer.disconnect();
-      }
-      observersRef.current.clear();
-    },
-    [],
-  );
-
   const layout = useMemo(() => {
     const rows: VirtualRow[] = [];
     let start = 0;
     for (let index = 0; index < count; index += 1) {
       const key = getKey(index);
-      const size = sizesRef.current.get(key) ?? estimateSize(index);
+      const size = getSize(index);
       rows.push({ index, key, size, start });
       start += size;
     }
     return { rows, totalSize: start };
-  }, [count, estimateSize, getKey, measureVersion]);
+  }, [count, getSize, getKey]);
 
+  const pinnedRows = useMemo(
+    () => virtualized && pinnedKeys.size > 0
+      ? layout.rows.filter((row) => pinnedKeys.has(row.key))
+      : [],
+    [layout.rows, pinnedKeys, virtualized],
+  );
   const rows = useMemo(() => {
-    if (!virtualized) {
-      return layout.rows;
-    }
+    if (!virtualized) return layout.rows;
     const minimum = Math.max(0, viewport.top - overscan);
     const maximum = viewport.top + viewport.height + overscan;
-    return layout.rows.filter(
-      (row) =>
-        pinnedKeys.has(row.key) ||
-        (row.start + row.size >= minimum && row.start <= maximum),
-    );
-  }, [layout.rows, overscan, pinnedKeys, viewport, virtualized]);
-
-  const measureElement = useCallback(
-    (key: string) => {
-      const cached = callbacksRef.current.get(key);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const callback = (element: HTMLElement | null) => {
-        const current = observersRef.current.get(key);
-        if (current?.element === element) {
-          return;
-        }
-        current?.observer.disconnect();
-        observersRef.current.delete(key);
-        if (element === null || typeof ResizeObserver === "undefined") {
-          return;
-        }
-        const recordSize = () => {
-          const size = element.getBoundingClientRect().height;
-          if (size <= 0 || Math.abs((sizesRef.current.get(key) ?? 0) - size) < 0.5) {
-            return;
-          }
-          sizesRef.current.set(key, size);
-          setMeasureVersion((version) => version + 1);
-        };
-        recordSize();
-        const observer = new ResizeObserver(recordSize);
-        observer.observe(element);
-        observersRef.current.set(key, { element, observer });
-      };
-      callbacksRef.current.set(key, callback);
-      return callback;
-    },
-    [],
-  );
-
-  const isMeasured = useCallback(
-    (key: string) => sizesRef.current.has(key),
-    [],
-  );
-
-  const scrollToBottom = useCallback(() => {
-    const scroller = scrollerRef.current;
-    if (scroller === null) {
-      return;
+    const first = firstRowAtOffset(layout.rows, minimum);
+    let end = first;
+    while (end < layout.rows.length && layout.rows[end]!.start <= maximum) {
+      end += 1;
     }
-    const height = Math.max(1, scroller.clientHeight);
-    const top = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    scroller.scrollTop = top;
-    setViewport((current) =>
-      current.height === height && current.top === top
-        ? current
-        : { height, top }
-    );
-  }, [scrollerRef]);
+    const visible = layout.rows.slice(first, end);
+    if (pinnedRows.length === 0) return visible;
+    return [
+      ...pinnedRows.filter((row) => row.index < first),
+      ...visible,
+      ...pinnedRows.filter((row) => row.index >= end),
+    ];
+  }, [layout.rows, overscan, pinnedRows, viewport, virtualized]);
 
   const scrollToOffset = useCallback((offset: number) => {
     const scroller = scrollerRef.current;
     if (scroller === null) return;
     scroller.scrollTop = Math.max(0, offset);
-    setViewport({
-      height: Math.max(1, scroller.clientHeight),
-      top: scroller.scrollTop,
-    });
-  }, [scrollerRef]);
+    updateViewport();
+  }, [scrollerRef, updateViewport]);
 
-  const scrollToIndex = useCallback(
-    (index: number) => {
-      const scroller = scrollerRef.current;
-      const row = layout.rows[index];
-      if (scroller === null || row === undefined) {
-        return;
-      }
-      const bottom = row.start + row.size;
-      let top = scroller.scrollTop;
-      if (row.start < top) {
-        top = row.start;
-      } else if (bottom > top + scroller.clientHeight) {
-        top = bottom - scroller.clientHeight;
-      }
-      scrollToOffset(top);
-    },
-    [layout.rows, scrollToOffset, scrollerRef],
-  );
-
-  const keyAtOffset = useCallback(
-    (offset: number) =>
-      layout.rows.find((row) => row.start + row.size >= offset)?.key ?? null,
-    [layout.rows],
-  );
+  const scrollToBottom = useCallback(() => {
+    const scroller = scrollerRef.current;
+    if (scroller !== null) {
+      scrollToOffset(scroller.scrollHeight - scroller.clientHeight);
+    }
+  }, [scrollerRef, scrollToOffset]);
 
   return {
     rows,
     totalSize: layout.totalSize,
     virtualized,
-    isMeasured,
-    measureElement,
     scrollToBottom,
-    scrollToIndex,
     scrollToOffset,
-    keyAtOffset,
   };
 }
 
-const EMPTY_KEYS = new Set<string>();
+function firstRowAtOffset(rows: readonly VirtualRow[], offset: number): number {
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const row = rows[middle]!;
+    if (row.start + row.size < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}

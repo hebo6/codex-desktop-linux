@@ -149,6 +149,7 @@ const RELATIVE_TIME_FORMATTER = new Intl.RelativeTimeFormat("zh-CN", {
   numeric: "always",
 });
 const EMPTY_THREAD_IDS: ReadonlySet<string> = new Set();
+const EMPTY_THREADS: readonly ThreadSummary[] = [];
 
 export function RecentThreads({
   archiveNotices,
@@ -177,7 +178,7 @@ export function RecentThreads({
   onSetThreadPinned,
   onUnarchiveThread,
   phase,
-  pinnedThreads = [],
+  pinnedThreads = EMPTY_THREADS,
   threads,
   readOnly = false,
   view,
@@ -285,7 +286,7 @@ export function RecentThreads({
     (index: number) => entries[index]?.key ?? `missing:${index}`,
     [entries],
   );
-  const estimateEntrySize = useCallback(
+  const getEntrySize = useCallback(
     (index: number) => {
       const entry = entries[index];
       switch (entry?.type) {
@@ -295,16 +296,17 @@ export function RecentThreads({
         case "sectionDivider":
           return SECTION_DIVIDER_HEIGHT;
         case "thread":
-          return THREAD_ROW_HEIGHT;
+          // 直接给出收起后的目标位置，让相邻行与容器在同一次过渡中补位
+          return removingThreadIds.includes(entry.thread.id) ? 0 : THREAD_ROW_HEIGHT;
         default:
           return ACTION_ROW_HEIGHT;
       }
     },
-    [entries],
+    [entries, removingThreadIds],
   );
   const virtual = useVirtualRows({
     count: entries.length,
-    estimateSize: estimateEntrySize,
+    getSize: getEntrySize,
     getKey: getEntryKey,
     pinnedKeys,
     scrollerRef: listRef,
@@ -475,11 +477,14 @@ export function RecentThreads({
     setPendingFocusThreadId(target.thread.id);
   };
 
-  const navigableThreads = entries.filter(
-    (entry): entry is Extract<RecentThreadEntry, { type: "thread" }> =>
-      entry.type === "thread" &&
-      !pendingThreadIds.includes(entry.thread.id) &&
-      !removingThreadIds.includes(entry.thread.id),
+  const navigableThreads = useMemo(
+    () => entries.filter(
+      (entry): entry is Extract<RecentThreadEntry, { type: "thread" }> =>
+        entry.type === "thread" &&
+        !pendingThreadIds.includes(entry.thread.id) &&
+        !removingThreadIds.includes(entry.thread.id),
+    ),
+    [entries, pendingThreadIds, removingThreadIds],
   );
 
   const navigate = (threadId: string, direction: 1 | -1) => {
@@ -499,7 +504,7 @@ export function RecentThreads({
   };
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
-    setContextMenu(null);
+    if (contextMenu !== null) setContextMenu(null);
     const element = event.currentTarget;
     if (
       !filtering &&
@@ -636,6 +641,7 @@ export function RecentThreads({
           ) : null}
           <div
             className={styles.virtualCanvas}
+            data-removing={removingThreadIds.length > 0}
             style={{ height: virtual.totalSize } as CSSProperties}
           >
             {virtual.rows.map((row) => {
@@ -643,20 +649,15 @@ export function RecentThreads({
               if (entry === undefined) {
                 return null;
               }
-              const removing =
-                entry.type === "thread" &&
-                removingThreadIds.includes(entry.thread.id);
               return (
                 <div
                   className={styles.virtualEntry}
-                  data-removing={removing}
+                  data-removing={row.size === 0}
                   data-virtual-key={row.key}
                   key={row.key}
                   onFocusCapture={() => setFocusedEntryKey(row.key)}
-                  ref={virtual.measureElement(row.key)}
                   style={{
-                    height: removing ? 0 : row.size,
-                    minHeight: removing ? 0 : row.size,
+                    height: row.size,
                     transform: `translateY(${row.start}px)`,
                   }}
                 >

@@ -69,6 +69,10 @@
   width: 100%;
 }
 
+.virtualCanvas[data-removing="true"] {
+  transition: height 200ms ease;
+}
+
 .virtualEntry {
   position: absolute;
   top: 0;
@@ -79,7 +83,6 @@
   opacity: 1;
   transition:
     height 200ms ease,
-    min-height 200ms ease,
     opacity 120ms ease,
     transform 200ms ease;
 }
@@ -566,6 +569,7 @@
     animation: none;
   }
 
+  .virtualCanvas[data-removing="true"],
   .virtualEntry,
   .groupArrow,
   .undoNotice {
