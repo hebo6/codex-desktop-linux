@@ -87,6 +87,7 @@ import {
 } from "./conversationReadingState";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { overflowTitleProps } from "./overflowTitle";
+import { useActivityAnchor } from "./useActivityAnchor";
 import styles from "./ConversationView.module.css";
 
 export type { ConversationReadingStateStore } from "./conversationReadingState";
@@ -176,20 +177,19 @@ const HISTORY_LOAD_THRESHOLD = 96;
 const RUNNING_TURN_RESERVE_RATIO = 2 / 3;
 
 const ActivityTransitionContext = createContext<{
-  readonly startExpansion: () => void;
-  readonly finishExpansion: (expanded: boolean) => void;
+  readonly prepareToggle: (header: HTMLElement, opening: boolean) => void;
+  readonly animateToggle: (element: HTMLElement, opening: boolean) => void;
+  readonly pauseForDetails: () => void;
   readonly startCollapse: (element: HTMLElement) => void;
   readonly finishCollapse: (
     element: HTMLElement,
     scope: "self" | "subtree",
-    reason: "completed" | "cancelled",
   ) => void;
 } | null>(null);
 
 function useCollapsibleContent(initiallyExpanded: boolean) {
   const activityTransition = useContext(ActivityTransitionContext);
-  const startExpansion = activityTransition?.startExpansion;
-  const finishExpansion = activityTransition?.finishExpansion;
+  const animateToggle = activityTransition?.animateToggle;
   const startCollapse = activityTransition?.startCollapse;
   const finishCollapse = activityTransition?.finishCollapse;
   const elementRef = useRef<HTMLElement>(null);
@@ -200,26 +200,22 @@ function useCollapsibleContent(initiallyExpanded: boolean) {
   const targetExpandedRef = useRef(initiallyExpanded);
   const timerRef = useRef<number | null>(null);
   const frameRef = useRef<number | null>(null);
-  const userExpansionActiveRef = useRef(false);
 
-  const finishUserExpansion = useCallback((open: boolean) => {
-    if (userExpansionActiveRef.current) {
-      userExpansionActiveRef.current = false;
-      finishExpansion?.(open);
+  const prepareToggle = (header: HTMLElement) => {
+    const opening = !targetExpandedRef.current;
+    activityTransition?.prepareToggle(header, opening);
+    return opening;
+  };
+
+  useLayoutEffect(() => {
+    if (elementRef.current !== null) {
+      animateToggle?.(elementRef.current, expanded);
     }
-  }, [finishExpansion]);
-
-  useEffect(() => {
-    if (contentVisible) {
-      finishUserExpansion(true);
-    }
-  }, [contentVisible, finishUserExpansion]);
-
-  useEffect(() => () => finishUserExpansion(false), [finishUserExpansion]);
+  }, [animateToggle, expanded, targetExpanded]);
 
   useLayoutEffect(() => {
     if (!contentMounted && elementRef.current !== null) {
-      finishCollapse?.(elementRef.current, "subtree", "completed");
+      finishCollapse?.(elementRef.current, "subtree");
     }
   }, [contentMounted, finishCollapse]);
 
@@ -227,7 +223,7 @@ function useCollapsibleContent(initiallyExpanded: boolean) {
     const element = elementRef.current;
     return () => {
       if (element !== null) {
-        finishCollapse?.(element, "subtree", "cancelled");
+        finishCollapse?.(element, "subtree");
       }
     };
   }, [finishCollapse]);
@@ -245,14 +241,11 @@ function useCollapsibleContent(initiallyExpanded: boolean) {
 
   useEffect(() => () => cancelTransition(), [cancelTransition]);
 
-  const setOpen = useCallback((open: boolean, userInitiated = false) => {
+  const setOpen = useCallback((open: boolean) => {
     if (elementRef.current !== null) {
-      finishCollapse?.(elementRef.current, !open && !userInitiated ? "subtree" : "self", "cancelled");
+      finishCollapse?.(elementRef.current, "self");
     }
     cancelTransition();
-    if (!open) {
-      finishUserExpansion(false);
-    }
     targetExpandedRef.current = open;
     setTargetExpanded(open);
     if (open) {
@@ -282,24 +275,22 @@ function useCollapsibleContent(initiallyExpanded: boolean) {
         timerRef.current = null;
       }, collapseSizeDuration());
     }, hideDelay);
-  }, [cancelTransition, finishCollapse, finishUserExpansion]);
+  }, [cancelTransition, finishCollapse]);
 
   const setUserOpen = useCallback((open: boolean) => {
-    if (open && !userExpansionActiveRef.current) {
-      userExpansionActiveRef.current = true;
-      startExpansion?.();
-    }
-    setOpen(open, true);
+    setOpen(open);
     if (!open && elementRef.current !== null) {
       startCollapse?.(elementRef.current);
     }
-  }, [setOpen, startCollapse, startExpansion]);
+  }, [setOpen, startCollapse]);
 
   return {
     contentMounted,
     contentVisible,
     elementRef,
     expanded,
+    pauseForDetails: activityTransition?.pauseForDetails,
+    prepareToggle,
     setOpen,
     setUserOpen,
     targetExpanded,
@@ -387,16 +378,17 @@ export function ConversationView({
     readonly scrollTop: number;
   } | null>(null);
   const historyLoadRef = useRef<Promise<boolean> | null>(null);
-  const followBottomRef = useRef(initialReadingState?.following ?? true);
+  const scrollModeRef = useRef<"follow" | "manual" | "activity">(
+    initialReadingState?.following === false ? "manual" : "follow",
+  );
+  const { capture: captureActivity, animate: animateToggle, cancel: cancelAnchor } =
+    useActivityAnchor(conversationViewportHeight);
   const userScrollTopRef = useRef<number | null>(null);
-  const completedUserActivityExpansionRef = useRef(false);
-  const userActivityExpansionCountRef = useRef(0);
   const userActivityCollapsesRef = useRef(new Map<HTMLElement, {
     readonly cancel: () => void;
     readonly finish: () => void;
     readonly reclaim: () => void;
   }>());
-  const [userActivityCollapseCompleted, setUserActivityCollapseCompleted] = useState(false);
   const scrollbarDragRef = useRef(false);
   const touchPositionRef = useRef<{ x: number; y: number } | null>(null);
   const observedThreadIdRef = useRef(restoredThread.metadata.id);
@@ -521,18 +513,18 @@ export function ConversationView({
   );
 
   const updateBottomState = useCallback(
-    (scroller: HTMLDivElement, source: "user" | "scrollbar" | "layout" | "collapse" = "layout") => {
+    (scroller: HTMLDivElement, source: "user" | "scrollbar" | "layout" = "layout") => {
       const atBottom =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <=
           BOTTOM_THRESHOLD;
       if (atBottom) {
-        if (source === "user" || source === "collapse") {
-          followBottomRef.current = true;
+        if (source === "user") {
+          scrollModeRef.current = "follow";
           setHasUnreadContent(false);
         }
         setShowJumpToBottom(false);
-      } else if (source === "user" || source === "scrollbar" || !followBottomRef.current) {
-        followBottomRef.current = false;
+      } else if (source === "user" || source === "scrollbar" || scrollModeRef.current !== "follow") {
+        if (scrollModeRef.current === "follow") scrollModeRef.current = "manual";
         setShowJumpToBottom(true);
       }
       return atBottom;
@@ -542,6 +534,7 @@ export function ConversationView({
 
   const handleUserScrollIntent = useCallback(
     (scroller: HTMLDivElement, direction: -1 | 1) => {
+      cancelAnchor();
       const maximumScrollTop = Math.max(
         0,
         scroller.scrollHeight - scroller.clientHeight,
@@ -561,13 +554,14 @@ export function ConversationView({
       if (direction > 0) {
         userScrollTopRef.current = scroller.scrollTop;
       }
-      followBottomRef.current = false;
+      if (scrollModeRef.current === "follow") scrollModeRef.current = "manual";
       setShowJumpToBottom(true);
     },
-    [updateBottomState],
+    [cancelAnchor, updateBottomState],
   );
 
   const scrollToBottom = useCallback((scroller: HTMLDivElement) => {
+    cancelAnchor();
     userScrollTopRef.current = null;
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
@@ -575,76 +569,37 @@ export function ConversationView({
       0,
       scroller.scrollHeight - scroller.clientHeight,
     );
-    followBottomRef.current = true;
+    scrollModeRef.current = "follow";
     setShowJumpToBottom(false);
     setHasUnreadContent(false);
-  }, []);
+  }, [cancelAnchor]);
 
-  const startUserActivityExpansion = useCallback(() => {
-    userActivityExpansionCountRef.current += 1;
-  }, []);
+  const pauseForDetails = useCallback(() => {
+    cancelAnchor();
+    pendingQuestionPositionRef.current = null;
+    pendingFinalAnswerQuestionPositionRef.current = null;
+    userScrollTopRef.current = null;
+    scrollModeRef.current = "activity";
+  }, [cancelAnchor]);
 
-  const finishUserActivityExpansion = useCallback((expanded: boolean) => {
-    if (userActivityExpansionCountRef.current === 0) {
-      return;
-    }
-    userActivityExpansionCountRef.current -= 1;
-    completedUserActivityExpansionRef.current ||= expanded;
-    if (userActivityExpansionCountRef.current > 0) {
-      return;
-    }
-    const expansionCompleted = completedUserActivityExpansionRef.current;
-    completedUserActivityExpansionRef.current = false;
-    if (!expansionCompleted) {
-      return;
-    }
-    const content = contentRef.current;
+  const prepareToggle = useCallback((header: HTMLElement, opening: boolean) => {
+    pauseForDetails();
     const scroller = scrollerRef.current;
-    if (runningTurnId !== null && scroller !== null) {
-      // 即使详情暂时没有超出视口，也不能在下一次流式追加时把用户带离阅读位置
-      followBottomRef.current = false;
-      updateBottomState(scroller);
-      return;
+    if (scroller !== null) {
+      captureActivity(scroller, header, opening, opening ? expandTransitionDuration() : collapseSizeDuration());
     }
-    if (
-      content !== null &&
-      scroller !== null &&
-      content.getBoundingClientRect().bottom >
-        conversationViewportBottom(scroller) + BOTTOM_THRESHOLD
-    ) {
-      followBottomRef.current = false;
-      setShowJumpToBottom(true);
-    }
-  }, [runningTurnId, updateBottomState]);
+  }, [captureActivity, pauseForDetails]);
 
   const finishUserActivityCollapse = useCallback((
     element: HTMLElement,
     scope: "self" | "subtree",
-    reason: "completed" | "cancelled",
   ) => {
-    let finished = false;
     for (const [target, collapse] of userActivityCollapsesRef.current) {
       if (element === target || (scope === "subtree" && element.contains(target))) {
         collapse.finish();
-        finished = true;
       }
     }
-    if (finished && reason === "completed") {
-      setUserActivityCollapseCompleted(true);
-    }
   }, []);
-
-  useLayoutEffect(() => {
-    if (!userActivityCollapseCompleted) {
-      return;
-    }
-    setUserActivityCollapseCompleted(false);
-    const scroller = scrollerRef.current;
-    // 占位回收提交后再判断最终位置；并行收起期间仍暂停翻页
-    if (scroller !== null && userActivityCollapsesRef.current.size === 0) {
-      updateBottomState(scroller, "collapse");
-    }
-  }, [userActivityCollapseCompleted, updateBottomState]);
 
   const startUserActivityCollapse = useCallback((element: HTMLElement) => {
     const scroller = scrollerRef.current;
@@ -656,9 +611,6 @@ export function ConversationView({
         collapse.reclaim();
       }
     }
-    // 跟随状态由收起完成后的最终位置决定，不使用布局产生的延迟 scroll 事件
-    userScrollTopRef.current = null;
-    pendingFinalAnswerQuestionPositionRef.current = null;
     let smallestHeight = element.getBoundingClientRect().height;
     let observing = true;
     const reclaimFloor = () => {
@@ -732,13 +684,15 @@ export function ConversationView({
   }, [runningTurnFloor, runningTurnFloorVisible, updateBottomState]);
 
   const activityTransition = useMemo(() => ({
-    startExpansion: startUserActivityExpansion,
-    finishExpansion: finishUserActivityExpansion,
+    prepareToggle,
+    animateToggle,
+    pauseForDetails,
     startCollapse: startUserActivityCollapse,
     finishCollapse: finishUserActivityCollapse,
   }), [
-    startUserActivityExpansion,
-    finishUserActivityExpansion,
+    prepareToggle,
+    animateToggle,
+    pauseForDetails,
     startUserActivityCollapse,
     finishUserActivityCollapse,
   ]);
@@ -827,7 +781,7 @@ export function ConversationView({
       scrollHeight: scroller.scrollHeight,
       scrollTop: scroller.scrollTop,
     };
-    followBottomRef.current = false;
+    if (scrollModeRef.current === "follow") scrollModeRef.current = "manual";
     userScrollTopRef.current = null;
     setShowJumpToBottom(true);
     const request = onLoadOlderTurns();
@@ -855,24 +809,19 @@ export function ConversationView({
 
   const followContent = useCallback(
     (scroller: HTMLDivElement) => {
-      if (userActivityCollapsesRef.current.size > 0) {
-        return;
-      }
       if (positionPendingFinalAnswerQuestion(scroller)) {
         return;
       }
       if (pendingQuestionPositionRef.current !== null) {
         return;
       }
-      if (userActivityExpansionCountRef.current > 0) {
-        return;
-      }
-      if (runningTurnId === null && followBottomRef.current) {
-        scrollToBottom(scroller);
+      if (runningTurnId === null) {
+        if (scrollModeRef.current === "follow") scrollToBottom(scroller);
+        else updateBottomState(scroller);
         return;
       }
       const content = contentRef.current;
-      if (content === null || runningTurnId === null) {
+      if (content === null) {
         return;
       }
       const contentRect = content.getBoundingClientRect();
@@ -905,7 +854,7 @@ export function ConversationView({
         });
         return;
       }
-      if (!followBottomRef.current) {
+      if (scrollModeRef.current !== "follow") {
         updateBottomState(scroller);
         return;
       }
@@ -968,7 +917,7 @@ export function ConversationView({
     if (historyQuestions.length <= previousQuestionCount) {
       return;
     }
-    setUserActivityCollapseCompleted(false);
+    cancelAnchor();
     userScrollTopRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
     const scroller = scrollerRef.current;
@@ -995,7 +944,7 @@ export function ConversationView({
     const naturalBottom =
       scroller.scrollTop + contentRect.bottom - scrollerRect.top;
     pendingQuestionPositionRef.current = latestQuestion.itemId;
-    followBottomRef.current = true;
+    scrollModeRef.current = "follow";
     setShowJumpToBottom(false);
     const viewportHeight = conversationViewportHeight(scroller);
     setRunningTurnFloor({
@@ -1006,6 +955,7 @@ export function ConversationView({
       viewportHeight,
     });
   }, [
+    cancelAnchor,
     historyQuestions,
     restoredThread.metadata.id,
     rows,
@@ -1089,20 +1039,15 @@ export function ConversationView({
       current.itemId === null ||
       observed.itemId === current.itemId ||
       runningTurnId === null ||
-      runningQuestion === null
+      runningQuestion === null ||
+      scrollModeRef.current === "activity"
     ) {
       return;
     }
     const scroller = scrollerRef.current;
-    // 用户已开始收起详情且仍在底部时，最终回答可以接管尚未结束的收起动画
-    const wasFollowing = followBottomRef.current || (
-      userActivityCollapsesRef.current.size > 0 &&
-      scroller !== null &&
-      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_THRESHOLD
-    );
-    setUserActivityCollapseCompleted(false);
+    const wasFollowing = scrollModeRef.current === "follow";
     userScrollTopRef.current = null;
-    followBottomRef.current = false;
+    scrollModeRef.current = "manual";
     const content = contentRef.current;
     const finalAnswer = scroller === null
       ? null
@@ -1122,6 +1067,7 @@ export function ConversationView({
     if (targetTop === null) {
       return;
     }
+    cancelAnchor();
     for (const collapse of userActivityCollapsesRef.current.values()) {
       collapse.cancel();
     }
@@ -1140,6 +1086,7 @@ export function ConversationView({
       viewportHeight,
     });
   }, [
+    cancelAnchor,
     restoredThread.metadata.id,
     runningFinalAnswer?.id,
     runningQuestion,
@@ -1156,7 +1103,8 @@ export function ConversationView({
     if (
       observed.threadId !== restoredThread.metadata.id ||
       observed.turnId === null ||
-      runningTurnId !== null
+      runningTurnId !== null ||
+      scrollModeRef.current === "activity"
     ) {
       return;
     }
@@ -1166,7 +1114,6 @@ export function ConversationView({
     if (finishedTurn?.status !== "completed") {
       return;
     }
-    setUserActivityCollapseCompleted(false);
     const question = historyQuestions.findLast((question) => {
       const row = rows[question.rowIndex];
       return row?.type === "segment" && row.turn.id === finishedTurn.id;
@@ -1182,10 +1129,12 @@ export function ConversationView({
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
     userScrollTopRef.current = null;
-    followBottomRef.current = false;
+    cancelAnchor();
+    scrollModeRef.current = "manual";
     scroller.scrollTop = targetTop;
     updateBottomState(scroller);
   }, [
+    cancelAnchor,
     historyQuestions,
     questionTargetTop,
     restoredThread.metadata.id,
@@ -1252,21 +1201,19 @@ export function ConversationView({
     for (const collapse of userActivityCollapsesRef.current.values()) {
       collapse.finish();
     }
-    setUserActivityCollapseCompleted(false);
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
     setRunningTurnFloor(null);
     userScrollTopRef.current = null;
-    completedUserActivityExpansionRef.current = false;
-    userActivityExpansionCountRef.current = 0;
-    followBottomRef.current = true;
+    cancelAnchor();
+    scrollModeRef.current = "follow";
     setShowJumpToBottom(false);
     if (scroller === null) {
       return;
     }
     const saved = initialReadingState;
     if (saved !== null && !saved.following) {
-      followBottomRef.current = false;
+      scrollModeRef.current = "manual";
       if (restoreReadingAnchor(scroller, saved.anchor)) {
         setHasUnreadContent(saved.hasUnreadContent || hasNewConversationContent(
           saved.latestTurn,
@@ -1286,7 +1233,7 @@ export function ConversationView({
       });
       const top = question === undefined ? null : questionTargetTop(scroller, question);
       if (top !== null) {
-        followBottomRef.current = false;
+        scrollModeRef.current = "manual";
         scroller.scrollTop = top;
         updateBottomState(scroller);
         return;
@@ -1294,12 +1241,12 @@ export function ConversationView({
     }
     scrollToBottom(scroller);
     const frame = window.requestAnimationFrame(() => {
-      if (followBottomRef.current) {
+      if (scrollModeRef.current === "follow") {
         scrollToBottom(scroller);
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [restoredThread.metadata.id, initialReadingState, scrollToBottom]);
+  }, [cancelAnchor, restoredThread.metadata.id, initialReadingState, scrollToBottom]);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -1375,7 +1322,7 @@ export function ConversationView({
       readingState.current = {
         ...latestReadingContentRef.current,
         anchor: captureReadingAnchor(scroller),
-        following: followBottomRef.current,
+        following: scrollModeRef.current === "follow",
       };
     };
   }, [readingState]);
@@ -1413,6 +1360,7 @@ export function ConversationView({
       }
       const scrollerRect = scroller.getBoundingClientRect();
       const commandRect = command.getBoundingClientRect();
+      cancelAnchor();
       userScrollTopRef.current = null;
       pendingFinalAnswerQuestionPositionRef.current = null;
       scroller.scrollTop = Math.max(
@@ -1439,7 +1387,7 @@ export function ConversationView({
         window.clearTimeout(timer);
       }
     };
-  }, [commandLocationRequest, updateBottomState]);
+  }, [cancelAnchor, commandLocationRequest, updateBottomState]);
 
   useEffect(() => {
     if (questionLocationRequest === null) return;
@@ -1450,6 +1398,7 @@ export function ConversationView({
         scroller.querySelectorAll<HTMLElement>("[data-item-id]"),
       ).find((element) => element.dataset.itemId === questionLocationRequest.itemId);
       if (question === undefined) return;
+      cancelAnchor();
       userScrollTopRef.current = null;
       pendingQuestionPositionRef.current = null;
       pendingFinalAnswerQuestionPositionRef.current = null;
@@ -1462,7 +1411,7 @@ export function ConversationView({
       question.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [questionLocationRequest, updateBottomState]);
+  }, [cancelAnchor, questionLocationRequest, updateBottomState]);
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const scroller = event.currentTarget;
@@ -1548,6 +1497,7 @@ export function ConversationView({
       scrollbarWidth > 0 &&
       event.clientX >= rect.right - scrollbarWidth;
     if (scrollbarDragRef.current) {
+      cancelAnchor();
       pendingFinalAnswerQuestionPositionRef.current = null;
       userScrollTopRef.current = scroller.scrollTop;
     }
@@ -1587,13 +1537,14 @@ export function ConversationView({
         layoutKey={layoutKey}
         capture={() => {
           const scroller = scrollerRef.current;
-          return scroller === null || followBottomRef.current
+          return scroller === null || scrollModeRef.current === "follow"
             ? null
             : captureReadingAnchor(scroller);
         }}
         restore={(anchor) => {
           const scroller = scrollerRef.current;
           if (scroller === null) return;
+          cancelAnchor();
           userScrollTopRef.current = null;
           restoreReadingAnchor(scroller, anchor);
           updateBottomState(scroller);
@@ -1723,6 +1674,7 @@ export function ConversationView({
             const scroller = scrollerRef.current;
             const top = questionTop(question);
             if (scroller !== null && top !== null) {
+              cancelAnchor();
               userScrollTopRef.current = null;
               pendingFinalAnswerQuestionPositionRef.current = null;
               scroller.scrollTop = top;
@@ -2951,7 +2903,6 @@ function ProcessBlock({
   // 所有过程块（包含运行中）默认折叠，仅响应用户手动展开、加载详情或命令定位
   const transition = useCollapsibleContent(false);
   const previousDetailsHydratedRef = useRef(detailsHydrated);
-  const userExpansionPendingRef = useRef(false);
   const lastAppliedBatchSeqRef = useRef(0);
   const activeClock = workRunning || runningCommandCount > 0;
   const turnDuration = useTurnDuration(turn, activeClock);
@@ -3008,18 +2959,11 @@ function ProcessBlock({
     workRunning,
   }), [canLoadDetails, detailsHydrated, durationMs, groupStatus, items, workRunning]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const wasHydrated = previousDetailsHydratedRef.current;
     previousDetailsHydratedRef.current = detailsHydrated;
-    if (!wasHydrated && detailsHydrated) {
-      if (userExpansionPendingRef.current) {
-        setUserOpen(true);
-      } else {
-        setOpen(true);
-      }
-      userExpansionPendingRef.current = false;
-    }
-  }, [detailsHydrated, setOpen, setUserOpen]);
+    if (!wasHydrated && detailsHydrated) setOpen(true);
+  }, [detailsHydrated, setOpen]);
 
   useEffect(() => {
     if (
@@ -3041,29 +2985,25 @@ function ProcessBlock({
     }
     lastAppliedBatchSeqRef.current = turnBatchToggle.seq;
     if (turnBatchToggle.expanded && canLoadDetails && !detailsHydrated) {
-      userExpansionPendingRef.current = true;
       void onLoadDetails();
       return;
     }
     if (transition.targetExpandedRef.current !== turnBatchToggle.expanded) {
-      userExpansionPendingRef.current = false;
       setUserOpen(turnBatchToggle.expanded);
     }
   }, [canLoadDetails, detailsHydrated, onLoadDetails, setUserOpen, transition.targetExpandedRef, turn.id, turnBatchToggle]);
 
   const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    const nextExpanded = !transition.targetExpandedRef.current;
+    const nextExpanded = transition.prepareToggle(event.currentTarget);
     if (event.altKey) {
       event.preventDefault();
       onBatchToggleTurn(turn.id, nextExpanded);
       return;
     }
     if (nextExpanded && canLoadDetails && !detailsHydrated) {
-      userExpansionPendingRef.current = true;
       void onLoadDetails();
       return;
     }
-    userExpansionPendingRef.current = false;
     transition.setUserOpen(nextExpanded);
   };
 
@@ -3196,8 +3136,12 @@ function ProcessBlock({
               {showLoadMore ? (
                 <button
                   className={styles.activityGroupLoadMore}
+                  aria-busy={detailsPage?.loading === true}
                   disabled={detailsPage?.loading === true}
-                  onClick={() => void onLoadDetails()}
+                  onClick={() => {
+                    transition.pauseForDetails?.();
+                    void onLoadDetails();
+                  }}
                   type="button"
                 >
                   {detailsPage?.loading === true
@@ -3328,8 +3272,8 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
   const hasOutput = output !== null;
   const status = userShellStatus(item);
   const command = commandDisplayText(item.command, item.commandActions);
-  const toggle = () => {
-    transition.setOpen(!transition.targetExpandedRef.current);
+  const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    transition.setUserOpen(transition.prepareToggle(event.currentTarget));
   };
   const header = (
     <>
@@ -3345,6 +3289,7 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
   return (
     <section
       className={styles.userShell}
+      ref={transition.elementRef}
       data-command-item-id={item.id}
       data-expanded={hasOutput && transition.expanded}
       data-status={item.status}
@@ -3557,8 +3502,8 @@ function ActivityDisclosure({
     };
   }, [expandable, measureTitle, transition.expanded]);
 
-  const toggle = () => {
-    const nextExpanded = !transition.targetExpandedRef.current;
+  const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const nextExpanded = transition.prepareToggle(event.currentTarget);
     if (nextExpanded) onExpand?.();
     transition.setUserOpen(nextExpanded);
   };
@@ -3874,9 +3819,10 @@ function conversationRows(
     ).length;
     const usedIdentities = new Set<string>();
     segments.forEach((segment, segmentIndex) => {
+      // 加载历史详情可能在首个过程块前插入进度说明，保持入口和实际标题为同一个节点
       const baseIdentity = segment.type === "item"
         ? segment.item.id
-        : `activities-${segment.anchorId}`;
+        : segmentIndex === detailsHostIndex ? "turn-details" : `activities-${segment.anchorId}`;
       let identity = baseIdentity;
       let suffix = 1;
       while (usedIdentities.has(identity)) {

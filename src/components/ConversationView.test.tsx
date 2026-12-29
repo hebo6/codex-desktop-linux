@@ -2412,7 +2412,7 @@ describe("ConversationView", () => {
     expect(scroller.scrollTop).toBe(800);
   });
 
-  it("主动展开后内容底部仍可见时保留自动跟随", () => {
+  it("已完成回合的短详情展开后，异步增高也不带走阅读位置", () => {
     vi.useFakeTimers();
     let contentDocumentBottom = 880;
     const contentResize = observeConversationResize();
@@ -2440,11 +2440,132 @@ describe("ConversationView", () => {
     act(() => vi.advanceTimersByTime(270));
     expect(screen.getByText("运行了 pnpm test")).toBeVisible();
 
+    contentDocumentBottom = 1_060;
     scrollHeight = 1_100;
     act(() => contentResize());
+    expect(scroller.scrollTop).toBe(800);
+    fireEvent.click(screen.getByRole("button", { name: "回到底部" }));
     expect(scroller.scrollTop).toBe(900);
-    expect(screen.queryByRole("button", { name: "回到底部" }))
-      .not.toBeInTheDocument();
+  });
+
+  describe("工作流标题锚定", () => {
+    function setup(turn: ThreadTurn = TURN, viewport = 600) {
+      vi.useFakeTimers();
+      const onLoadTurnItemPage = vi.fn(async () => true);
+      const view = render(
+        <ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} onLoadTurnItemPage={onLoadTurnItemPage} />,
+        26,
+      );
+      const scroller = screen.getByLabelText("会话消息");
+      scroller.style.setProperty("--activity-preview-inset", "32px");
+      Object.defineProperties(scroller, {
+        clientHeight: { configurable: true, value: viewport + 26 },
+        scrollHeight: { configurable: true, value: 2_600 },
+      });
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 48, 800, viewport + 26));
+      act(() => vi.advanceTimersByTime(20));
+      userScroll(scroller, 800);
+      const header = scroller.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]")[0]!;
+      const place = (button: HTMLElement, top: number, growth: number) => {
+        const layout = { top: top + scroller.scrollTop };
+        const offset = () => layout.top - scroller.scrollTop;
+        const panel = button.parentElement!;
+        vi.spyOn(button, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 48 + offset(), 700, 30));
+        vi.spyOn(panel, "getBoundingClientRect").mockImplementation(() =>
+          new DOMRect(0, 48 + offset(), 700, 30 + (panel.dataset.expanded === "true" ? growth : 0))
+        );
+        return { layout, offset };
+      };
+      return { ...view, scroller, header, place, onLoadTurnItemPage };
+    }
+
+    const finish = () => {
+      act(() => vi.advanceTimersByTime(20));
+      act(() => vi.advanceTimersByTime(260));
+    };
+
+    it.each([
+      ["下方足够", 600, 180, 1_000, 180],
+      ["短内容只露出实际高度", 600, 540, 44, 494],
+      ["长内容预览四个步骤", 600, 540, 2_000, 398],
+      ["极小窗口保留标题", 100, 50, 2_000, 0],
+    ] as const)("%s", (_, height, top, growth, expected) => {
+      const { header, place } = setup(TURN, height);
+      const { offset } = place(header, top, growth);
+      fireEvent.click(header);
+      finish();
+      expect(offset()).toBeCloseTo(expected, 0);
+      fireEvent.click(header);
+      act(() => vi.advanceTimersByTime(90));
+      act(() => vi.advanceTimersByTime(220));
+      expect(offset()).toBeCloseTo(expected, 0);
+    });
+
+    it("嵌套命令按正文行高预览，长输出平滑移入并可被滚轮中断", () => {
+      const { scroller, place } = setup();
+      fireEvent.click(scroller.querySelectorAll("[data-activity-group-header]")[1]!);
+      finish();
+      const command = screen.getByRole("button", { name: "运行了 pnpm test" });
+      const { offset } = place(command, 550, 2_000);
+      fireEvent.click(command);
+      act(() => vi.advanceTimersByTime(20));
+      act(() => vi.advanceTimersByTime(48));
+      expect(offset()).toBeLessThan(550);
+      expect(offset()).toBeGreaterThan(446);
+      userScroll(scroller, 710);
+      finish();
+      expect(scroller.scrollTop).toBe(710);
+    });
+
+    it("批量展开和收起时只补偿被点击标题上方变化的高度", () => {
+      const { scroller, place } = setup();
+      const header = scroller.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]")[1]!;
+      const { layout, offset } = place(header, 160, 2_000);
+      fireEvent.click(header, { altKey: true });
+      layout.top += 480;
+      finish();
+      expect(offset()).toBe(160);
+      fireEvent.click(header, { altKey: true });
+      layout.top -= 480;
+      act(() => vi.advanceTimersByTime(90));
+      act(() => vi.advanceTimersByTime(220));
+      expect(offset()).toBe(160);
+    });
+
+    it.each([true, false])("异步插入进度说明后仍展开原入口，等待时已滚动=%s", (moved) => {
+      const summary = { ...TURN, itemsView: "summary" as const, items: [TURN.items[0]!, TURN.items.at(-1)!] };
+      const { header, place, scroller, rerender, onLoadTurnItemPage } = setup(summary);
+      const { layout, offset } = place(header, 160, 600);
+      fireEvent.click(header);
+      if (moved) userScroll(scroller, 700);
+      layout.top += 120;
+      const items = TURN.items.filter((item) => item.id !== "hook");
+      const page = { items, nextCursor: null, complete: true, loading: false, error: false };
+      rerender(
+        <ConversationView
+          onLoadTurnItemPage={onLoadTurnItemPage}
+          restoredThread={{ ...RESTORED, turns: [{ ...TURN, items }] }}
+          turnItemPages={new Map([[TURN.id, page]])}
+        />,
+      );
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(offset()).toBe(moved ? 380 : 160);
+      finish();
+      expect(offset()).toBe(moved ? 380 : 160);
+    });
+
+    it("阅读步骤时，最终回答开始和回合完成都不跳回问题", () => {
+      const running: ThreadTurn = { ...TURN, items: TURN.items.slice(0, -1), status: "inProgress" };
+      const { scroller, header, rerender } = setup(running);
+      fireEvent.click(header);
+      const lastHeader = scroller.querySelectorAll<HTMLElement>("[data-activity-group-header]").item(1);
+      vi.spyOn(lastHeader, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -200, 400, 32));
+      rerender(<ConversationView restoredThread={{ ...RESTORED, turns: [{ ...TURN, status: "inProgress" }] }} />);
+      expect(scroller.scrollTop).toBe(800);
+      finish();
+      rerender(<ConversationView restoredThread={RESTORED} />);
+      expect(scroller.scrollTop).toBe(800);
+    });
   });
 
   it.each(["命令输出", "思考详情", "省略标题"])(
@@ -3277,7 +3398,7 @@ describe("ConversationView", () => {
       expect(floor).toHaveStyle({ minHeight: "1280px" });
     });
 
-    it("单项收起中最终回答到达，立即结束回收并继续自动问题对齐", () => {
+    it("单项收起中最终回答到达，继续回收占位且不跳回问题", () => {
       const { floor, group, item, itemHeader, layout, notify, observerFor, scroller, turn, updateTurn } = setupItem();
       fireEvent.click(itemHeader);
       const observer = observerFor(item)!;
@@ -3295,22 +3416,23 @@ describe("ConversationView", () => {
           text: "最终回答开始",
         }],
       });
-      expect(observer.disconnected).toBe(true);
+      expect(observer.disconnected).toBe(false);
       layout.itemHeight = 32;
       layout.groupHeight = 36;
       layout.contentHeight = 1_100;
       act(() => observer.deliver());
       notify(scroller.querySelector("[data-conversation-list]")!);
       act(() => vi.advanceTimersByTime(270));
-      expect(floor).toHaveStyle({ minHeight: "1548px" });
-      expect(scroller.scrollTop).toBe(948);
+      expect(observer.disconnected).toBe(true);
+      expect(floor).toHaveStyle({ minHeight: "1280px" });
+      expect(scroller.scrollTop).toBe(680);
     });
 
     it.each([
       [900, "收起期间"],
       [900, "收起完成时"],
       [650, "收起期间"],
-    ] as const)("单项收起后根据最终位置恢复跟随（原位置 %ipx，%s测量）", (previousTop, measureTiming) => {
+    ] as const)("单项收起只修正越界位置，保持暂停（原位置 %ipx，%s测量）", (previousTop, measureTiming) => {
       const { item, itemHeader, layout, notify, scroller, turn, updateTurn } = setupItem();
       userScroll(scroller, previousTop);
       fireEvent.click(itemHeader);
@@ -3337,9 +3459,8 @@ describe("ConversationView", () => {
           text: "收起完成后回答继续增长",
         }],
       });
-      expect(scroller.scrollTop).toBe(reachedBottom ? 1_628 : previousTop);
-      expect(screen.queryByRole("button", { name: "回到底部" }) !== null)
-        .toBe(!reachedBottom);
+      expect(scroller.scrollTop).toBe(Math.min(previousTop, 680));
+      expect(screen.getByRole("button", { name: "回到底部" })).toBeVisible();
     });
 
     it("单项收起触底后中途反向展开，不将取消收起当作完成来恢复跟随", () => {
@@ -3397,7 +3518,7 @@ describe("ConversationView", () => {
       expect(screen.getByRole("button", { name: "回到底部" })).toBeVisible();
     });
 
-    it("展开单项超出视口后收起至不足一屏，新增活动触底时恢复自动翻页", () => {
+    it("单项收起至不足一屏，用户主动向下滚动后恢复自动翻页", () => {
       vi.useFakeTimers();
       const { group, layout, notify, scroller, turn, updateTurn } = setup({
         questionTop: 52,
@@ -3430,6 +3551,7 @@ describe("ConversationView", () => {
       expect(scroller.scrollTop).toBe(0);
       expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
 
+      fireEvent.wheel(scroller, { deltaY: 1 });
       layout.contentHeight = 1_000;
       updateTurn({ ...turn, items: [...turn.items, {
         id: "reasoning-after-short-collapse",
@@ -3502,7 +3624,7 @@ describe("ConversationView", () => {
     });
 
     it.each(["收起期间", "收起完成后"])(
-      "%s产生布局滚动事件，整组收起完成后在底部恢复跟随",
+      "%s产生布局滚动事件，整组收起后仍暂停跟随",
       async (scrollTiming) => {
         const { group, header, layout, notify, scroller, turn, updateTurn } = setup();
         await finishAnimationFrame();
@@ -3530,12 +3652,12 @@ describe("ConversationView", () => {
             },
           ],
         });
-        expect(scroller.scrollTop).toBe(1_328);
-        expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
+        expect(scroller.scrollTop).toBe(584);
+        expect(screen.getByRole("button", { name: "回到底部" })).toBeVisible();
       },
     );
 
-    it("手动收起中最终回答到达时结束回收并保留自动问题对齐", async () => {
+    it("整组收起中最终回答到达时只按实际减少的高度回落", async () => {
       const { floor, group, groupObserver, header, layout, notify, scroller, turn, updateTurn } = setup();
       fireEvent.click(header);
       const observer = groupObserver();
@@ -3554,17 +3676,18 @@ describe("ConversationView", () => {
           },
         ],
       });
-      expect(observer.disconnected).toBe(true);
+      expect(observer.disconnected).toBe(false);
       layout.groupHeight = 36;
       layout.contentHeight = 1_100;
       act(() => observer.deliver());
       notify(scroller.querySelector("[data-conversation-list]")!);
       await waitFor(() => expect(group).toHaveAttribute("data-content-mounted", "false"));
-      expect(floor).toHaveStyle({ minHeight: "1548px" });
-      expect(scroller.scrollTop).toBe(948);
+      expect(observer.disconnected).toBe(true);
+      expect(floor).toHaveStyle({ minHeight: "1184px" });
+      expect(scroller.scrollTop).toBe(584);
     });
 
-    it("最终回答暂停跟随后手动重新展开再收起，触底后恢复跟随", async () => {
+    it("最终回答暂停跟随后手动重新展开再收起，两次均由主动向下滚动恢复跟随", async () => {
       const { floor, group, header, layout, notify, scroller, turn, updateTurn } = setup();
       await waitFor(() =>
         expect(group.querySelector("[data-visible]"))
@@ -3576,6 +3699,7 @@ describe("ConversationView", () => {
       layout.contentHeight = 1_100;
       notify(group);
       await waitFor(() => expect(group).toHaveAttribute("data-content-mounted", "false"));
+      fireEvent.wheel(scroller, { deltaY: 1 });
       const finalAnswer = {
         id: "final-reopened-collapse",
         phase: "final_answer" as const,
@@ -3602,6 +3726,7 @@ describe("ConversationView", () => {
       expect(floor).toHaveStyle({ minHeight: "1184px" });
       expect(scroller.scrollTop).toBe(584);
 
+      fireEvent.wheel(scroller, { deltaY: 1 });
       layout.contentHeight = 1_800;
       updateTurn({
         ...turn,
@@ -3646,7 +3771,7 @@ describe("ConversationView", () => {
       expect(scroller.scrollTop).toBe(828);
     });
 
-    it("按住滚动条时布局夹紧到底部，手动收起完成后恢复跟随", async () => {
+    it("按住滚动条时布局夹紧到底部，也不会误判为主动恢复跟随", async () => {
       const { group, header, layout, notify, scroller, turn, updateTurn } = setup();
       await finishAnimationFrame();
       userScroll(scroller, 900);
@@ -3670,8 +3795,8 @@ describe("ConversationView", () => {
         type: "agentMessage",
         text: "继续执行",
       }] });
-      expect(scroller.scrollTop).toBe(1_328);
-      expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
+      expect(scroller.scrollTop).toBe(584);
+      expect(screen.getByRole("button", { name: "回到底部" })).toBeVisible();
     });
 
     it("切换线程后断开旧工作流观察，延迟回调不修改新线程", () => {

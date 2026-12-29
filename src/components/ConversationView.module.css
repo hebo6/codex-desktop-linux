@@ -1,4 +1,5 @@
 .conversation {
+  --conversation-fade: 32px;
   container-type: inline-size;
   position: relative;
   height: 100%;
@@ -11,13 +12,17 @@
   right: 0;
   bottom: 0;
   left: 0;
-  height: 32px;
+  height: var(--conversation-fade);
   background: linear-gradient(to bottom, transparent, var(--color-content-bg));
   content: "";
   pointer-events: none;
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .conversation {
+    --conversation-fade: 0px;
+  }
+
   .conversation::after {
     display: none;
   }
@@ -59,6 +64,7 @@
 }
 
 .scroller {
+  --activity-preview-inset: var(--conversation-fade);
   /* 延伸绘制到输入区圆角外，等高内边距保持原有滚动范围 */
   height: calc(100% + var(--radius-composer));
   padding-bottom: var(--radius-composer);
@@ -177,9 +183,10 @@
 
 button.userShellHeader {
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
-button.userShellHeader:hover {
+button.userShellHeader:is(:hover, :focus-visible) {
   background: var(--color-fill-hover);
 }
 
@@ -220,16 +227,6 @@ button.userShellHeader:hover {
   transform: rotate(90deg);
 }
 
-.userShellOutputSize {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows var(--duration-panel) var(--ease-standard);
-}
-
-.userShell[data-expanded="true"] .userShellOutputSize {
-  grid-template-rows: 1fr;
-}
-
 .userShellOutputClip {
   min-height: 0;
   overflow: clip;
@@ -241,12 +238,17 @@ button.userShellHeader:hover {
   color: var(--color-text-primary);
   font-size: 12px;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition:
+    opacity 80ms var(--ease-standard),
+    visibility 0s linear 80ms;
   visibility: hidden;
 }
 
 .userShellOutput[data-visible="true"] {
   opacity: 1;
+  transition:
+    opacity 120ms var(--ease-standard),
+    visibility 0s;
   visibility: visible;
 }
 
@@ -550,16 +552,20 @@ button.imageAttachment {
     color var(--duration-fast) var(--ease-standard);
 }
 
-.processHeader:hover:not(:disabled) {
+.processHeader[aria-expanded="true"],
+.processHeader:is(:hover, :focus-visible):not(:disabled) {
   color: var(--color-text-secondary);
+}
+
+.processHeader:is(:hover, :focus-visible):not(:disabled) {
   background: var(--color-fill-subtle);
 }
 
-.processHeader:focus-visible {
-  color: var(--color-text-secondary);
-  background: var(--color-fill-subtle);
-  outline: 1px solid var(--color-divider-strong);
-  outline-offset: -1px;
+.processHeader:focus-visible:not(:disabled),
+button.activityRowHeader:focus-visible,
+button.userShellHeader:focus-visible,
+.activityGroupLoadMore:focus-visible {
+  background: var(--color-fill-strong);
 }
 
 .processHeader:disabled {
@@ -695,6 +701,31 @@ button.imageAttachment {
   color: var(--color-status-danger);
 }
 
+.processHeader[aria-busy="true"] .processChevron,
+.activityGroupLoadMore[aria-busy="true"]::before {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--color-spinner-track);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: activitySpin 800ms linear infinite;
+}
+
+.processHeader[aria-busy="true"] .processChevron svg {
+  visibility: hidden;
+}
+
+.activityGroupLoadMore[aria-busy="true"]::before {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -2px;
+  content: "";
+}
+
+@keyframes activitySpin {
+  to { transform: rotate(1turn); }
+}
+
 .processChevron {
   display: inline-flex;
   flex: none;
@@ -716,13 +747,17 @@ button.imageAttachment {
   transform: rotate(90deg);
 }
 
-.processSize {
+.processSize,
+.activityDetailSize,
+.userShellOutputSize {
   display: grid;
   grid-template-rows: 0fr;
   transition: grid-template-rows 170ms var(--ease-standard);
 }
 
-.processBlock[data-expanded="true"] .processSize {
+.processBlock[data-expanded="true"] > .processSize,
+.activityDisclosure[data-expanded="true"] > .activityDetailSize,
+.userShell[data-expanded="true"] > .userShellOutputSize {
   grid-template-rows: 1fr;
   transition: grid-template-rows 200ms var(--ease-spring);
 }
@@ -859,15 +894,6 @@ button.imageAttachment {
   opacity: 0.72;
 }
 
-.activityDisclosure[data-command-item-id] {
-  border-radius: var(--radius-xs);
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.activityDisclosure[data-command-item-id]:focus-within {
-  background: var(--color-fill-subtle);
-}
-
 .activityRowHeader {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -893,9 +919,18 @@ button.activityRowHeader {
   cursor: pointer;
 }
 
-button.activityRowHeader:hover {
+button.activityRowHeader:is([aria-expanded="true"], :hover, :focus-visible) {
   color: var(--color-text-primary);
+}
+
+button.activityRowHeader:hover {
   background: var(--color-fill-subtle);
+}
+
+.processHeader:active:not(:disabled),
+button.activityRowHeader:active,
+button.userShellHeader:active {
+  background: var(--color-fill-strong);
 }
 
 .activityDisclosure[data-status="failed"] > .activityRowHeader,
@@ -944,6 +979,7 @@ button.activityRowHeader:hover {
 
 .activityRowChevron {
   display: inline-flex;
+  grid-column: -2;
   height: 20px;
   align-items: center;
   justify-content: center;
@@ -953,7 +989,7 @@ button.activityRowHeader:hover {
     color var(--duration-fast) var(--ease-standard);
 }
 
-button.activityRowHeader:hover .activityRowChevron {
+button.activityRowHeader:is([aria-expanded="true"], :hover, :focus-visible) .activityRowChevron {
   color: var(--color-text-secondary);
 }
 
@@ -986,23 +1022,13 @@ button.activityRowHeader:hover .activityRowChevron {
   overflow-wrap: anywhere;
 }
 
-.activityDetailSize {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 170ms var(--ease-standard);
-}
-
-.activityDisclosure[data-expanded="true"] > .activityDetailSize {
-  grid-template-rows: 1fr;
-  transition: grid-template-rows 200ms var(--ease-spring);
-}
-
 .activityDetailClip {
   min-height: 0;
   overflow: clip;
 }
 
 .activityDetail {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
@@ -1016,6 +1042,15 @@ button.activityRowHeader:hover .activityRowChevron {
     transform 80ms var(--ease-standard),
     visibility 0s linear 80ms;
   visibility: hidden;
+}
+
+.activityDetail::before {
+  position: absolute;
+  inset: 4px auto 8px 13px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-divider-subtle);
+  content: "";
 }
 
 .activityDetail[data-visible="true"] {
@@ -1379,6 +1414,11 @@ button.fileChangeRow:hover {
 }
 
 @container (max-width: 976px) {
+  .scroller {
+    /* 窄窗口的回到底部按钮悬在步骤列上方，为最后一行的展开箭头留出空间 */
+    --activity-preview-inset: 64px;
+  }
+
   .messageColumnWithQuestionNavigation {
     padding-left: 64px;
   }
@@ -1415,6 +1455,11 @@ button.fileChangeRow:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .processHeader[aria-busy="true"] .processChevron,
+  .activityGroupLoadMore[aria-busy="true"]::before {
+    animation: none;
+  }
+
   .jumpToBottom,
   .processHeader,
   .processChevron,
@@ -1426,13 +1471,14 @@ button.fileChangeRow:hover {
   .activityDetail,
   .activityLine,
   .fileChangeRow,
+  .userShellHeader,
   .userShellChevron,
   .userShellOutputSize,
   .userShellOutput,
   .messageActionTooltip,
   .questionMarkerLine,
   .questionPreview {
-    transition: none;
+    transition: none !important;
   }
 
   .jumpToBottom,
