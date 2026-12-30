@@ -4,28 +4,18 @@ import { Provider } from "react-redux";
 import { ApplicationContextMenus } from "./components/ApplicationContextMenus";
 import { ApplicationShortcuts } from "./components/ApplicationShortcuts";
 import { store } from "./store/store";
-import type { VisualRegressionQuery } from "./visual/visualRegressionQuery";
 
 const App = lazy(async () => ({ default: (await import("./App")).App }));
 const ProtocolDebugView = lazy(async () => ({
   default: (await import("./protocolDebug/ProtocolDebugView"))
     .ProtocolDebugView,
 }));
-const VisualRegressionFixture = import.meta.env.DEV
-  ? lazy(async () => ({
-      default: (await import("./visual/VisualRegressionFixture")).VisualRegressionFixture,
-    }))
-  : null;
 
 interface ApplicationRootProps {
   readonly protocolDebug: boolean;
-  readonly visualRegressionQuery: VisualRegressionQuery | null;
 }
 
-export function ApplicationRoot({
-  protocolDebug,
-  visualRegressionQuery,
-}: ApplicationRootProps) {
+export function ApplicationRoot({ protocolDebug }: ApplicationRootProps) {
   return (
     <StrictMode>
       <ApplicationContextMenus />
@@ -35,9 +25,7 @@ export function ApplicationRoot({
           ? <ProtocolDebugView />
           : (
             <Provider store={store}>
-              {visualRegressionQuery === null || VisualRegressionFixture === null
-                ? <App />
-                : <VisualRegressionFixture {...visualRegressionQuery} />}
+              <App />
             </Provider>
           )}
       </Suspense>

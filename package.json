@@ -20,9 +20,6 @@
     "test:e2e:controlled": "vitest run src/e2e/controlledAppServer.e2e.test.ts",
     "test:e2e:real": "node scripts/smoke-real-app-server.mjs",
     "test:watch": "vitest",
-    "visual:list": "node scripts/visual-regression.mjs list",
-    "visual:regression": "node scripts/visual-regression.mjs verify",
-    "visual:update": "node scripts/visual-regression.mjs update",
     "tauri": "tauri"
   },
   "dependencies": {

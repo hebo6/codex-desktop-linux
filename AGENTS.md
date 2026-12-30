@@ -10,24 +10,17 @@
 - 更新协议基线时执行 `./scripts/generate-protocol-schema.sh --update`，脚本使用 `codex app-server generate-json-schema --experimental --out <临时目录>` 生成 JSON Schema
 - 更新协议基线后执行 `pnpm protocol:generate`，同步生成 TypeScript 类型与运行时校验器
 
-# Just 命令
-
-- `just`：显示所有可用命令
-- `just build-appimage`：在当前环境构建当前架构的 AppImage
-- `just devcontainer-up`：启动或复用项目 Dev Container
-- `just build-appimage-devcontainer`：启动或复用项目 Dev Container，并在容器内构建当前架构的 AppImage
-
 # 开发原则
 
 - 修改时不考虑向后兼容或添加兜底机制，应从长期可维护性和演进方向出发
 - 技术选型应采用符合行业标准且前沿的方案
-- 默认不更新视觉基线，除非用户明确要求
 - 代码改动后仅运行改动涉及的测试，禁止运行全量测试
 
 # 设计原则
 
-- 界面设计与交互实现遵循 [产品需求文档](docs/prd/README.md)
-- 键盘交互遵循 [按键处理规则](docs/prd/accessibility-motion.md#按键处理规则)
+- 同一次按键只能触发一个交互结果，控件、浮层或模态对话框消费事件后，底层与全局快捷键不得重复响应
+- `Esc` 优先取消当前局部交互或关闭最上层浮层，存在浮层时不得触发停止生成；长按重复事件及输入法合成期间的 `Esc` 不执行关闭或停止
+- 按键匹配必须区分修饰键，焦点循环只处理 `Tab` 与 `Shift+Tab`，不得误拦截组合键
 - 主页面中已完成的历史内容原则上不应修改，这是设计层面的软性指导，不作为数据层硬约束，后续变化优先通过追加新记录表达
 - 对表示已用与未用关系的进度条，高亮部分表示剩余量；若同时展示数值，数值也应表示剩余量
 - 列表高度默认以列表项高度的整数倍为基础，并计入项间距和容器内边距，确保边缘项完整显示，避免聚焦时触发细微滚动

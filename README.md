@@ -2,9 +2,9 @@
 
 基于 Tauri 2、React、TypeScript 和 Rust 构建的独立 Linux Codex app-server 协议桌面客户端
 
-![Codex Desktop Linux 会话界面](tests/visual/baselines/1440x900-dark-conversation.png)
+![Codex Desktop Linux 深色模式会话界面](docs/images/conversation.png)
 
-更多界面截图见[视觉回归基线目录](tests/visual/baselines)
+![Codex Desktop Linux 浅色模式会话界面](docs/images/conversation-light.png)
 
 ## 项目特点
 
@@ -89,21 +89,11 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 ### 构建 AppImage
 
-使用本机环境构建
-
 ```bash
-just build-appimage
-```
-
-使用 Dev Container 构建
-
-```bash
-just build-appimage-devcontainer
+pnpm build:appimage
 ```
 
 产物位于 `src-tauri/target/<Rust 目标>/release/bundle/appimage`
-
-协议生成和视觉回归流程见[协议基线](docs/protocol-baseline.md)与[视觉回归](docs/visual-regression.md)
 
 ## 许可证
 
