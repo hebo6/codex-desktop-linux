@@ -578,8 +578,6 @@ function reduceThreadNotification(
               modelSettings: Object.freeze({
                 effort: notification.params.threadSettings.effort ?? null,
                 model: notification.params.threadSettings.model,
-                serviceTier:
-                  notification.params.threadSettings.serviceTier ?? null,
               }),
             }),
           };
@@ -761,13 +759,12 @@ function applyTurnItemPages(
 function modelSettingsFrom(
   response: Pick<
     ThreadResumeResponse,
-    "model" | "reasoningEffort" | "serviceTier"
+    "model" | "reasoningEffort"
   >,
 ): ThreadModelSettings {
   return Object.freeze({
     effort: response.reasoningEffort ?? null,
     model: response.model,
-    serviceTier: response.serviceTier ?? null,
   });
 }
 

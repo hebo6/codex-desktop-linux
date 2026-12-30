@@ -12,8 +12,6 @@ import type {
   ThreadGoalClearResponse,
   ThreadGoalSetParams,
   ThreadGoalSetResponse,
-  ThreadSettingsUpdateParams,
-  ThreadSettingsUpdateResponse,
   ThreadBackgroundTerminalsListParams,
   ThreadBackgroundTerminalsListResponse,
   ThreadBackgroundTerminalsTerminateParams,
@@ -39,7 +37,6 @@ import {
   validateThreadQueueDeleteResponse,
   validateThreadGoalClearResponse,
   validateThreadGoalSetResponse,
-  validateThreadSettingsUpdateResponse,
   validateThreadBackgroundTerminalsListResponse,
   validateThreadBackgroundTerminalsTerminateResponse,
   validateTurnInterruptResponse,
@@ -62,7 +59,6 @@ export interface StartTurnOptions {
   readonly effort?: TurnStartParams["effort"];
   readonly model?: TurnStartParams["model"];
   readonly permissions?: TurnStartParams["permissions"];
-  readonly serviceTier?: TurnStartParams["serviceTier"];
 }
 
 export type QueueTurnOptions = Pick<
@@ -94,10 +90,6 @@ export interface ConversationClient extends QueueClient {
     threadId: string,
     options: QueueTurnOptions,
   ): RequestHandle<ThreadQueueAddResponse>;
-  setServiceTier(
-    threadId: string,
-    serviceTier: string,
-  ): RequestHandle<ThreadSettingsUpdateResponse>;
   steerTurn(
     threadId: string,
     expectedTurnId: string,
@@ -175,7 +167,6 @@ export class AppServerConversationClient
       ...(options.effort === undefined ? {} : { effort: options.effort }),
       ...(options.model === undefined ? {} : { model: options.model }),
       ...(options.permissions === undefined ? {} : { permissions: options.permissions }),
-      ...(options.serviceTier === undefined ? {} : { serviceTier: options.serviceTier }),
     };
     return this.session.sendRequest({
       method: "turn/start",
@@ -209,18 +200,6 @@ export class AppServerConversationClient
       method: "thread/queue/delete",
       params,
       validateResult: threadQueueDeleteResponseValidator,
-    });
-  }
-
-  setServiceTier(
-    threadId: string,
-    serviceTier: string,
-  ): RequestHandle<ThreadSettingsUpdateResponse> {
-    const params: ThreadSettingsUpdateParams = { threadId, serviceTier };
-    return this.session.sendRequest({
-      method: "thread/settings/update",
-      params,
-      validateResult: threadSettingsUpdateResponseValidator,
     });
   }
 
@@ -312,8 +291,6 @@ const threadQueueDeleteResponseValidator: ResultValidator<ThreadQueueDeleteRespo
   validateThreadQueueDeleteResponse;
 const threadShellCommandResponseValidator: ResultValidator<ThreadShellCommandResponse> =
   validateThreadShellCommandResponse;
-const threadSettingsUpdateResponseValidator: ResultValidator<ThreadSettingsUpdateResponse> =
-  validateThreadSettingsUpdateResponse;
 const threadBackgroundTerminalsListResponseValidator: ResultValidator<ThreadBackgroundTerminalsListResponse> =
   validateThreadBackgroundTerminalsListResponse;
 const threadBackgroundTerminalsTerminateResponseValidator: ResultValidator<ThreadBackgroundTerminalsTerminateResponse> =

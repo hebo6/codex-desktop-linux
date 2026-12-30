@@ -373,7 +373,6 @@ function renderSidebarThreadScenario(
               modelProvider: "openai",
               reasoningEffort: null,
               sandbox: { type: "readOnly" },
-              serviceTier: null,
               initialTurnsPage: { data: [], nextCursor: null },
               thread: SIDEBAR_THREAD,
             }
@@ -1571,7 +1570,6 @@ describe("App", () => {
               modelProvider: "openai",
               reasoningEffort: null,
               sandbox: { type: "readOnly" },
-              serviceTier: null,
               initialTurnsPage: {
                 data: thread.turns,
                 nextCursor: null,
@@ -1874,7 +1872,6 @@ describe("App", () => {
           modelProvider: "openai",
           reasoningEffort: null,
           sandbox: { type: "readOnly" },
-          serviceTier: null,
           initialTurnsPage: { data: thread.turns, nextCursor: null },
           thread,
         });

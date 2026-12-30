@@ -286,7 +286,7 @@ const RESTORED = {
     turns: [TURN],
     updatedAt: 200,
   },
-  modelSettings: { effort: "medium", model: "gpt-5", serviceTier: null },
+  modelSettings: { effort: "medium", model: "gpt-5" },
   turns: [TURN],
 } satisfies RestoredThread;
 

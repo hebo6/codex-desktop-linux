@@ -39,7 +39,7 @@ const THREAD: RestoredThread = {
     turns: [],
     updatedAt: 200,
   },
-  modelSettings: { effort: "medium", model: "gpt-5", serviceTier: null },
+  modelSettings: { effort: "medium", model: "gpt-5" },
   turns: [HISTORY, RUNNING],
 };
 

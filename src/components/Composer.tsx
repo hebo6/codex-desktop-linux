@@ -140,8 +140,6 @@ export interface ComposerProps {
   readonly defaultModel?: string | null;
   readonly defaultEffort?: string | null;
   readonly defaultModelSource?: "catalog" | "config" | "thread";
-  readonly defaultServiceTier?: string | null;
-  readonly defaultServiceTierSource?: "catalog" | "config" | "thread";
   readonly defaultPermission?: string | null;
   readonly permissions?: readonly PermissionProfileSummary[];
   readonly permissionsLoading?: boolean;
@@ -177,7 +175,6 @@ export interface ComposerProps {
   readonly onOpenSettings?: () => void;
   readonly onQueue: (input: TurnStartParams["input"]) => Promise<boolean>;
   readonly onSearchFiles?: (query: string) => Promise<readonly FuzzyFileSearchResult[]>;
-  readonly onServiceTierChange?: (serviceTier: string) => Promise<boolean>;
   readonly onSend: (
     input: TurnStartParams["input"],
     configuration?: ConversationTurnConfiguration,
@@ -208,8 +205,6 @@ export function Composer({
   defaultModel: defaultModelId = null,
   defaultEffort = null,
   defaultModelSource = "catalog",
-  defaultServiceTier = null,
-  defaultServiceTierSource = "catalog",
   defaultPermission = null,
   permissions = [],
   permissionsLoading = false,
@@ -242,7 +237,6 @@ export function Composer({
   onOpenSettings,
   onQueue,
   onSearchFiles,
-  onServiceTierChange,
   onSend,
   onStop,
   stopping,
@@ -284,8 +278,6 @@ export function Composer({
   const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
   const [selectedEffort, setSelectedEffort] = useState<string | null>(null);
-  const [selectedServiceTier, setSelectedServiceTier] = useState<string | null>(null);
-  const [serviceTierUpdating, setServiceTierUpdating] = useState(false);
   const [selectedPermission, setSelectedPermission] = useState<string | null>(null);
   const [preparingAttachments, setPreparingAttachments] = useState(false);
   const [readingClipboardFiles, setReadingClipboardFiles] = useState(false);
@@ -336,32 +328,6 @@ export function Composer({
     : models.find(({ model }) => model === defaultModelId) ?? null;
   const activeModel = models.find(({ model }) => model === selectedModel)
     ?? defaultModel;
-  const fastTier = useMemo(() => findFastServiceTier(activeModel), [activeModel]);
-  const knownFastServiceTiers = useMemo(
-    () => new Set([
-      "fast",
-      ...models.flatMap((model) => {
-        const tier = findFastServiceTier(model);
-        return tier === null ? [] : [tier.id];
-      }),
-    ]),
-    [models],
-  );
-  const inheritedServiceTier = defaultServiceTier ?? (
-    defaultServiceTierSource === "thread" ? null : activeModel?.defaultServiceTier ?? null
-  );
-  const activeServiceTier = selectedServiceTier ?? inheritedServiceTier;
-  const fastEnabled = fastTier !== null && isFastServiceTier(
-    activeServiceTier,
-    knownFastServiceTiers,
-  );
-  const serviceTierForTurn = selectedServiceTier !== null
-    ? isFastServiceTier(selectedServiceTier, knownFastServiceTiers)
-      ? fastTier?.id ?? "default"
-      : selectedServiceTier
-    : selectedModel !== null && isFastServiceTier(inheritedServiceTier, knownFastServiceTiers)
-      ? fastTier?.id ?? "default"
-      : null;
   const selectedModelRejectsImages = activeModel !== null
     && !(activeModel.inputModalities ?? ["text"]).includes("image");
   const restoredAttachments = (restoredInput ?? []).flatMap((input, index) =>
@@ -391,7 +357,6 @@ export function Composer({
     !hasInvalidAttachment &&
     !hasPreparingAttachment &&
     !preparingAttachments &&
-    !serviceTierUpdating &&
     !readingClipboardFiles &&
     !submitting &&
     !stopping;
@@ -403,7 +368,6 @@ export function Composer({
     && !stopping
     && !preparingAttachments
     && !readingClipboardFiles
-    && !serviceTierUpdating
     && sendingPromptId === null;
   const normalizedSavedPromptQuery = savedPromptQuery.trim().toLocaleLowerCase();
   const filteredSavedPrompts = useMemo(() => normalizedSavedPromptQuery.length === 0
@@ -520,8 +484,6 @@ export function Composer({
     }
     setSelectedModel(null);
     setSelectedEffort(null);
-    setSelectedServiceTier(null);
-    setServiceTierUpdating(false);
     setSelectedPermission(null);
     if (draftKey === null) {
       resetComposerContent(
@@ -719,35 +681,7 @@ export function Composer({
     ...(selectedModel === null ? {} : { model: selectedModel }),
     ...(selectedEffort === null ? {} : { effort: selectedEffort }),
     ...(selectedPermission === null ? {} : { permissions: selectedPermission }),
-    ...(serviceTierForTurn === null ? {} : { serviceTier: serviceTierForTurn }),
   });
-
-  const toggleFast = async () => {
-    if (
-      fastTier === null ||
-      activeTurn ||
-      submitting ||
-      stopping ||
-      serviceTierUpdating
-    ) {
-      return;
-    }
-    const previous = selectedServiceTier;
-    const next = fastEnabled ? "default" : fastTier.id;
-    setSelectedServiceTier(next);
-    if (
-      showProjectPicker ||
-      onServiceTierChange === undefined
-    ) {
-      return;
-    }
-    setServiceTierUpdating(true);
-    const updated = await onServiceTierChange(next);
-    if (!updated) {
-      setSelectedServiceTier(previous);
-    }
-    setServiceTierUpdating(false);
-  };
 
   const releaseDraftPreservationIfUnchanged = () => {
     const sourceDraftKey = draftKey;
@@ -1905,7 +1839,7 @@ export function Composer({
             defaultModel={defaultModel}
             defaultModelId={defaultModelId}
             defaultModelSource={defaultModelSource}
-            disabled={inputHidden || activeTurn || submitting || stopping || serviceTierUpdating}
+            disabled={inputHidden || activeTurn || submitting || stopping}
             hasImages={hasImages}
             key={draftKey}
             loading={modelsLoading}
@@ -1915,24 +1849,6 @@ export function Composer({
             selectedEffort={selectedEffort}
             selectedModel={selectedModel}
           />
-          {fastTier === null ? null : (
-            <button
-              aria-checked={fastEnabled}
-              aria-label="当前会话 Fast 模式"
-              className={styles.fastToggle}
-              data-active={fastEnabled}
-              disabled={activeTurn || submitting || stopping || serviceTierUpdating}
-              onClick={() => void toggleFast()}
-              role="switch"
-              title={`${fastTier.description} · 仅影响当前会话`}
-              type="button"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="m13.5 2-8 12h6l-1 8 8-12h-6Z" />
-              </svg>
-              <span>Fast</span>
-            </button>
-          )}
           {contextIndicator}
           <div className={styles.actions}>
             {activeTurn && (canSend || shellMode) ? (
@@ -2380,19 +2296,6 @@ function projectNameTooltipPosition(element: HTMLElement): CSSProperties {
     top: Math.min(bounds.bottom + 4, window.innerHeight - 48),
     width,
   };
-}
-
-function findFastServiceTier(model: Model | null) {
-  return model?.serviceTiers?.find(
-    ({ name }) => name.trim().toLocaleLowerCase() === "fast",
-  ) ?? null;
-}
-
-function isFastServiceTier(
-  serviceTier: string | null,
-  knownFastServiceTiers: ReadonlySet<string>,
-): boolean {
-  return serviceTier !== null && knownFastServiceTiers.has(serviceTier);
 }
 
 function PermissionPicker({

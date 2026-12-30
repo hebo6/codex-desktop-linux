@@ -40,7 +40,6 @@ function resumeResponse(
     modelProvider: "openai",
     reasoningEffort: null,
     sandbox: { type: "readOnly" },
-    serviceTier: null,
     thread: THREAD,
   };
 }

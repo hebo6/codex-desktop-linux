@@ -73,7 +73,6 @@ function modelDetails(model: Model) {
     model.isDefault && "服务端推荐",
     ...inputs,
     model.supportedReasoningEfforts.length > 0 && "可调思考程度",
-    ...(model.serviceTiers ?? []).map(({ name }) => name),
   ].filter(Boolean).join(" · ");
 }
 

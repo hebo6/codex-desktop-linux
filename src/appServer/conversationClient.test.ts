@@ -51,13 +51,11 @@ describe("AppServerConversationClient", () => {
     client.startTurn("thread-1", {
       clientUserMessageId: "message-1",
       input,
-      serviceTier: "priority",
     });
     client.queueTurn("thread-1", {
       clientUserMessageId: "message-queued",
       input,
     });
-    client.setServiceTier("thread-1", "priority");
     client.steerTurn("thread-1", "turn-1", {
       clientUserMessageId: "message-2",
       input,
@@ -76,7 +74,6 @@ describe("AppServerConversationClient", () => {
           threadId: "thread-1",
           clientUserMessageId: "message-1",
           input,
-          serviceTier: "priority",
         },
       },
       {
@@ -86,10 +83,6 @@ describe("AppServerConversationClient", () => {
           clientUserMessageId: "message-queued",
           input,
         },
-      },
-      {
-        method: "thread/settings/update",
-        params: { threadId: "thread-1", serviceTier: "priority" },
       },
       {
         method: "turn/steer",
