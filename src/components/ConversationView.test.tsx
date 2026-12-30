@@ -164,7 +164,7 @@ function mockConversationContentBottom(
 
 function mockConversationRowHeight(rowHeight: () => number) {
   const originalBoundingRect = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+  return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
     .mockImplementation(function (this: HTMLElement) {
       if (!this.matches('[data-row-type="segment"]')) {
         return originalBoundingRect.call(this);
@@ -4387,6 +4387,56 @@ describe("ConversationView", () => {
     currentMarker(2);
   });
 
+  it("长会话跨页滚动只测量少量行，清除旧波形且重复通知不改写样式", () => {
+    const measure = mockConversationRowHeight(() => 100);
+    const turns = Array.from({ length: 32 }, (_, index) => ({
+      id: `turn-${index}`,
+      items: [
+        { id: `q-${index}`, type: "userMessage", content: [{ type: "text", text: `问题 ${index}` }] },
+        { id: `a-${index}`, type: "agentMessage", text: "回答" },
+      ],
+      itemsView: "full",
+      status: "completed",
+    })) satisfies ThreadTurn[];
+    render(<ConversationView restoredThread={{ ...RESTORED, turns }} />);
+    const scroller = screen.getByLabelText("会话消息");
+    const markers = screen.getByRole("navigation").querySelectorAll("button");
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 400 },
+      scrollHeight: { configurable: true, value: turns.length * 200 },
+    });
+    userScroll(scroller, 50);
+    expect(markers[0]).toHaveAttribute("aria-current", "location");
+    const writes = vi.spyOn(CSSStyleDeclaration.prototype, "setProperty");
+    measure.mockClear();
+    scroller.scrollTop = 28 * 200 + 150;
+    fireEvent.scroll(scroller);
+    expect(measure.mock.calls.length).toBeLessThanOrEqual(Math.ceil(Math.log2(turns.length)) + 4);
+    expect(markers[28]).toHaveAttribute("aria-current", "location");
+    expect(markers[0]).not.toHaveAttribute("aria-current");
+    expect(markers[0]!.style.getPropertyValue("--question-marker-scale")).toBe("");
+    expect(writes.mock.calls.length).toBeLessThanOrEqual(6);
+    writes.mockClear();
+    fireEvent.scroll(scroller);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("同回合的各个问题只预览自身首条最终回答，后续回合的回答不串入", () => {
+    const question = (id: string) => ({
+      id, type: "userMessage" as const, content: [{ type: "text" as const, text: id }],
+    });
+    const answer = (id: string) => ({
+      id, type: "agentMessage" as const, phase: "final_answer" as const, text: id,
+    });
+    const turns = [
+      { ...TURN, id: "first", items: [question("甲"), answer("答一"), answer("补充"), question("乙")] },
+      { ...TURN, id: "second", items: [answer("前言"), question("丙"), question("丁"), answer("答四")] },
+    ];
+    render(<ConversationView restoredThread={{ ...RESTORED, turns }} />);
+    const markers = screen.getByRole("navigation").querySelectorAll("button");
+    expect(Array.from(markers, (marker) => marker.textContent)).toEqual(["甲答一", "乙", "丙", "丁答四"]);
+  });
+
   it("滚动回答时不渲染问题的粘性副本", () => {
     const turns = Array.from({ length: 3 }, (_, index) => ({
       id: `turn-sticky-${index + 1}`,
@@ -4904,6 +4954,30 @@ describe("ConversationView", () => {
     );
 
     await waitFor(() => expect(scroller.scrollTop).toBe(480));
+  });
+
+  it("用户消息和回复默认复制原文，按住 Shift 复制最新的纯文本", async () => {
+    const writeText = vi.fn(async (_value: string) => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const view = (text: string) => (
+      <ConversationView restoredThread={{ ...RESTORED, turns: [{
+        ...TURN,
+        items: [
+          { id: "q", type: "userMessage", content: [{ type: "text", text: "**提问**" }] },
+          { id: "a", type: "agentMessage", phase: "final_answer", text },
+        ],
+      }] }} />
+    );
+    const { rerender } = render(view("**初稿**"));
+    const question = screen.getByRole("button", { name: "复制用户消息" });
+    const answer = screen.getByRole("button", { name: "复制 AI 回答" });
+    fireEvent.click(question);
+    fireEvent.click(question, { shiftKey: true });
+    fireEvent.click(answer);
+    rerender(view("**定稿**"));
+    fireEvent.click(answer, { shiftKey: true });
+    await waitFor(() => expect(screen.getByText("复制 AI 回答成功")).toBeInTheDocument());
+    expect(writeText.mock.calls.flat()).toEqual(["**提问**", "提问", "**初稿**", "定稿"]);
   });
 
   it("从回答所在 turn 发起分叉并标记最新回合", () => {

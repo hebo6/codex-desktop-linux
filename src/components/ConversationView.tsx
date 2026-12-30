@@ -2,9 +2,11 @@ import {
   Children,
   Component,
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -299,12 +301,10 @@ function useCollapsibleContent(initiallyExpanded: boolean) {
 }
 
 interface HistoryQuestion {
-  readonly answer: string | null;
-  readonly item: UserMessageItem;
+  readonly answerSource: string | null;
   readonly itemId: string;
-  readonly question: string;
+  readonly questionSource: string;
   readonly rowIndex: number;
-  readonly rowKey: string;
 }
 
 interface RunningTurnFloor {
@@ -434,8 +434,8 @@ export function ConversationView({
     [actionError, onLoadTurnItemPage, restoredThread.turns, turnItemPages],
   );
   const historyQuestions = useMemo(
-    () => historyQuestionItems(restoredThread.turns, rows),
-    [restoredThread.turns, rows],
+    () => historyQuestionItems(rows),
+    [rows],
   );
   const questionIndexByRow = useMemo(
     () => new Map(historyQuestions.map((question, index) => [question.rowIndex, index])),
@@ -601,9 +601,11 @@ export function ConversationView({
     }
   }, []);
 
+  // 只依赖留白所属的回合和用途，逐帧回收高度时无需通知其余工作流
+  const floorKind = runningTurnFloorVisible ? runningTurnFloor.kind : null;
   const startUserActivityCollapse = useCallback((element: HTMLElement) => {
     const scroller = scrollerRef.current;
-    const floorAtStart = runningTurnFloorVisible ? runningTurnFloor : null;
+    if (scroller === null || floorKind === null) return;
     const collapses = userActivityCollapsesRef.current;
     // 父级接管前先结算子项已减少的高度，保留观察以支持父级反向展开
     for (const [target, collapse] of collapses) {
@@ -614,7 +616,7 @@ export function ConversationView({
     let smallestHeight = element.getBoundingClientRect().height;
     let observing = true;
     const reclaimFloor = () => {
-      if (!observing || scroller === null || !element.isConnected) {
+      if (!observing || !element.isConnected) {
         return;
       }
       // 父级观察覆盖子项的尺寸变化；同步子项基线，避免恢复观察后重复回收
@@ -639,9 +641,8 @@ export function ConversationView({
       setRunningTurnFloor((current) => {
         if (
           current === null ||
-          floorAtStart === null ||
-          current.turnId !== floorAtStart.turnId ||
-          current.kind !== floorAtStart.kind ||
+          current.turnId !== runningTurnId ||
+          current.kind !== floorKind ||
           contentHeight === undefined
         ) {
           return current;
@@ -674,14 +675,12 @@ export function ConversationView({
       observer?.disconnect();
       reclaimFloor();
       observing = false;
-      if (scroller !== null) {
-        updateBottomState(scroller);
-      }
+      updateBottomState(scroller);
       collapses.delete(element);
     };
     collapses.set(element, { cancel, finish, reclaim: reclaimFloor });
     observer?.observe(element);
-  }, [runningTurnFloor, runningTurnFloorVisible, updateBottomState]);
+  }, [floorKind, runningTurnId, updateBottomState]);
 
   const activityTransition = useMemo(() => ({
     prepareToggle,
@@ -1164,22 +1163,17 @@ export function ConversationView({
     return () => observer.disconnect();
   }, []);
 
+  const onContentResize = useEffectEvent(() => {
+    const scroller = scrollerRef.current;
+    if (scroller !== null) followContent(scroller);
+  });
   useLayoutEffect(() => {
     const content = contentRef.current;
-    const scroller = scrollerRef.current;
-    if (
-      content === null ||
-      scroller === null ||
-      typeof ResizeObserver === "undefined"
-    ) {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
-      followContent(scroller);
-    });
+    if (content === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(onContentResize);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [followContent]);
+  }, []);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -1255,43 +1249,32 @@ export function ConversationView({
     if (scroller === null || content === null || navigation === null) {
       return;
     }
-    const questionRows = Array.from(
-      content.querySelectorAll<HTMLElement>("[data-question-index]"),
-    );
+    const questionRows = historyQuestions.map(({ rowIndex }) => content.children[rowIndex]!);
     const markers = navigation.querySelectorAll<HTMLButtonElement>("button");
+    let current = -1;
+    let position: number | null = null;
     const updateCurrentQuestion = () => {
       const viewportTop = scroller.getBoundingClientRect().top;
-      const firstVisibleRow = Array.from(
-        content.querySelectorAll<HTMLElement>('[data-row-type="segment"]'),
-      ).find((row) => row.getBoundingClientRect().bottom > viewportTop);
-      // 回答和活动沿用其前一个问题，问题气泡离开视口后仍保持阅读标记
-      const currentIndex = firstVisibleRow === undefined
-        ? -1
-        : historyQuestions.findLastIndex(
-          ({ rowIndex }) => rowIndex <= Number(firstVisibleRow.dataset.rowIndex),
-        );
-      const currentRow = questionRows[currentIndex];
-      let position: number | null = null;
-      if (currentRow !== undefined) {
-        const top = currentRow.getBoundingClientRect().top;
-        const nextRow = questionRows[currentIndex + 1];
-        const bottom = nextRow === undefined
+      const index = currentQuestionIndex(questionRows, content, viewportTop);
+      let nextPosition: number | null = null;
+      if (index >= 0) {
+        const top = questionRows[index]!.getBoundingClientRect().top;
+        const next = questionRows[index + 1];
+        const bottom = next === undefined
           ? content.getBoundingClientRect().bottom
-          : nextRow.getBoundingClientRect().top;
-        const progress = Math.max(0, Math.min(1, (viewportTop - top) / (bottom - top)));
+          : next.getBoundingClientRect().top;
+        const progress = bottom > top ? Math.max(0, Math.min(1, (viewportTop - top) / (bottom - top))) : 0;
         // 在当前标记的前后半格内连续移动，保证当前问题始终对应最长条
-        position = currentIndex - 0.5 + progress;
+        nextPosition = index - 0.5 + progress;
       }
-      // 阅读位置由布局测量统一更新宽度和无障碍标记，避免回写 React 状态产生级联提交
-      markers.forEach((marker, index) => {
-        const width = position === null ? 12 : questionMarkerWidth(Math.abs(index - position));
-        marker.style.setProperty("--question-marker-width", `${width}px`);
-        if (index === currentIndex) {
-          marker.setAttribute("aria-current", "location");
-        } else {
-          marker.removeAttribute("aria-current");
-        }
-      });
+      if (index === current && position === nextPosition) return;
+      if (index !== current) {
+        markers[current]?.removeAttribute("aria-current");
+        markers[index]?.setAttribute("aria-current", "location");
+        current = index;
+      }
+      updateQuestionWave(markers, position, nextPosition);
+      position = nextPosition;
     };
     updateCurrentQuestion();
     scroller.addEventListener("scroll", updateCurrentQuestion);
@@ -1303,6 +1286,8 @@ export function ConversationView({
     return () => {
       scroller.removeEventListener("scroll", updateCurrentQuestion);
       observer?.disconnect();
+      markers[current]?.removeAttribute("aria-current");
+      updateQuestionWave(markers, position, null);
     };
   }, [historyQuestions]);
 
@@ -1412,6 +1397,17 @@ export function ConversationView({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [cancelAnchor, questionLocationRequest, updateBottomState]);
+
+  const selectQuestion = useCallback((question: HistoryQuestion) => {
+    const scroller = scrollerRef.current;
+    const top = questionTop(question);
+    if (scroller === null || top === null) return;
+    cancelAnchor();
+    userScrollTopRef.current = null;
+    pendingFinalAnswerQuestionPositionRef.current = null;
+    scroller.scrollTop = top;
+    updateBottomState(scroller, "user");
+  }, [cancelAnchor, questionTop, updateBottomState]);
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const scroller = event.currentTarget;
@@ -1670,17 +1666,7 @@ export function ConversationView({
       {historyQuestions.length >= 4 ? (
         <HistoryQuestionNavigation
           navigationRef={questionNavigationRef}
-          onSelect={(question) => {
-            const scroller = scrollerRef.current;
-            const top = questionTop(question);
-            if (scroller !== null && top !== null) {
-              cancelAnchor();
-              userScrollTopRef.current = null;
-              pendingFinalAnswerQuestionPositionRef.current = null;
-              scroller.scrollTop = top;
-              updateBottomState(scroller, "user");
-            }
-          }}
+          onSelect={selectQuestion}
           questions={historyQuestions}
         />
       ) : null}
@@ -1748,7 +1734,7 @@ class ReadingPositionSnapshot extends Component<
   }
 }
 
-function ConversationRowView({
+const ConversationRowView = memo(function ConversationRowView({
   onReplyToAsyncQuestion,
   asyncQuestionReplyDisabled,
   actionError,
@@ -1848,20 +1834,61 @@ function ConversationRowView({
       {...(readThreadImage === undefined ? {} : { readThreadImage })}
     />
   );
+});
+
+// 问题和后续回答、活动占据连续区间，按每个区间末行的实时下边界二分定位
+function currentQuestionIndex(questions: readonly Element[], content: HTMLElement, viewportTop: number) {
+  let low = 0;
+  let high = questions.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const last = questions[middle + 1]?.previousElementSibling ?? content.lastElementChild!;
+    if (last.getBoundingClientRect().bottom > viewportTop) high = middle;
+    else low = middle + 1;
+  }
+  if (low === questions.length) return -1;
+  if (low === 0) {
+    const preceding = questions[0]!.previousElementSibling;
+    if (preceding?.getAttribute("data-row-type") === "segment" &&
+        preceding.getBoundingClientRect().bottom > viewportTop) return -1;
+  }
+  return low;
 }
 
+const MARKER_WIDTHS = [40, 28, 18, 12] as const;
+const WAVE_RADIUS = MARKER_WIDTHS.length - 1;
+
 function questionMarkerWidth(distance: number): number {
-  if (distance <= 0.5) return 40;
-  if (distance >= 3) return 12;
-  const widths = [40, 28, 18, 12] as const;
+  if (distance <= 0.5) return MARKER_WIDTHS[0];
   const segment = Math.floor(distance);
   const start = segment === 0 ? 0.5 : segment;
   const progress = (distance - start) / (segment + 1 - start);
   const eased = progress * progress * (3 - 2 * progress);
-  return widths[segment]! + (widths[segment + 1]! - widths[segment]!) * eased;
+  return MARKER_WIDTHS[segment]! + (MARKER_WIDTHS[segment + 1]! - MARKER_WIDTHS[segment]!) * eased;
 }
 
-function HistoryQuestionNavigation({
+function updateQuestionWave(
+  markers: NodeListOf<HTMLButtonElement>,
+  previous: number | null,
+  position: number | null,
+) {
+  // 波形只影响左右三格，跨页跳转也只需还原旧波形和绘制新波形
+  if (previous !== null) {
+    for (let i = Math.floor(previous - WAVE_RADIUS) + 1; i < previous + WAVE_RADIUS; i++) {
+      if (position === null || Math.abs(i - position) >= WAVE_RADIUS) {
+        markers[i]?.style.removeProperty("--question-marker-scale");
+      }
+    }
+  }
+  if (position !== null) {
+    for (let i = Math.floor(position - WAVE_RADIUS) + 1; i < position + WAVE_RADIUS; i++) {
+      const width = questionMarkerWidth(Math.abs(i - position));
+      markers[i]?.style.setProperty("--question-marker-scale", String(width / MARKER_WIDTHS[0]));
+    }
+  }
+}
+
+const HistoryQuestionNavigation = memo(function HistoryQuestionNavigation({
   navigationRef,
   onSelect,
   questions,
@@ -1872,26 +1899,47 @@ function HistoryQuestionNavigation({
 }) {
   return (
     <nav aria-label="历史问题快速导航" className={styles.questionNavigation} ref={navigationRef}>
-      {questions.map((question, index) => {
-        const previewId = `history-question-preview-${index}`;
-        return (
-          <button
-            aria-describedby={previewId}
-            aria-label={`跳转到问题 ${index + 1}：${question.question}`}
-            className={styles.questionMarker}
-            key={question.itemId}
-            onClick={() => onSelect(question)}
-            type="button"
-          >
-            <span aria-hidden="true" className={styles.questionMarkerLine} />
-            <span className={styles.questionPreview} id={previewId} role="tooltip">
-              <strong>{question.question}</strong>
-              {question.answer === null ? null : <span>{question.answer}</span>}
-            </span>
-          </button>
-        );
-      })}
+      {questions.map((question, index) => (
+        <HistoryQuestionMarker
+          key={question.itemId}
+          index={index}
+          question={question}
+          onSelect={onSelect}
+        />
+      ))}
     </nav>
+  );
+});
+
+function HistoryQuestionMarker({
+  index,
+  question,
+  onSelect,
+}: {
+  readonly index: number;
+  readonly question: HistoryQuestion;
+  readonly onSelect: (question: HistoryQuestion) => void;
+}) {
+  const { questionSource, answerSource } = question;
+  const title = useMemo(() => singleLinePreview(markdownToPlainText(questionSource)), [questionSource]);
+  const answer = useMemo(() => answerSource === null
+    ? ""
+    : singleLinePreview(markdownToPlainText(answerSource, { answer: true })), [answerSource]);
+  const previewId = `history-question-preview-${index}`;
+  return (
+    <button
+      aria-describedby={previewId}
+      aria-label={`跳转到问题 ${index + 1}：${title}`}
+      className={styles.questionMarker}
+      onClick={() => onSelect(question)}
+      type="button"
+    >
+      <span aria-hidden="true" className={styles.questionMarkerLine} />
+      <span className={styles.questionPreview} id={previewId} role="tooltip">
+        <strong>{title}</strong>
+        {answer.length === 0 ? null : <span>{answer}</span>}
+      </span>
+    </button>
   );
 }
 
@@ -2183,7 +2231,7 @@ function UserMessage({
           </time>
         )}
         <CopyButton
-          alternateValue={markdownToPlainText(markdownSource)}
+          alternateValue={() => markdownToPlainText(markdownSource)}
           iconOnly
           label="复制用户消息"
           value={markdownSource}
@@ -2752,7 +2800,7 @@ function AgentMessage({
       {isFinal ? (
         <div className={styles.agentActions}>
           <CopyButton
-            alternateValue={markdownToPlainText(item.text, { answer: true })}
+            alternateValue={() => markdownToPlainText(item.text, { answer: true })}
             iconOnly
             label="复制 AI 回答"
             value={item.text}
@@ -3687,7 +3735,7 @@ function CopyButton({
   label,
   value,
 }: {
-  readonly alternateValue?: string;
+  readonly alternateValue?: () => string;
   readonly iconOnly?: boolean;
   readonly label: string;
   readonly value: string;
@@ -3698,7 +3746,7 @@ function CopyButton({
       aria-label={label}
       className={iconOnly ? styles.messageActionButton : styles.inlineCopyButton}
       onClick={(event) => {
-        void copyText(event.shiftKey && alternateValue !== undefined ? alternateValue : value).then((success) => {
+        void copyText(event.shiftKey && alternateValue !== undefined ? alternateValue() : value).then((success) => {
           if (success) {
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1_500);
@@ -3845,55 +3893,29 @@ function conversationRows(
   return rows;
 }
 
-function historyQuestionItems(
-  turns: readonly ThreadTurn[],
-  rows: readonly ConversationRow[],
-): readonly HistoryQuestion[] {
-  const rowByItemId = new Map<string, { readonly index: number; readonly key: string }>();
-  rows.forEach((row, rowIndex) => {
-    if (row.type === "segment" && row.segment.type === "item") {
-      rowByItemId.set(row.segment.item.id, { index: rowIndex, key: row.key });
-    }
-  });
-
+function historyQuestionItems(rows: readonly ConversationRow[]): readonly HistoryQuestion[] {
   const questions: HistoryQuestion[] = [];
-  for (const turn of turns) {
-    turn.items.forEach((item, itemIndex) => {
-      if (item.type !== "userMessage") {
-        return;
-      }
-      const row = rowByItemId.get(item.id);
-      if (row === undefined) {
-        return;
-      }
-      const followingItems = turn.items.slice(itemIndex + 1);
-      const nextUserIndex = followingItems.findIndex(
-        (followingItem) => followingItem.type === "userMessage",
-      );
-      const responseItems = (
-        nextUserIndex < 0 ? followingItems : followingItems.slice(0, nextUserIndex)
-      ).filter(
-        (followingItem): followingItem is Extract<ThreadItem, { type: "agentMessage" }> =>
-          followingItem.type === "agentMessage",
-      );
-      const finalAnswer = responseItems.find(isFinalAnswer);
-      const question = singleLinePreview(
-        markdownToPlainText(item.content.map(userInputText).join(" ")),
-      );
-      const answer = finalAnswer === undefined
-        ? null
-        : singleLinePreview(markdownToPlainText(finalAnswer.text, { answer: true }));
+  // 逆序扫描，保留同回合内当前问题到下一问题之间的首条最终回答
+  let answerSource: string | null = null;
+  for (let rowIndex = rows.length - 1; rowIndex >= 0; rowIndex -= 1) {
+    const row = rows[rowIndex]!;
+    if (row.type !== "segment") continue;
+    if (row.isLastSegmentInTurn) answerSource = null;
+    if (row.segment.type !== "item") continue;
+    const item = row.segment.item;
+    if (isFinalAnswer(item)) {
+      answerSource = item.text;
+    } else if (item.type === "userMessage") {
       questions.push({
-        answer: answer === null || answer.length === 0 ? null : answer,
-        item,
+        answerSource,
         itemId: item.id,
-        question,
-        rowIndex: row.index,
-        rowKey: row.key,
+        questionSource: item.content.map(userInputText).join(" "),
+        rowIndex,
       });
-    });
+      answerSource = null;
+    }
   }
-  return questions;
+  return questions.reverse();
 }
 
 // 底部内边距仅用于圆角外的绘制，不计入完整可读的消息视口

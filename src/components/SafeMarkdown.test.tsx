@@ -68,6 +68,20 @@ describe("SafeMarkdown", () => {
     expect(onOpenLink).toHaveBeenNthCalledWith(2, "./a.png");
   });
 
+  it("复用相同正文时链接使用最新处理器，撤销处理器后恢复静态显示", () => {
+    const initial = vi.fn();
+    const latest = vi.fn();
+    const source = "[文件](./file.txt)";
+    const { rerender } = render(<SafeMarkdown source={source} onOpenLink={initial} />);
+    rerender(<SafeMarkdown source={source} onOpenLink={latest} />);
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    expect(initial).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledExactlyOnceWith("./file.txt");
+    rerender(<SafeMarkdown source={source} />);
+    expect(screen.queryByRole("button", { name: "文件" })).not.toBeInTheDocument();
+    expect(screen.getByText("文件")).toBeVisible();
+  });
+
   it("未提供链接处理器时只展示静态链接", () => {
     render(<SafeMarkdown source="[网页](https://example.com)" />);
     expect(screen.getByText("网页")).toBeVisible();

@@ -1,8 +1,10 @@
 import {
   createContext,
+  memo,
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -53,6 +55,9 @@ const MarkdownContext = createContext<MarkdownContextValue>({
 });
 const LinkLabelContext = createContext(false);
 
+// 解析只依赖正文和插件，链接、命令等交互变化由上下文直接通知对应节点
+const MarkdownContent = memo(Markdown);
+
 export function SafeMarkdown({
   allowVisualizations = false,
   streaming = false,
@@ -76,16 +81,17 @@ export function SafeMarkdown({
   const answerPlugins = streaming ? streamingAnswerRemarkPlugins : answerRemarkPlugins;
   const remarkPlugins = variant === "compact" ? compactMarkdownRemarkPlugins
     : allowVisualizations ? answerPlugins : markdownRemarkPlugins;
+  const context = useMemo(() => ({
+    shellCommandDisabled,
+    syntaxHighlighter,
+    variant,
+    ...(onOpenLink === undefined ? {} : { onOpenLink }),
+    ...(onRunShellCommand === undefined ? {} : { onRunShellCommand }),
+  }), [onOpenLink, onRunShellCommand, shellCommandDisabled, syntaxHighlighter, variant]);
   return (
-    <MarkdownContext value={{
-      shellCommandDisabled,
-      syntaxHighlighter,
-      variant,
-      ...(onOpenLink === undefined ? {} : { onOpenLink }),
-      ...(onRunShellCommand === undefined ? {} : { onRunShellCommand }),
-    }}>
+    <MarkdownContext value={context}>
       <Container className={styles.markdown + (variant === "compact" ? " " + styles.compact : "")}>
-        <Markdown
+        <MarkdownContent
           components={markdownComponents}
           rehypePlugins={markdownRehypePlugins}
           remarkPlugins={remarkPlugins}
@@ -93,7 +99,7 @@ export function SafeMarkdown({
           skipHtml
         >
           {source}
-        </Markdown>
+        </MarkdownContent>
       </Container>
     </MarkdownContext>
   );

@@ -240,7 +240,7 @@ describe("历史问题导航阅读标记", () => {
     const scroller = screen.getByLabelText("会话消息");
     const widths = () => Array.from(
       screen.getByRole("navigation", { name: "历史问题快速导航" }).querySelectorAll("button"),
-      (marker) => Number.parseFloat(marker.style.getPropertyValue("--question-marker-width")),
+      (marker) => 40 * Number(marker.style.getPropertyValue("--question-marker-scale") || 0.3),
     );
     const expectCurrent = (index: number) => {
       expect(screen.getByRole("button", { current: "location" }))

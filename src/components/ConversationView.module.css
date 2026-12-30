@@ -1313,8 +1313,6 @@ button.fileChangeRow:hover {
 }
 
 .questionMarker {
-  --question-marker-width: 12px;
-
   position: relative;
   display: flex;
   width: 52px;
@@ -1328,10 +1326,12 @@ button.fileChangeRow:hover {
 }
 
 .questionMarkerLine {
-  width: var(--question-marker-width);
+  width: 40px;
   height: 2px;
   border-radius: 999px;
   background: currentColor;
+  transform: scaleX(var(--question-marker-scale, 0.3));
+  transform-origin: left;
   transition: color 140ms ease;
 }
 
@@ -1343,7 +1343,7 @@ button.fileChangeRow:hover {
 
 .questionMarker:hover .questionMarkerLine,
 .questionMarker:focus-visible .questionMarkerLine {
-  width: 40px;
+  transform: none;
 }
 
 .questionPreview {
