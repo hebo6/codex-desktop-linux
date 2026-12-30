@@ -95,6 +95,17 @@ pnpm build:appimage
 
 产物位于 `src-tauri/target/<Rust 目标>/release/bundle/appimage`
 
+### 发布正式版
+
+在待发布的提交上创建并推送 `v主版本.次版本.修订版本` 标签，各段不能有前导零
+
+```bash
+git tag -a v0.2.0 -m "v0.2.0"
+git push origin v0.2.0
+```
+
+GitHub Actions 从新标签读取版本号，测试、打包和签名通过后自动发布到 [GitHub Releases](https://github.com/hebo6/codex-desktop-linux/releases)
+
 ## 许可证
 
 项目采用 [Apache License 2.0](LICENSE)
