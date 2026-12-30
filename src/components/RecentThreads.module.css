@@ -54,9 +54,22 @@
   animation: pulse 1.4s ease-in-out infinite alternate;
 }
 
-.scroller {
+.viewStage {
   grid-row: 2;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.viewStage[data-transitioning="true"] {
+  animation: thread-list-view-enter var(--duration-fast) var(--ease-standard);
+}
+
+.scroller {
   position: relative;
+  height: 100%;
   min-height: 0;
   padding: var(--space-2) var(--space-2) var(--space-3) var(--space-3);
   overflow: auto;
@@ -554,6 +567,42 @@
   }
 }
 
+@keyframes thread-list-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes search-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes search-content-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 @keyframes pulse {
   from {
     opacity: 0.45;
@@ -564,18 +613,24 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .skeleton span {
-    animation: none;
-  }
+.searchTrack {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-fast) var(--ease-standard) 40ms;
+}
 
-  .virtualCanvas[data-removing="true"],
-  .virtualEntry,
-  .groupArrow,
-  .undoNotice {
-    animation: none;
-    transition: none;
-  }
+.searchTrack[data-open="true"] {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--duration-fast) var(--ease-standard) 0ms;
+}
+
+.searchTrackInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.searchSlot {
+  padding: var(--space-2) var(--space-3);
 }
 
 .search {
@@ -584,11 +639,16 @@
   min-height: 36px;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-2) var(--space-3);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--color-text-tertiary);
   background: var(--color-fill-subtle);
+  animation: search-content-in var(--duration-content-fade) var(--ease-standard) 50ms both;
+}
+
+.search[data-closing="true"] {
+  pointer-events: none;
+  animation: search-content-out var(--duration-content-fade) var(--ease-exit) 0ms both;
 }
 
 .search:focus-within {
@@ -639,4 +699,24 @@
 .closeSearch:focus-visible {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton span {
+    animation: none;
+  }
+
+  .virtualCanvas[data-removing="true"],
+  .virtualEntry,
+  .groupArrow,
+  .undoNotice,
+  .viewStage,
+  .viewStage[data-transitioning="true"],
+  .searchTrack,
+  .searchTrack[data-open="true"],
+  .search,
+  .search[data-closing="true"] {
+    animation: none;
+    transition: none;
+  }
 }

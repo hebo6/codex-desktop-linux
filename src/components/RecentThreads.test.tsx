@@ -904,4 +904,46 @@ describe("RecentThreads", () => {
     expect(dupNodes).toHaveLength(1);
     expect(getThreadRow("重复会话")).toHaveAccessibleName(/2分钟前更新/u);
   });
+
+  it("搜索栏关闭先收起淡出再卸载，且切换视图或分组时触发列表切入过渡", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    const { rerenderThreads } = renderThreads({
+      search: { inputRef: createRef(), onClose: vi.fn() },
+    });
+
+    const stage = screen
+      .getByRole("list", { name: "最近会话" })
+      .closest("[data-transitioning]");
+    expect(stage).toHaveAttribute("data-transitioning", "false");
+
+    const input = screen.getByRole("searchbox", { name: "搜索会话" });
+    fireEvent.change(input, { target: { value: "beta" } });
+    rerenderThreads({ search: null });
+
+    // 关闭瞬间对辅助技术隐藏，但 DOM 保持挂载以完成收起过渡
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    const closingSearch = document.querySelector('[data-closing="true"]');
+    expect(closingSearch).not.toBeNull();
+    expect(closingSearch?.closest("[data-open]")).toHaveAttribute("data-open", "false");
+    expect(closingSearch?.closest("[inert]")).not.toBeNull();
+
+    act(() => vi.advanceTimersByTime(180));
+    expect(document.querySelector('[data-closing="true"]')).toBeNull();
+
+    // 切换按项目分组和已归档视图均触发切入过渡
+    rerenderThreads({ grouped: true, search: null });
+    expect(
+      screen.getByRole("list", { name: "最近会话" }).closest("[data-transitioning]"),
+    ).toHaveAttribute("data-transitioning", "true");
+
+    rerenderThreads({ grouped: true, search: null, view: "archived" });
+    expect(
+      screen.getByRole("list", { name: "已归档会话" }).closest("[data-transitioning]"),
+    ).toHaveAttribute("data-transitioning", "true");
+    vi.unstubAllGlobals();
+  });
 });

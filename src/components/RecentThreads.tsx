@@ -17,6 +17,7 @@ import type {
   ThreadSummary,
   ServerThreadsPhase,
 } from "../app/useServerThreads";
+import { usePresence } from "./usePresence";
 import { useVirtualRows } from "./useVirtualRows";
 import {
   ArchiveIcon,
@@ -139,6 +140,7 @@ const INITIAL_GROUP_THREAD_COUNT = 3;
 const GROUP_THREAD_PAGE_SIZE = 3;
 const RELATIVE_TIME_REFRESH_MS = 30_000;
 const ARCHIVE_NOTICE_DURATION_MS = 8_000;
+const SEARCH_EXIT_DURATION_MS = 180;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -189,10 +191,23 @@ export function RecentThreads({
   const [pendingFocusThreadId, setPendingFocusThreadId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const searchOpen = search !== null;
+  const searchPresence = usePresence(searchOpen, SEARCH_EXIT_DURATION_MS);
   const searchInputRef = search?.inputRef;
   const normalizedQuery = searchOpen ? query.trim().toLocaleLowerCase() : "";
   const filtering = normalizedQuery.length > 0;
   const savedScrollTop = useRef<number | null>(null);
+  const [viewTransition, setViewTransition] = useState({
+    grouped,
+    key: 0,
+    view,
+  });
+  if (viewTransition.view !== view || viewTransition.grouped !== grouped) {
+    setViewTransition({
+      grouped,
+      key: viewTransition.key + 1,
+      view,
+    });
+  }
   const [searchCollapsedGroupKeys, setSearchCollapsedGroupKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -339,9 +354,9 @@ export function RecentThreads({
   useLayoutEffect(() => {
     if (searchOpen) {
       savedScrollTop.current = listRef.current?.scrollTop ?? 0;
+      setQuery("");
       searchInputRef?.current?.focus();
     } else {
-      setQuery("");
       setSearchCollapsedGroupKeys(new Set());
       if (savedScrollTop.current !== null) {
         scrollToOffset(savedScrollTop.current);
@@ -349,6 +364,12 @@ export function RecentThreads({
       savedScrollTop.current = null;
     }
   }, [searchOpen, searchInputRef, scrollToOffset]);
+
+  useEffect(() => {
+    if (!searchPresence.mounted) {
+      setQuery("");
+    }
+  }, [searchPresence.mounted]);
 
   useEffect(() => {
     if (phase !== "loading") {
@@ -537,57 +558,78 @@ export function RecentThreads({
       }}
     >
       <div>
-        {search === null ? null : (
-          <div aria-label="搜索会话" className={styles.search} role="search">
-            <SearchIcon />
-            <input
-              aria-controls={listId}
-              aria-label="搜索会话"
-              onChange={(event) => {
-                scrollToOffset(0);
-                setQuery(event.target.value);
-                setSearchCollapsedGroupKeys(new Set());
-              }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  const target = event.key === "ArrowDown"
-                    ? navigableThreads[0]
-                    : navigableThreads.at(-1);
-                  if (target !== undefined) focusThreadEntry(target);
-                } else if (event.key === "Enter") {
-                  const target = navigableThreads[0];
-                  if (target !== undefined) {
-                    event.preventDefault();
-                    activateThread(target.thread.id);
-                  }
-                }
-              }}
-              placeholder="搜索标题、目录或内容"
-              ref={search.inputRef}
-              type="search"
-              value={query}
-            />
-            <button
-              aria-label="关闭会话搜索"
-              className={styles.closeSearch}
-              onClick={search.onClose}
-              title="关闭搜索（Esc）"
-              type="button"
-            >
-              <svg aria-hidden="true" height="16" viewBox="0 0 24 24" width="16">
-                <path d="m6 6 12 12M18 6 6 18" />
-              </svg>
-            </button>
+        <div
+          aria-hidden={!searchOpen || undefined}
+          className={styles.searchTrack}
+          data-open={searchOpen}
+          inert={!searchOpen}
+        >
+          <div className={styles.searchTrackInner}>
+            {searchPresence.mounted ? (
+              <div className={styles.searchSlot}>
+                <div
+                  aria-label="搜索会话"
+                  className={styles.search}
+                  data-closing={searchPresence.closing}
+                  role="search"
+                >
+                  <SearchIcon />
+                  <input
+                    aria-controls={listId}
+                    aria-label="搜索会话"
+                    onChange={(event) => {
+                      scrollToOffset(0);
+                      setQuery(event.target.value);
+                      setSearchCollapsedGroupKeys(new Set());
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                        event.preventDefault();
+                        const target = event.key === "ArrowDown"
+                          ? navigableThreads[0]
+                          : navigableThreads.at(-1);
+                        if (target !== undefined) focusThreadEntry(target);
+                      } else if (event.key === "Enter") {
+                        const target = navigableThreads[0];
+                        if (target !== undefined) {
+                          event.preventDefault();
+                          activateThread(target.thread.id);
+                        }
+                      }
+                    }}
+                    placeholder="搜索标题、目录或内容"
+                    ref={search?.inputRef}
+                    type="search"
+                    value={query}
+                  />
+                  <button
+                    aria-label="关闭会话搜索"
+                    className={styles.closeSearch}
+                    onClick={() => search?.onClose()}
+                    title="关闭搜索（Esc）"
+                    type="button"
+                  >
+                    <svg aria-hidden="true" height="16" viewBox="0 0 24 24" width="16">
+                      <path d="m6 6 12 12M18 6 6 18" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
-        )}
+        </div>
         {error === null ? null : (
           <div className={styles.error} role="status">
             <span>{error}</span>
           </div>
         )}
       </div>
+      <div
+        className={styles.viewStage}
+        data-transitioning={viewTransition.key > 0}
+        key={viewTransition.key}
+      >
       {phase === "idle" ? (
         <p className={styles.empty}>
           {view === "recent" ? "连接完成后加载会话" : "打开后加载已归档会话"}
@@ -772,6 +814,7 @@ export function RecentThreads({
           </div>
         </div>
       )}
+      </div>
       <ArchiveUndoNotices
         notices={archiveNotices}
         onDismiss={onDismissArchiveNotice}

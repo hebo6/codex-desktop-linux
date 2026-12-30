@@ -247,6 +247,7 @@ export function ConnectionShell({
   const content = PHASE_CONTENT[phase];
   const isError = phase === "error";
   const [liveSidebarWidth, setLiveSidebarWidth] = useState(sidebarWidth);
+  const [isResizing, setIsResizing] = useState(false);
   const resizeRef = useRef<{
     readonly pointerId: number;
     readonly startX: number;
@@ -446,10 +447,13 @@ export function ConnectionShell({
     ? refreshingArchivedThreads
     : refreshingThreads;
 
+  const sidebarCollapsed = isSidebarCollapsed && !isSidebarOpen;
+
   return (
     <div
       className={styles.appShell}
       data-focus-mode={focusMode}
+      data-resizing={isResizing}
       data-sidebar-collapsed={isSidebarCollapsed}
       style={{ "--sidebar-width": `${liveSidebarWidth}px` } as CSSProperties}
     >
@@ -470,9 +474,13 @@ export function ConnectionShell({
         data-open={isSidebarOpen}
         hidden={focusMode}
         id={sidebarId}
-        inert={focusMode}
+        inert={focusMode || sidebarCollapsed}
       >
-        <header className={styles.sidebarHeader}>
+        <div
+          aria-hidden={focusMode || sidebarCollapsed || undefined}
+          className={styles.sidebarInner}
+        >
+          <header className={styles.sidebarHeader}>
           <button
             aria-controls={sidebarId}
             aria-expanded={true}
@@ -715,7 +723,9 @@ export function ConnectionShell({
             </div>
           )}
         </div>
+        </div>
         <div
+          aria-hidden={focusMode || sidebarCollapsed || undefined}
           aria-label="调整侧栏宽度"
           aria-orientation="vertical"
           aria-valuemax={420}
@@ -732,8 +742,15 @@ export function ConnectionShell({
             );
             onSidebarWidthChange?.(width);
           }}
+          onLostPointerCapture={() => {
+            if (resizeRef.current !== null) {
+              resizeRef.current = null;
+              setIsResizing(false);
+            }
+          }}
           onPointerCancel={() => {
             resizeRef.current = null;
+            setIsResizing(false);
             setLiveSidebarWidth(sidebarWidth);
           }}
           onPointerDown={(event) => {
@@ -741,6 +758,7 @@ export function ConnectionShell({
               return;
             }
             event.preventDefault();
+            setIsResizing(true);
             resizeRef.current = {
               pointerId: event.pointerId,
               startX: event.clientX,
@@ -762,6 +780,7 @@ export function ConnectionShell({
               return;
             }
             resizeRef.current = null;
+            setIsResizing(false);
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId);
             }
@@ -781,19 +800,26 @@ export function ConnectionShell({
           hidden={focusMode}
           inert={focusMode}
         >
-          <WindowControls side="left" />
-          {isSidebarCollapsed && (
-            <button
-              aria-controls={sidebarId}
-              aria-expanded={false}
-              aria-label="显示侧栏"
-              className={styles.desktopSidebarButton}
-              onClick={() => setIsSidebarCollapsed(false)}
-              type="button"
+          <div className={styles.topbarInner}>
+            <WindowControls side="left" />
+            <div
+              aria-hidden={!isSidebarCollapsed || undefined}
+              className={styles.desktopSidebarSlot}
+              data-visible={isSidebarCollapsed}
+              inert={!isSidebarCollapsed}
             >
-              <SidebarCollapseIcon collapsed={true} />
-            </button>
-          )}
+              <button
+                aria-controls={sidebarId}
+                aria-expanded={false}
+                aria-label="显示侧栏"
+                className={styles.desktopSidebarButton}
+                onClick={() => setIsSidebarCollapsed(false)}
+                tabIndex={isSidebarCollapsed ? 0 : -1}
+                type="button"
+              >
+                <SidebarCollapseIcon collapsed={true} />
+              </button>
+            </div>
           <button
             aria-controls={sidebarId}
             aria-expanded={isSidebarOpen}
@@ -848,6 +874,7 @@ export function ConnectionShell({
           ) : null}
           <FullscreenButton className={styles.settingsButton} />
           <WindowControls side="right" />
+          </div>
         </header>
 
         <span aria-live="polite" className={styles.visuallyHidden}>{announcement}</span>

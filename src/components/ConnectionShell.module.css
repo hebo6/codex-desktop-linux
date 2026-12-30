@@ -1,23 +1,43 @@
 .appShell {
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: var(--color-sidebar-bg);
+  transition: background-color var(--duration-panel) var(--ease-standard);
 }
 
 .sidebar {
   position: relative;
   z-index: var(--z-sidebar);
+  display: block;
+  height: 100%;
+  min-height: 0;
+  width: var(--sidebar-width);
+  min-width: 0;
+  overflow: clip;
+  color: var(--color-text-primary);
+  background: var(--color-sidebar-bg);
+  transition: width var(--duration-panel) var(--ease-standard) 0ms;
+}
+
+.sidebarInner {
   display: grid;
+  width: var(--sidebar-width);
   height: 100%;
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: var(--sidebar-width);
-  min-width: 0;
-  color: var(--color-text-primary);
-  background: var(--color-sidebar-bg);
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity var(--duration-content-fade) var(--ease-standard) 90ms,
+    transform var(--duration-panel) var(--ease-standard) 30ms;
+}
+
+.appShell[data-resizing="true"] .sidebar,
+.appShell[data-resizing="true"] .sidebarInner {
+  transition: none;
 }
 
 .sidebarHeader {
@@ -36,9 +56,9 @@
   position: absolute;
   z-index: 1;
   top: 0;
-  right: -4px;
+  right: 0;
   bottom: 0;
-  width: 8px;
+  width: 6px;
   cursor: col-resize;
   touch-action: none;
 }
@@ -46,12 +66,12 @@
 .sidebarResizeHandle::after {
   position: absolute;
   top: 0;
-  right: 3px;
+  right: 0;
   bottom: 0;
   width: 1px;
   background: transparent;
   content: "";
-  transition: background 120ms ease;
+  transition: background-color var(--duration-exit) var(--ease-standard);
 }
 
 .sidebarResizeHandle:hover::after,
@@ -280,9 +300,27 @@
   border-radius: var(--radius-main) 0 0 0;
   background: var(--color-content-bg);
   box-shadow: var(--shadow-main-edge);
+  transition:
+    border-top-left-radius var(--duration-panel) var(--ease-standard),
+    box-shadow var(--duration-panel) var(--ease-standard);
 }
 
 .topbar {
+  display: block;
+  min-width: 0;
+  height: 48px;
+  min-height: 0;
+  overflow: clip;
+  border-bottom: 1px solid var(--color-divider-subtle);
+  box-sizing: border-box;
+  cursor: default;
+  user-select: none;
+  transition:
+    height var(--duration-panel) var(--ease-standard) 0ms,
+    border-bottom-color var(--duration-panel) var(--ease-standard) 0ms;
+}
+
+.topbarInner {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -290,10 +328,12 @@
   min-height: 48px;
   gap: var(--space-3);
   padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--color-divider-subtle);
   box-sizing: border-box;
-  cursor: default;
-  user-select: none;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--duration-content-fade) var(--ease-standard) 90ms,
+    transform var(--duration-panel) var(--ease-standard) 30ms;
 }
 
 .topbarTitle {
@@ -346,6 +386,29 @@
   font-weight: 550;
 }
 
+.desktopSidebarSlot {
+  display: grid;
+  flex: none;
+  width: 0;
+  height: 36px;
+  margin-inline-end: calc(var(--space-3) * -1);
+  overflow: hidden;
+  place-items: center;
+  pointer-events: none;
+  transition:
+    width var(--duration-panel) var(--ease-standard) 30ms,
+    margin-inline-end var(--duration-panel) var(--ease-standard) 30ms;
+}
+
+.desktopSidebarSlot[data-visible="true"] {
+  width: 36px;
+  margin-inline-end: 0;
+  pointer-events: auto;
+  transition:
+    width var(--duration-panel) var(--ease-standard) 0ms,
+    margin-inline-end var(--duration-panel) var(--ease-standard) 0ms;
+}
+
 .desktopSidebarButton,
 .menuButton {
   place-items: center;
@@ -357,14 +420,32 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
-              background-color 0.2s ease,
-              color 0.2s ease,
-              box-shadow 0.2s ease;
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .desktopSidebarButton {
   display: grid;
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity var(--duration-content-fade) var(--ease-exit) 0ms,
+    transform var(--duration-exit) var(--ease-exit) 0ms,
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.desktopSidebarSlot[data-visible="true"] .desktopSidebarButton {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity var(--duration-content-fade) var(--ease-standard) 70ms,
+    transform var(--duration-panel) var(--ease-spring) 70ms,
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .menuButton {
@@ -383,10 +464,11 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
-              background-color 0.2s ease,
-              color 0.2s ease,
-              box-shadow 0.2s ease;
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .settingsButton {
@@ -420,19 +502,35 @@
 }
 
 .appShell[data-focus-mode="true"] {
-  grid-template-columns: minmax(0, 1fr);
   background: var(--color-content-bg);
 }
 
-.appShell[data-focus-mode="true"] .sidebar,
-.appShell[data-focus-mode="true"] .backdrop,
 .appShell[data-focus-mode="true"] .topbar {
-  display: none;
+  height: 0;
+  border-bottom-color: transparent;
+  pointer-events: none;
+  transition:
+    height var(--duration-panel) var(--ease-standard) 40ms,
+    border-bottom-color var(--duration-exit) var(--ease-exit) 0ms;
+}
+
+.appShell[data-focus-mode="true"] .topbarInner {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-content-fade) var(--ease-exit) 0ms,
+    transform var(--duration-exit) var(--ease-exit) 0ms;
+}
+
+.appShell[data-focus-mode="true"] .backdrop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .appShell[data-focus-mode="true"] .main {
-  grid-template-rows: minmax(0, 1fr);
-  border-radius: 0;
+  border-top-left-radius: 0;
   box-shadow: none;
 }
 
@@ -461,15 +559,22 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   opacity: 0;
+  transform: translateY(-6px);
   pointer-events: none;
   user-select: none;
-  transition: opacity var(--duration-fast) var(--ease-standard);
+  transition:
+    opacity var(--duration-fast) var(--ease-exit),
+    transform var(--duration-fast) var(--ease-exit);
 }
 
 .focusToolbarReveal:hover .focusToolbar,
 .focusToolbarReveal:focus-within .focusToolbar {
   opacity: 1;
+  transform: translateY(0);
   pointer-events: auto;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-panel) var(--ease-spring);
 }
 
 .focusToolbarButton {
@@ -567,7 +672,7 @@
   color: var(--color-text-primary);
 }
 
-.desktopSidebarButton:active,
+.desktopSidebarSlot[data-visible="true"] .desktopSidebarButton:active,
 .menuButton:active,
 .sidebarInnerToggle:active {
   transform: scale(0.95);
@@ -820,17 +925,36 @@
 }
 
 @media (min-width: 1100px) {
-  .appShell[data-sidebar-collapsed="true"] {
-    grid-template-columns: minmax(0, 1fr);
+  .appShell[data-sidebar-collapsed="true"],
+  .appShell[data-focus-mode="true"] {
     background: var(--color-content-bg);
   }
 
-  .appShell[data-sidebar-collapsed="true"] .sidebar {
-    display: none;
+  .appShell[data-sidebar-collapsed="true"] .sidebar,
+  .appShell[data-focus-mode="true"] .sidebar {
+    width: 0;
+    transition: width var(--duration-panel) var(--ease-standard) 40ms;
   }
 
-  .appShell[data-sidebar-collapsed="true"] .main {
-    border-radius: 0;
+  .appShell[data-sidebar-collapsed="true"] .sidebarInner,
+  .appShell[data-focus-mode="true"] .sidebarInner {
+    opacity: 0;
+    transform: translateX(-12px);
+    pointer-events: none;
+    transition:
+      opacity var(--duration-content-fade) var(--ease-exit) 0ms,
+      transform var(--duration-exit) var(--ease-exit) 0ms;
+  }
+
+  .appShell[data-sidebar-collapsed="true"] .sidebarResizeHandle,
+  .appShell[data-focus-mode="true"] .sidebarResizeHandle {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .appShell[data-sidebar-collapsed="true"] .main,
+  .appShell[data-focus-mode="true"] .main {
+    border-top-left-radius: 0;
     box-shadow: none;
   }
 }
@@ -844,10 +968,22 @@
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
+    width: min(var(--sidebar-width), calc(100vw - 48px));
     max-width: min(var(--sidebar-width), calc(100vw - 48px));
-    box-shadow: var(--shadow-drawer);
-    transform: translateX(-105%);
-    transition: transform var(--duration-panel) var(--ease-standard);
+    box-shadow: none;
+    pointer-events: none;
+    transform: translateX(-100%);
+    transition:
+      transform var(--duration-panel) var(--ease-exit),
+      box-shadow var(--duration-exit) var(--ease-exit);
+  }
+
+  .sidebarInner {
+    width: 100%;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition: none;
   }
 
   .sidebarResizeHandle {
@@ -856,6 +992,17 @@
 
   .sidebar[data-open="true"] {
     transform: translateX(0);
+    box-shadow: var(--shadow-drawer);
+    pointer-events: auto;
+    transition:
+      transform var(--duration-panel) var(--ease-spring),
+      box-shadow var(--duration-panel) var(--ease-standard);
+  }
+
+  .appShell[data-focus-mode="true"] .sidebar {
+    transform: translateX(-100%);
+    box-shadow: none;
+    pointer-events: none;
   }
 
   .main {
@@ -868,7 +1015,7 @@
     display: grid;
   }
 
-  .desktopSidebarButton {
+  .desktopSidebarSlot {
     display: none;
   }
 
@@ -881,24 +1028,33 @@
     height: 100%;
     padding: 0;
     visibility: hidden;
+    pointer-events: none;
     background: var(--color-backdrop);
     cursor: default;
     opacity: 0;
     transition:
-      opacity var(--duration-panel) var(--ease-standard),
-      visibility 0s linear var(--duration-panel);
+      opacity var(--duration-exit) var(--ease-exit),
+      visibility 0s linear var(--duration-exit);
   }
 
   .backdrop[data-visible="true"] {
     visibility: visible;
+    pointer-events: auto;
     opacity: 1;
-    transition-delay: 0s;
+    transition:
+      opacity var(--duration-panel) var(--ease-standard),
+      visibility 0s linear 0s;
+  }
+
+  .appShell[data-focus-mode="true"] .backdrop {
+    visibility: hidden;
+    pointer-events: none;
+    opacity: 0;
   }
 }
 
 @media (max-width: 560px) {
-  .topbar {
-    min-height: 48px;
+  .topbarInner {
     padding: 0 var(--space-4);
   }
 
@@ -918,14 +1074,68 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .appShell,
   .sidebar,
-  .backdrop {
+  .sidebar[data-open="true"],
+  .appShell[data-sidebar-collapsed="true"] .sidebar,
+  .appShell[data-focus-mode="true"] .sidebar,
+  .sidebarInner,
+  .appShell[data-sidebar-collapsed="true"] .sidebarInner,
+  .appShell[data-focus-mode="true"] .sidebarInner,
+  .main,
+  .topbar,
+  .appShell[data-focus-mode="true"] .topbar,
+  .topbarInner,
+  .appShell[data-focus-mode="true"] .topbarInner,
+  .desktopSidebarSlot,
+  .desktopSidebarSlot[data-visible="true"],
+  .desktopSidebarButton,
+  .desktopSidebarSlot[data-visible="true"] .desktopSidebarButton,
+  .focusToolbar,
+  .focusToolbarReveal:hover .focusToolbar,
+  .focusToolbarReveal:focus-within .focusToolbar,
+  .backdrop,
+  .backdrop[data-visible="true"] {
     transition: none;
   }
 
+  .sidebarInner,
+  .appShell[data-sidebar-collapsed="true"] .sidebarInner,
+  .appShell[data-focus-mode="true"] .sidebarInner,
+  .topbarInner,
+  .appShell[data-focus-mode="true"] .topbarInner,
+  .focusToolbar,
+  .focusToolbarReveal:hover .focusToolbar,
+  .focusToolbarReveal:focus-within .focusToolbar,
+  .desktopSidebarButton,
+  .desktopSidebarSlot[data-visible="true"] .desktopSidebarButton {
+    transform: none;
+  }
+
+  .threadActionsMenu,
   .spinner,
   .threadActionsButton[data-refreshing="true"] svg,
   .threadActionsMenu button[data-refreshing="true"] svg {
     animation: none;
+  }
+
+  @media (max-width: 1099px) {
+    .sidebar {
+      transform: none;
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    .sidebar[data-open="true"] {
+      transform: none;
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .appShell[data-focus-mode="true"] .sidebar {
+      transform: none;
+      opacity: 0;
+      visibility: hidden;
+    }
   }
 }

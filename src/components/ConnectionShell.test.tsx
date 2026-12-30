@@ -520,14 +520,18 @@ describe("ConnectionShell", () => {
     render(<ConnectionShell phase="ready" />);
 
     const hideButton = screen.getByRole("button", { name: "隐藏侧栏" });
+    const sidebar = screen.getByRole("complementary", { name: "会话侧栏" });
     const shell = hideButton.closest("[data-sidebar-collapsed]");
     expect(hideButton).toHaveAttribute("aria-expanded", "true");
     expect(shell).toHaveAttribute("data-sidebar-collapsed", "false");
+    expect(sidebar).not.toHaveAttribute("inert");
 
     fireEvent.click(hideButton);
     const showButton = screen.getByRole("button", { name: "显示侧栏" });
     expect(showButton).toHaveAttribute("aria-expanded", "false");
     expect(shell).toHaveAttribute("data-sidebar-collapsed", "true");
+    expect(sidebar).toHaveAttribute("inert");
+    expect(sidebar.firstElementChild).toHaveAttribute("aria-hidden", "true");
 
     fireEvent.click(showButton);
     expect(screen.getByRole("button", { name: "隐藏侧栏" })).toHaveAttribute(
@@ -535,11 +539,41 @@ describe("ConnectionShell", () => {
       "true",
     );
     expect(shell).toHaveAttribute("data-sidebar-collapsed", "false");
+    expect(sidebar).not.toHaveAttribute("inert");
+    expect(sidebar.firstElementChild).not.toHaveAttribute("aria-hidden");
 
     fireEvent.keyDown(window, { ctrlKey: true, key: "b" });
     expect(screen.getByRole("button", { name: "显示侧栏" })).toBeVisible();
     fireEvent.keyDown(window, { ctrlKey: true, key: "b" });
     expect(screen.getByRole("button", { name: "隐藏侧栏" })).toBeVisible();
+  });
+
+  it("拖拽调整侧栏宽度期间标记 data-resizing 以禁用宽度过渡", () => {
+    const onSidebarWidthChange = vi.fn();
+    render(
+      <ConnectionShell
+        onSidebarWidthChange={onSidebarWidthChange}
+        phase="ready"
+        sidebarWidth={288}
+      />,
+    );
+
+    const separator = screen.getByRole("separator", { name: "调整侧栏宽度" });
+    const shell = separator.closest("[data-resizing]")!;
+    separator.setPointerCapture = vi.fn();
+    separator.hasPointerCapture = vi.fn(() => true);
+    separator.releasePointerCapture = vi.fn();
+
+    expect(shell).toHaveAttribute("data-resizing", "false");
+    fireEvent.pointerDown(separator, { button: 0, clientX: 288, pointerId: 1 });
+    expect(shell).toHaveAttribute("data-resizing", "true");
+
+    fireEvent.pointerMove(separator, { clientX: 320, pointerId: 1 });
+    expect(separator).toHaveAttribute("aria-valuenow", "320");
+
+    fireEvent.pointerUp(separator, { pointerId: 1 });
+    expect(shell).toHaveAttribute("data-resizing", "false");
+    expect(onSidebarWidthChange).toHaveBeenCalledWith(320);
   });
 
   it("断线时保留当前进程主内容并提供只读提示", () => {

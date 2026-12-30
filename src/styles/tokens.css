@@ -29,8 +29,11 @@
 
   --duration-fast: 140ms;
   --duration-panel: 210ms;
+  --duration-exit: 120ms;
+  --duration-content-fade: 100ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   --z-backdrop: 20;
   --z-sidebar: 30;
