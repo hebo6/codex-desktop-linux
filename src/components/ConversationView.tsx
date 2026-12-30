@@ -89,6 +89,7 @@ import {
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
+import { ToolEvents, useHasToolEvents } from "./ToolEvents";
 import { overflowTitleProps } from "./overflowTitle";
 import { useActivityAnchor } from "./useActivityAnchor";
 import styles from "./ConversationView.module.css";
@@ -2082,6 +2083,7 @@ function ItemView({
           )}
           status={item.status}
         >
+          <ToolEvents itemId={item.id} />
           <JsonBlock value={item.arguments} />
           {item.error === undefined || item.error === null ? null : <p>{item.error.message}</p>}
           {item.result === undefined || item.result === null ? null : <JsonBlock value={item.result} />}
@@ -2098,6 +2100,7 @@ function ItemView({
           )}
           status={item.status}
         >
+          <ToolEvents itemId={item.id} />
           <JsonBlock value={item.arguments} />
           {item.contentItems?.map((content, index) =>
             content.type === "inputText" ? <p key={index}>{content.text}</p> : <p key={index}>图片结果</p>,
@@ -3322,6 +3325,7 @@ function CommandDetails({ item }: { readonly item: CommandExecutionItem }) {
         )}
       </dl>
       {item.aggregatedOutput?.trim() ? <AnsiCommandOutput output={item.aggregatedOutput} /> : null}
+      <ToolEvents itemId={item.id} />
     </>
   );
 }
@@ -3331,7 +3335,8 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
     ? null
     : item.aggregatedOutput ?? null;
   const transition = useCollapsibleContent(true);
-  const hasOutput = output !== null;
+  const hasEvents = useHasToolEvents(item.id);
+  const hasDetails = output !== null || hasEvents;
   const status = userShellStatus(item);
   const command = commandDisplayText(item.command, item.commandActions);
   const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -3342,7 +3347,7 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
       <span className={styles.userShellIcon}><TerminalIcon /></span>
       <code>{command}</code>
       <span className={styles.userShellStatus}>{status}</span>
-      {hasOutput ? (
+      {hasDetails ? (
         <span aria-hidden="true" className={styles.userShellChevron}><ChevronRightIcon size={14} /></span>
       ) : null}
     </>
@@ -3353,10 +3358,10 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
       className={styles.userShell}
       ref={transition.elementRef}
       data-command-item-id={item.id}
-      data-expanded={hasOutput && transition.expanded}
+      data-expanded={hasDetails && transition.expanded}
       data-status={item.status}
     >
-      {hasOutput ? (
+      {hasDetails ? (
         <button
           aria-expanded={transition.targetExpanded}
           aria-label={`${command}，${status}`}
@@ -3369,14 +3374,15 @@ function UserShellActivity({ item }: { readonly item: CommandExecutionItem }) {
       ) : (
         <div className={styles.userShellHeader} tabIndex={0}>{header}</div>
       )}
-      {hasOutput && transition.contentMounted ? (
+      {hasDetails && transition.contentMounted ? (
         <div className={styles.userShellOutputSize}>
           <div className={styles.userShellOutputClip}>
             <div
               className={styles.userShellOutput}
               data-visible={transition.contentVisible}
             >
-              <AnsiCommandOutput output={output} />
+              {output !== null ? <AnsiCommandOutput output={output} /> : null}
+              <ToolEvents itemId={item.id} />
             </div>
           </div>
         </div>
@@ -3494,6 +3500,7 @@ function FileChangeActivity({
           </button>
         );
       })}
+      <ToolEvents itemId={item.id} />
     </div>
   );
 }

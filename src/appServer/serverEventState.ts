@@ -121,6 +121,7 @@ export interface ServerEventRecord {
   readonly status: ServerEventStatus;
   readonly threadId?: string | undefined;
   readonly turnId?: string | undefined;
+  readonly itemId?: string;
   readonly text?: string | undefined;
   readonly terminalInput?: { readonly itemId: string; readonly processId: string };
   readonly params?: unknown;
@@ -353,7 +354,19 @@ export class ServerEventStore {
       case "item/autoApprovalReview/started":
       case "item/autoApprovalReview/completed": {
         const p = notification.params;
-        this.record(notification, `自动审批 · ${p.action.type}`, p.review.rationale ?? p.review.status, p.review.status === "inProgress" ? "running" : p.review.status === "approved" ? "completed" : "failed", keyOf("review", p.threadId, p.reviewId), p.threadId, p.turnId);
+        const action = {
+          command: "命令", execve: "程序执行", writeStdin: "终端输入", applyPatch: "文件修改",
+          networkAccess: "网络访问", mcpToolCall: "MCP 工具", requestPermissions: "权限请求",
+        }[p.action.type];
+        const [status, result] = ({
+          inProgress: ["running", "正在审查操作"],
+          approved: ["completed", "审查已通过"],
+          denied: ["failed", "操作被拒绝"],
+          timedOut: ["warning", "审查超时"],
+          aborted: ["warning", "审查已中止"],
+        } as const)[p.review.status];
+        this.record(notification, `自动审批 · ${action}`, [result, p.review.rationale].filter(Boolean).join(" · "),
+          status, keyOf("review", p.threadId, p.reviewId), p.threadId, p.turnId);
         break;
       }
       case "autoApprovalReview/strictReviewRequired":
@@ -423,9 +436,8 @@ export class ServerEventStore {
       case "item/commandExecution/terminalInteraction": {
         const p = notification.params;
         if (p.stdin.length === 0) break;
-        const id = keyOf("stdin", p.threadId, p.turnId, p.itemId);
+        const id = keyOf("stdin", p.threadId, p.turnId, p.itemId, p.processId);
         this.record(notification, "终端输入", `进程 ${p.processId}`, "info", id, p.threadId, p.turnId, (this.snapshot.records.find((entry) => entry.id === id)?.text ?? "") + p.stdin, false);
-        this.updateRecord(id, { terminalInput: { itemId: p.itemId, processId: p.processId } });
         break;
       }
       case "item/fileChange/outputDelta": {
@@ -712,7 +724,7 @@ export class ServerEventStore {
     const params = includeParams ? JSON.stringify(notification.params, (key, value: unknown) => /token|password|secret|authorization|cookie|private.?key|api.?key|credential|ice.?pwd/iu.test(key) ? "[已隐藏]" : Array.isArray(value) ? value.slice(0, SERVER_EVENT_LIMITS.entities) : typeof value === "string" ? value.slice(0, SERVER_EVENT_LIMITS.details) : value, 2) : undefined;
     const previous = this.snapshot.records.find((entry) => entry.id === id);
     const record: ServerEventRecord = { id, method: notification.method, title, detail: clipped(detail, SERVER_EVENT_LIMITS.details), status, threadId, turnId, text: text === undefined ? undefined : clipped(text), params: params === undefined ? undefined : params.slice(0, SERVER_EVENT_LIMITS.details), truncated: (text?.length ?? 0) > SERVER_EVENT_LIMITS.text || detail.length > SERVER_EVENT_LIMITS.details || (params?.length ?? 0) > SERVER_EVENT_LIMITS.details || previous?.truncated === true };
-    this.saveRecord(record);
+    this.saveRecord({ ...record, ...toolTarget(notification) });
   }
   private saveRecord(record: ServerEventRecord): void {
     const records = [...this.snapshot.records.filter((entry) => entry.id !== record.id), record];
@@ -835,6 +847,23 @@ export class ServerEventStore {
         break;
     }
     this.patch({ realtimeByThread: put(this.snapshot.realtimeByThread, threadId, value) });
+  }
+}
+
+// 后续回合的 stdin 与审批仍指向原命令，不能按当前回合或复用的进程号猜测归属
+function toolTarget(notification: ServerNotification): Pick<ServerEventRecord, "itemId" | "terminalInput"> {
+  switch (notification.method) {
+    case "item/commandExecution/terminalInteraction": {
+      const { itemId, processId } = notification.params;
+      return { itemId, terminalInput: { itemId, processId } };
+    }
+    case "item/mcpToolCall/progress":
+      return { itemId: notification.params.itemId };
+    case "item/autoApprovalReview/started":
+    case "item/autoApprovalReview/completed":
+      return notification.params.targetItemId == null ? {} : { itemId: notification.params.targetItemId };
+    default:
+      return {};
   }
 }
 

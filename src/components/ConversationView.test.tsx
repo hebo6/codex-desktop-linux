@@ -15,9 +15,11 @@ import {
 } from "../app/threadImageLoader";
 import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import type { TurnItemPageState } from "../app/useThreadSession";
+import { ServerEventStore } from "../appServer/serverEventState";
 import { ConversationPlaceholder, ConversationView } from "./ConversationView";
 import { ConversationWorkspace } from "./ConversationWorkspace";
 import { MarkdownFileContext } from "./MarkdownFileContext";
+import { ToolEventProvider } from "./ToolEvents";
 
 const OriginalResizeObserver = globalThis.ResizeObserver;
 type Command = Extract<ThreadTurn["items"][number], { type: "commandExecution" }>;
@@ -1271,6 +1273,93 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.getByText("文件内容")).toBeVisible());
     expect(screen.getByText("ls src")).toBeVisible();
     expect(screen.getByText("/workspace")).toBeVisible();
+  });
+
+  it("后续回合的终端输入只在对应命令详情内出现，不按进程号或跨会话关联", async () => {
+    const store = new ServerEventStore();
+    const params = { threadId: "thread-1", turnId: "later", itemId: "read", processId: "79", stdin: "\u0003" };
+    store.consume({ method: "item/commandExecution/terminalInteraction", params });
+    store.consume({ method: "item/commandExecution/terminalInteraction", params: { ...params, threadId: "thread-2", stdin: "其他会话" } });
+    const file: Command = {
+      type: "commandExecution", id: "read", status: "completed", command: "cat a", cwd: "/workspace",
+      commandActions: [{ type: "read", name: "a", path: "/workspace/a", command: "cat a" }],
+    };
+    const turn = { ...TURN, items: [
+      file,
+      { ...file, id: "next", processId: "79", commandActions: [{ type: "read", name: "b", path: "/workspace/b", command: "cat b" }] },
+    ] } satisfies ThreadTurn;
+    render(
+      <ToolEventProvider threadId="thread-1" records={store.getSnapshot().records}>
+        <ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />
+      </ToolEventProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /读取了 2 个文件/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "读取了 2 个文件" }));
+    fireEvent.click(await screen.findByRole("button", { name: "读取了 b" }));
+    expect(screen.queryByText("终端输入")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "读取了 a" }));
+    await waitFor(() => expect(screen.getByText("已发送 · 进程 79")).toBeVisible());
+    expect(screen.getByLabelText("已发送的终端输入")).toHaveTextContent("⟦Ctrl+C：请求中断⟧");
+    expect(screen.queryByText("其他会话")).not.toBeInTheDocument();
+  });
+
+  it("MCP 进度只在展开的详情里更新，完成时移除进度并保留用户的展开状态", async () => {
+    const store = new ServerEventStore();
+    const call = {
+      type: "mcpToolCall", id: "mcp", status: "inProgress", server: "docs", tool: "search", arguments: {},
+    } satisfies ThreadTurn["items"][number];
+    const turn = { ...TURN, status: "inProgress", items: [call] } satisfies ThreadTurn;
+    const renderEvents = () => (
+      <ToolEventProvider threadId="thread-1" records={store.getSnapshot().records}>
+        <ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />
+      </ToolEventProvider>
+    );
+    const params = { threadId: "thread-1", turnId: turn.id, itemId: call.id, message: "已读取 1 页" };
+    store.consume({ method: "item/mcpToolCall/progress", params });
+    const view = render(renderEvents());
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    const header = await screen.findByRole("button", { name: /MCP · docs \/ search/u });
+    expect(screen.queryByText("已读取 1 页")).not.toBeInTheDocument();
+    fireEvent.click(header);
+    await waitFor(() => expect(screen.getByText("已读取 1 页")).toBeVisible());
+    store.consume({ method: "item/mcpToolCall/progress", params: { ...params, message: "已读取 2 页" } });
+    view.rerender(renderEvents());
+    expect(screen.getByText("已读取 2 页")).toBeVisible();
+    expect(screen.queryByText("已读取 1 页")).not.toBeInTheDocument();
+    store.consume({ method: "item/completed", params: {
+      threadId: "thread-1", turnId: turn.id, completedAtMs: 1, item: { ...call, status: "completed" },
+    } });
+    view.rerender(renderEvents());
+    expect(screen.queryByText("MCP 工具进度")).not.toBeInTheDocument();
+    expect(header).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("无命令输出的独立用户 Shell 也能查看自动审批结果，未指定目标的审查不附着", () => {
+    const store = new ServerEventStore();
+    const shell: Command = {
+      type: "commandExecution", id: "shell", source: "userShell", status: "inProgress",
+      cwd: "/workspace", command: "pnpm test", commandActions: [],
+    };
+    const review = {
+      action: { type: "command" as const, command: shell.command, cwd: shell.cwd, source: "shell" as const },
+      review: { status: "inProgress" as const }, targetItemId: shell.id, reviewId: "review",
+      startedAtMs: 1, threadId: "thread-1", turnId: TURN.id,
+    };
+    store.consume({ method: "item/autoApprovalReview/started", params: review });
+    store.consume({ method: "item/autoApprovalReview/started", params: { ...review, reviewId: "other", targetItemId: null } });
+    const renderEvents = () => (
+      <ToolEventProvider threadId="thread-1" records={store.getSnapshot().records}>
+        <ConversationView restoredThread={{ ...RESTORED, turns: [{ ...TURN, items: [shell] }] }} />
+      </ToolEventProvider>
+    );
+    const view = render(renderEvents());
+    expect(screen.getByText("正在审查操作")).toBeVisible();
+    store.consume({ method: "item/autoApprovalReview/completed", params: {
+      ...review, decisionSource: "agent", completedAtMs: 2, review: { status: "denied", rationale: "权限不足" },
+    } });
+    view.rerender(renderEvents());
+    expect(screen.getByText("操作被拒绝 · 权限不足")).toBeVisible();
+    expect(screen.queryByText("正在审查操作")).not.toBeInTheDocument();
   });
 
   it("相对路径按所属工作目录去重，最终回答前后的操作分开显示", () => {

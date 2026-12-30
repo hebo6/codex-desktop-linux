@@ -123,6 +123,7 @@ describe("ServerEventStore", () => {
     const review = { action: { type: "command" as const, command: "ls", cwd: "/tmp", source: "shell" as const }, review: { status: "inProgress" as const }, reviewId: "review", startedAtMs: 1, threadId: "t", turnId: "r" };
     store.consume({ method: "item/autoApprovalReview/started", params: review });
     expect(store.getSnapshot().records).toHaveLength(2);
+    expect(store.getSnapshot().records[1]?.itemId).toBeUndefined();
     store.disconnect();
     expect(store.getSnapshot().records[0]?.status).toBe("completed");
     expect(store.getSnapshot().records[1]?.status).toBe("unknown");
@@ -136,7 +137,7 @@ describe("ServerEventStore", () => {
     expect(store.getSnapshot().records).toHaveLength(0);
     store.consume({ method: "item/mcpToolCall/progress", params: { threadId: "t", turnId: "r", itemId: "i", message: "下载中" } });
     store.consume({ method: "item/completed", params: { threadId: "t", turnId: "r", completedAtMs: 2, item: { ...item, status: "completed" } } });
-    expect(store.getSnapshot().records[0]).toMatchObject({ detail: "下载中", status: "completed" });
+    expect(store.getSnapshot().records[0]).toMatchObject({ itemId: "i", detail: "下载中", status: "completed" });
   });
 
   it("stdout/stderr分别解码并支持跨base64块的UTF-8字符", () => {
@@ -163,11 +164,14 @@ describe("ServerEventStore", () => {
     const snapshot = store.getSnapshot();
     expect(snapshot.records).toHaveLength(1);
     expect(snapshot.records[0]).toMatchObject({
+      itemId: "command",
       text: "yes\n\u0003",
       terminalInput: { itemId: "command", processId: "2557" },
     });
     store.consume({ method: "item/commandExecution/terminalInteraction", params });
     expect(store.getSnapshot()).toBe(snapshot);
+    store.consume({ method: "item/commandExecution/terminalInteraction", params: { ...params, processId: "5103", stdin: "exit\n" } });
+    expect(store.getSnapshot().records.map((entry) => entry.text)).toEqual(["yes\n\u0003", "exit\n"]);
   });
 
   it("非流式退出捕获和命令响应都可完成状态，显式开始支持句柄重用", () => {
