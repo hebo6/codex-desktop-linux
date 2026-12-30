@@ -54,7 +54,13 @@ import { ModelPicker, supportsEffort } from "./ModelPicker";
 import { overflowTitleProps } from "./overflowTitle";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { SavedPromptManagerDialog } from "./SavedPromptManagerDialog";
-import { ChevronDownIcon, CloseIcon, SearchIcon } from "./SidebarIcons";
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  SearchIcon,
+} from "./SidebarIcons";
 import {
   useComposerHistory,
   type ComposerHistorySnapshot,
@@ -295,7 +301,11 @@ export function Composer({
   const [sendingPromptId, setSendingPromptId] = useState<string | null>(null);
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [savedPromptActionError, setSavedPromptActionError] = useState<string | null>(null);
+  const plusMenuId = useId();
   const plusMenuRef = useRef<HTMLDivElement>(null);
+  const plusMenuListRef = useRef<HTMLDivElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const plusMenuFocusTargetRef = useRef<"first" | "last" | null>(null);
   const savedPromptSearchRef = useRef<HTMLInputElement>(null);
   const copiedPromptTimeoutRef = useRef<number | null>(null);
   const fileSearchRef = useRef(0);
@@ -420,6 +430,31 @@ export function Composer({
     document.addEventListener("pointerdown", handleOutsideClick);
     return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, [menuOpen, savedPromptPickerOpen]);
+
+  useEffect(() => {
+    if (shellMode) {
+      setMenuOpen(false);
+      setSavedPromptPickerOpen(false);
+    }
+  }, [shellMode]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      plusMenuFocusTargetRef.current = null;
+      return;
+    }
+    const enabledItems = Array.from(
+      plusMenuListRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      ) ?? [],
+    );
+    if (enabledItems.length === 0) return;
+    const target = plusMenuFocusTargetRef.current === "last"
+      ? enabledItems[enabledItems.length - 1]
+      : enabledItems[0];
+    plusMenuFocusTargetRef.current = null;
+    target?.focus();
+  }, [menuOpen]);
 
   useEffect(() => {
     if (savedPromptPickerOpen) savedPromptSearchRef.current?.focus();
@@ -1093,27 +1128,97 @@ export function Composer({
     focusAt(textareaRef.current, 1);
   };
 
-  const triggerMention = () => {
+  const exitShellMode = () => {
+    if (!text.startsWith("!")) {
+      return;
+    }
+    const textarea = textareaRef.current;
+    const currentSelection = textarea !== null
+      ? selectionFromTextarea(textarea)
+      : getComposerSelection();
+    const nextText = text.slice(1);
+    const nextSelection: ComposerSelection = {
+      start: Math.max(0, Math.min(currentSelection.start - 1, nextText.length)),
+      end: Math.max(0, Math.min(currentSelection.end - 1, nextText.length)),
+      direction: currentSelection.direction,
+    };
+    changeComposerContent(
+      (current) => ({ ...current, text: nextText }),
+      nextSelection,
+    );
+    setSelectedTokenIndex(null);
+    updateTrigger(nextText, nextSelection.start);
+    focusComposerSelection(nextSelection);
+  };
+
+  const insertComposerTrigger = (symbol: "@" | "$") => {
     setMenuOpen(false);
     const textarea = textareaRef.current;
-    if (!textarea) return;
-
-    const value = text;
-    const cursor = textarea.selectionStart ?? value.length;
-
-    const newValue = value.slice(0, cursor) + "@" + value.slice(textarea.selectionEnd ?? cursor);
-    const newCursor = cursor + 1;
+    const currentSelection = textarea !== null
+      ? selectionFromTextarea(textarea)
+      : getComposerSelection();
+    const start = Math.max(0, Math.min(currentSelection.start, text.length));
+    const end = Math.max(start, Math.min(currentSelection.end, text.length));
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const prefix = before.length > 0 && !/\s$/u.test(before) ? " " : "";
+    const inserted = `${prefix}${symbol}`;
+    const newValue = `${before}${inserted}${after}`;
+    const newCursor = start + inserted.length;
+    if (markdownPreview) {
+      setMarkdownPreview(false);
+    }
     changeComposerContent(
       (current) => ({ ...current, text: newValue }),
       collapsedSelection(newCursor),
     );
+    setSelectedTokenIndex(null);
+    updateTrigger(newValue, newCursor);
+    if (textarea !== null) {
+      focusAt(textarea, newCursor);
+    } else {
+      focusComposerSelection(collapsedSelection(newCursor));
+    }
+  };
 
-    textarea.focus();
-    setTimeout(() => {
-      textarea.selectionStart = newCursor;
-      textarea.selectionEnd = newCursor;
-      updateTrigger(newValue, newCursor);
-    }, 0);
+  const triggerMention = () => insertComposerTrigger("@");
+
+  const triggerSkill = () => insertComposerTrigger("$");
+
+  const handlePlusMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isEscapeDismissal(event.nativeEvent)) {
+      event.preventDefault();
+      event.stopPropagation();
+      setMenuOpen(false);
+      addButtonRef.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      return;
+    }
+    const enabledItems = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      ),
+    );
+    if (enabledItems.length === 0) return;
+    event.preventDefault();
+    const currentIndex = enabledItems.indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
+    let nextIndex = 0;
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % enabledItems.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex = currentIndex < 0
+        ? enabledItems.length - 1
+        : (currentIndex - 1 + enabledItems.length) % enabledItems.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = enabledItems.length - 1;
+    }
+    enabledItems[nextIndex]?.focus();
   };
 
   const prepareQueuedFiles = async (
@@ -1607,37 +1712,149 @@ export function Composer({
         <footer>
           <div className={styles.context}>
             <div className={styles.plusMenuContainer} ref={plusMenuRef}>
-              <button
-                aria-expanded={menuOpen || savedPromptPickerOpen}
-                aria-haspopup="true"
-                aria-label="添加内容"
-                className={styles.addButton}
-                disabled={submitting || preparingAttachments || stopping || loadedDraftKey !== draftKey}
-                onClick={() => {
-                  if (savedPromptPickerOpen) {
-                    setSavedPromptPickerOpen(false);
-                    restoreComposerSelection();
-                  } else {
-                    setMenuOpen((prev) => !prev);
-                  }
-                }}
-                onPointerDown={rememberComposerSelection}
-                title="添加内容"
-                type="button"
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path
-                    d="M12 5v14M5 12h14"
-                    style={{
-                      transform: menuOpen || savedPromptPickerOpen ? "rotate(45deg)" : "rotate(0deg)",
-                      transformOrigin: "center",
-                      transition: "transform 0.2s ease",
-                    }}
-                  />
-                </svg>
-              </button>
-              {menuOpen && (
-                <div className={styles.plusMenu} role="menu">
+              {shellMode ? (
+                <button
+                  aria-label="退出 Shell 模式"
+                  className={styles.shellExitButton}
+                  disabled={submitting || preparingAttachments || stopping || loadedDraftKey !== draftKey}
+                  onClick={exitShellMode}
+                  onPointerDown={rememberComposerSelection}
+                  title="退出 Shell 模式"
+                  type="button"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="m5 7 5 5-5 5" />
+                    <path d="M12 17h7" />
+                  </svg>
+                </button>
+              ) : (
+                <button
+                  aria-controls={menuOpen ? plusMenuId : undefined}
+                  aria-expanded={menuOpen || savedPromptPickerOpen}
+                  aria-haspopup="menu"
+                  aria-label="添加内容"
+                  className={styles.addButton}
+                  data-open={menuOpen || savedPromptPickerOpen}
+                  disabled={submitting || preparingAttachments || stopping || loadedDraftKey !== draftKey}
+                  onClick={() => {
+                    if (savedPromptPickerOpen) {
+                      setSavedPromptPickerOpen(false);
+                      restoreComposerSelection();
+                    } else {
+                      plusMenuFocusTargetRef.current = "first";
+                      setMenuOpen((prev) => !prev);
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (isEscapeDismissal(event.nativeEvent) && (menuOpen || savedPromptPickerOpen)) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (savedPromptPickerOpen) {
+                        setSavedPromptPickerOpen(false);
+                        restoreComposerSelection();
+                      } else {
+                        setMenuOpen(false);
+                      }
+                      return;
+                    }
+                    if (!menuOpen && !savedPromptPickerOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                      event.preventDefault();
+                      plusMenuFocusTargetRef.current = event.key === "ArrowUp" ? "last" : "first";
+                      setMenuOpen(true);
+                    }
+                  }}
+                  onPointerDown={rememberComposerSelection}
+                  ref={addButtonRef}
+                  title="添加内容"
+                  type="button"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+              )}
+              {!shellMode && menuOpen && (
+                <div
+                  aria-label="添加内容"
+                  className={styles.plusMenu}
+                  id={plusMenuId}
+                  onKeyDown={handlePlusMenuKeyDown}
+                  ref={plusMenuListRef}
+                  role="menu"
+                >
+                  <button
+                    onClick={handleUploadClick}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className={styles.menuIconBadge}>
+                      <svg className={styles.menuIcon} viewBox="0 0 24 24">
+                        <rect x="3" y="3" width="18" height="18" rx="2.5" ry="2.5" />
+                        <circle cx="9" cy="9" r="1.75" />
+                        <path d="m21 15-4.5-4.5a2 2 0 0 0-2.828 0L6 18.2" />
+                      </svg>
+                    </span>
+                    <span className={styles.menuText}>
+                      <strong>添加图片</strong>
+                      <small>选择本地图片</small>
+                    </span>
+                  </button>
+                  <button
+                    onClick={triggerMention}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className={styles.menuIconBadge}>
+                      <svg className={styles.menuIcon} viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94" />
+                      </svg>
+                    </span>
+                    <span className={styles.menuText}>
+                      <strong>引用</strong>
+                      <small>提及文件、应用或插件</small>
+                    </span>
+                    <kbd aria-hidden="true" className={styles.menuShortcut}>@</kbd>
+                  </button>
+                  <button
+                    onClick={triggerSkill}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className={styles.menuIconBadge}>
+                      <svg className={styles.menuIcon} viewBox="0 0 24 24">
+                        <path d="m12 3 1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9L12 3Z" />
+                        <path d="M19 16v3M17.5 17.5h3" />
+                      </svg>
+                    </span>
+                    <span className={styles.menuText}>
+                      <strong>技能</strong>
+                      <small>调用项目或全局技能</small>
+                    </span>
+                    <kbd aria-hidden="true" className={styles.menuShortcut}>$</kbd>
+                  </button>
+                  <div className={styles.plusMenuSeparator} role="separator" />
+                  <button
+                    disabled={shellCommandActive}
+                    onClick={openSavedPromptPicker}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className={styles.menuIconBadge}>
+                      <svg className={styles.menuIcon} viewBox="0 0 24 24">
+                        <path d="M7 4h10a2 2 0 0 1 2 2v14l-7-4-7 4V6a2 2 0 0 1 2-2Z" />
+                        <path d="M9.5 9.5h5" />
+                      </svg>
+                    </span>
+                    <span className={styles.menuText}>
+                      <strong>常用提示词</strong>
+                      <small>选择并立即发送</small>
+                    </span>
+                    <span aria-hidden="true" className={styles.menuChevron}>
+                      <ChevronRightIcon size={14} />
+                    </span>
+                  </button>
+                  <div className={styles.plusMenuSeparator} role="separator" />
                   <button
                     disabled={
                       hasDraftContent(composerContent) ||
@@ -1647,80 +1864,32 @@ export function Composer({
                     role="menuitem"
                     type="button"
                   >
-                    <svg aria-hidden="true" className={styles.menuIcon} viewBox="0 0 24 24">
-                      <path d="m5 7 5 5-5 5" />
-                      <path d="M12 17h7" />
-                    </svg>
-                    <div className={styles.menuText}>
-                      <strong>执行 Shell 命令</strong>
+                    <span aria-hidden="true" className={styles.menuIconBadge}>
+                      <svg className={styles.menuIcon} viewBox="0 0 24 24">
+                        <path d="m5 7 5 5-5 5" />
+                        <path d="M12 17h7" />
+                      </svg>
+                    </span>
+                    <span className={styles.menuText}>
+                      <strong>服务端 Shell</strong>
                       <small>
                         {hasDraftContent(composerContent) || attachments.length > 0
-                          ? "请先清空当前输入"
-                          : "在当前服务器无沙箱执行 (!)"}
+                          ? "请先清空当前输入与附件"
+                          : "在当前服务器无沙箱执行"}
                       </small>
-                    </div>
-                  </button>
-                  <button
-                    disabled={shellMode}
-                    onClick={handleUploadClick}
-                    role="menuitem"
-                    type="button"
-                  >
-                    <svg aria-hidden="true" className={styles.menuIcon} viewBox="0 0 24 24">
-                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                      <circle cx="9" cy="9" r="2" />
-                      <path d="M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                    </svg>
-                    <div className={styles.menuText}>
-                      <strong>添加图片</strong>
-                      <small>选择本地图片并上传</small>
-                    </div>
-                  </button>
-                  <button
-                    disabled={shellMode}
-                    onClick={triggerMention}
-                    role="menuitem"
-                    type="button"
-                  >
-                    <svg aria-hidden="true" className={styles.menuIcon} viewBox="0 0 24 24">
-                      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-                      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-                      <path d="M10 9H8" />
-                      <path d="M16 13H8" />
-                      <path d="M16 17H8" />
-                    </svg>
-                    <div className={styles.menuText}>
-                      <strong>引用项目引用</strong>
-                      <small>提及文件、目录或符号 (@)</small>
-                    </div>
-                  </button>
-                  <button
-                    disabled={shellCommandActive}
-                    onClick={openSavedPromptPicker}
-                    role="menuitem"
-                    type="button"
-                  >
-                    <svg aria-hidden="true" className={styles.menuIcon} viewBox="0 0 24 24">
-                      <path d="M8 4h8" />
-                      <path d="M6 8h12" />
-                      <path d="M5 12h10" />
-                      <path d="M5 16h7" />
-                      <path d="m17 15 3 2-3 2Z" />
-                    </svg>
-                    <div className={styles.menuText}>
-                      <strong>常用提示词</strong>
-                      <small>选择并立即发送</small>
-                    </div>
+                    </span>
+                    <kbd aria-hidden="true" className={styles.menuShortcut}>!</kbd>
                   </button>
                 </div>
               )}
-              {savedPromptPickerOpen ? (
+              {!shellMode && savedPromptPickerOpen ? (
                 <div
                   aria-label="选择常用提示词"
                   className={styles.savedPromptPicker}
                   onKeyDown={(event) => {
                     if (isEscapeDismissal(event.nativeEvent)) {
                       event.preventDefault();
+                      event.stopPropagation();
                       setSavedPromptPickerOpen(false);
                       restoreComposerSelection();
                     }
@@ -1728,14 +1897,35 @@ export function Composer({
                   role="dialog"
                 >
                   <header>
-                    <div>
+                    <button
+                      aria-label="返回添加菜单"
+                      className={styles.savedPromptHeaderButton}
+                      onClick={() => {
+                        plusMenuFocusTargetRef.current = "first";
+                        setSavedPromptPickerOpen(false);
+                        setMenuOpen(true);
+                      }}
+                      title="返回添加菜单"
+                      type="button"
+                    >
+                      <ChevronLeftIcon size={15} />
+                    </button>
+                    <div className={styles.savedPromptHeading}>
                       <strong>常用提示词</strong>
                       <small>{activeTurn ? "点击后立即追加" : "点击后立即发送"}</small>
                     </div>
-                    <button aria-label="关闭常用提示词" onClick={() => {
-                      setSavedPromptPickerOpen(false);
-                      restoreComposerSelection();
-                    }} type="button"><CloseIcon size={15} /></button>
+                    <button
+                      aria-label="关闭常用提示词"
+                      className={styles.savedPromptHeaderButton}
+                      onClick={() => {
+                        setSavedPromptPickerOpen(false);
+                        restoreComposerSelection();
+                      }}
+                      title="关闭"
+                      type="button"
+                    >
+                      <CloseIcon size={15} />
+                    </button>
                   </header>
                   <input
                     aria-label="搜索常用提示词"

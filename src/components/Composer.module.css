@@ -443,10 +443,34 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .addButton:hover:not(:disabled) {
+  color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.addButton:focus-visible:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--color-divider-strong);
+}
+
+.addButton[data-open="true"] {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+}
+
+.addButton[data-open="true"]:hover:not(:disabled) {
+  background: var(--color-fill-strong);
+}
+
+.addButton:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .addButton:disabled {
@@ -461,6 +485,57 @@
   stroke: currentColor;
   stroke-linecap: round;
   stroke-width: 1.8;
+  transition: transform var(--duration-fast) var(--ease-spring);
+}
+
+.addButton[data-open="true"] svg {
+  transform: rotate(45deg);
+}
+
+.shellExitButton {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--color-status-warning) 26%, transparent);
+  border-radius: 50%;
+  color: var(--color-status-warning);
+  background: color-mix(in srgb, var(--color-status-warning) 12%, var(--color-composer-bg));
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.shellExitButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-status-warning) 18%, var(--color-composer-bg));
+  border-color: color-mix(in srgb, var(--color-status-warning) 38%, transparent);
+}
+
+.shellExitButton:focus-visible:not(:disabled) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-status-warning) 28%, transparent);
+}
+
+.shellExitButton:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.shellExitButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.shellExitButton svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.85;
 }
 
 .cwdControl {
@@ -989,8 +1064,8 @@
   z-index: 10;
   display: flex;
   flex-direction: column;
-  width: 228px;
-  padding: var(--space-2);
+  width: min(264px, calc(100vw - 32px));
+  padding: 6px;
   gap: 2px;
   background: var(--color-surface-elevated);
   border: 1px solid var(--color-divider-subtle);
@@ -1000,63 +1075,161 @@
   transform-origin: bottom left;
 }
 
+.plusMenuSeparator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--color-divider-subtle);
+}
+
 .plusMenu button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 8px var(--space-2);
+  padding: 7px 8px;
   background: transparent;
-  border: none;
+  border: 0;
   border-radius: 10px;
   text-align: left;
   cursor: pointer;
   color: var(--color-text-primary);
-  transition: background 0.12s ease;
+  transition:
+    background-color 120ms var(--ease-standard),
+    color 120ms var(--ease-standard);
 }
 
-.plusMenu button:hover {
+.plusMenu button:hover:not(:disabled) {
   background: var(--color-fill-hover);
+}
+
+.plusMenu button:focus-visible:not(:disabled) {
+  background: var(--color-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--color-divider-strong);
 }
 
 .plusMenu button:disabled {
   color: var(--color-text-tertiary);
   cursor: not-allowed;
-  opacity: 0.62;
+  opacity: 0.58;
 }
 
 .plusMenu button:disabled:hover {
   background: transparent;
 }
 
+.menuIconBadge {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
+  transition:
+    background-color 120ms var(--ease-standard),
+    color 120ms var(--ease-standard);
+}
+
+.plusMenu button:hover:not(:disabled) .menuIconBadge,
+.plusMenu button:focus-visible:not(:disabled) .menuIconBadge {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+}
+
 .menuIcon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   flex: none;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.6;
+  stroke-width: 1.75;
 }
 
 .menuText {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
+  gap: 1px;
 }
 
 .menuText strong {
   display: block;
+  overflow: hidden;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
+  line-height: 1.3;
   color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menuText small {
   display: block;
+  overflow: hidden;
   font-size: 11px;
+  line-height: 1.3;
   color: var(--color-text-tertiary);
-  margin-top: 1px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plusMenu button:disabled .menuText strong {
+  color: var(--color-text-secondary);
+}
+
+.menuShortcut {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0 5px;
+  place-items: center;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: 6px;
+  color: var(--color-text-tertiary);
+  background: var(--color-fill-subtle);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    color 120ms var(--ease-standard),
+    border-color 120ms var(--ease-standard);
+}
+
+.plusMenu button:hover:not(:disabled) .menuShortcut,
+.plusMenu button:focus-visible:not(:disabled) .menuShortcut {
+  color: var(--color-text-secondary);
+  border-color: var(--color-divider-strong);
+}
+
+.plusMenu button:disabled .menuShortcut {
+  opacity: 0.65;
+}
+
+.menuChevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+  transition:
+    color 120ms var(--ease-standard),
+    transform 120ms var(--ease-standard);
+}
+
+.plusMenu button:hover:not(:disabled) .menuChevron,
+.plusMenu button:focus-visible:not(:disabled) .menuChevron {
+  color: var(--color-text-secondary);
+  transform: translateX(1px);
+}
+
+.plusMenu button:disabled .menuChevron {
+  opacity: 0.6;
 }
 
 .savedPromptPicker {
@@ -1079,29 +1252,38 @@
 }
 
 .savedPromptPicker > header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-3);
-}
-
-.savedPromptPicker > header > div {
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 12px 12px 10px;
 }
 
-.savedPromptPicker > header strong {
-  font-size: 14px;
-  font-weight: 650;
+.savedPromptHeading {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
 }
 
-.savedPromptPicker > header small {
+.savedPromptHeading strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.savedPromptHeading small {
+  overflow: hidden;
   color: var(--color-text-tertiary);
   font-size: 11px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.savedPromptPicker > header button {
+.savedPromptHeaderButton {
   display: grid;
   width: 28px;
   height: 28px;
@@ -1112,24 +1294,41 @@
   color: var(--color-text-secondary);
   background: transparent;
   font: inherit;
-  font-size: 20px;
   cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-standard),
+    color 120ms var(--ease-standard);
 }
 
-.savedPromptPicker > header button:hover {
+.savedPromptHeaderButton:hover {
+  color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.savedPromptHeaderButton:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--color-divider-strong);
 }
 
 .savedPromptPicker > input {
   min-height: 36px;
   padding: 0 var(--space-3);
-  margin: 0 var(--space-3) var(--space-2);
-  border: 1px solid var(--color-divider-strong);
+  margin: 0 12px 8px;
+  border: 1px solid var(--color-divider-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
-  background: var(--color-content-bg);
+  background: var(--color-fill-subtle);
   font: inherit;
   font-size: 12px;
+  transition:
+    border-color 120ms var(--ease-standard),
+    background-color 120ms var(--ease-standard);
+}
+
+.savedPromptPicker > input:focus-visible {
+  border-color: var(--color-divider-strong);
+  background: var(--color-content-bg);
 }
 
 .savedPromptItems {
@@ -1350,6 +1549,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .addButton,
+  .addButton svg,
+  .shellExitButton,
+  .plusMenu button,
+  .menuIconBadge,
+  .menuShortcut,
+  .menuChevron,
+  .savedPromptHeaderButton,
   .savedPromptActionTooltip {
     transition: none;
   }
@@ -1361,5 +1568,22 @@
   .plusMenu,
   .savedPromptPicker {
     animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .plusMenu,
+  .savedPromptPicker {
+    border-color: var(--color-divider-strong);
+  }
+
+  .menuIconBadge,
+  .menuShortcut {
+    background: var(--color-surface-low);
+  }
+
+  .shellExitButton {
+    border-color: var(--color-status-warning);
+    background: var(--color-surface-low);
   }
 }

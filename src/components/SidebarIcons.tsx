@@ -296,6 +296,24 @@ export function ChevronDownIcon({ size = 14 }: { readonly size?: number }) {
   );
 }
 
+export function ChevronLeftIcon({ size = 14 }: { readonly size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height={size}
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+      viewBox="0 0 24 24"
+      width={size}
+    >
+      <path d="m15 6-6 6 6 6" />
+    </svg>
+  );
+}
+
 export function ChevronRightIcon({ size = 14 }: { readonly size?: number }) {
   return (
     <svg

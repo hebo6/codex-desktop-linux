@@ -1009,20 +1009,150 @@ describe("Composer", () => {
     expect(openPicker).toHaveBeenCalledTimes(1);
   });
 
-  it("从添加菜单进入 Shell 模式并直接执行命令", async () => {
+  it("添加内容菜单按三组五项展示并支持引用与技能触发", async () => {
+    const user = userEvent.setup();
+    const onLoadSkills = vi.fn(async () => undefined);
+    const onSearchFiles = vi.fn(async () => [
+      {
+        root: "/workspace/project",
+        path: "src/App.tsx",
+        file_name: "App.tsx",
+        score: 100,
+        indices: null,
+        match_type: "file" as const,
+      },
+    ]);
+    renderComposer({
+      onLoadSkills,
+      onSearchFiles,
+      skills: [
+        {
+          name: "review",
+          description: "审查代码",
+          path: "/skills/review/SKILL.md",
+          scope: "user",
+          enabled: true,
+        },
+      ],
+    });
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
+    const addButton = screen.getByRole("button", { name: "添加内容" });
+
+    await user.click(addButton);
+    expect(addButton).toHaveAttribute("data-open", "true");
+    const menu = screen.getByRole("menu", { name: "添加内容" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((item) => item.querySelector("strong")?.textContent)).toEqual([
+      "添加图片",
+      "引用",
+      "技能",
+      "常用提示词",
+      "服务端 Shell",
+    ]);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("选择本地图片");
+    expect(items[1]).toHaveTextContent("提及文件、应用或插件");
+    expect(items[2]).toHaveTextContent("调用项目或全局技能");
+    expect(items[3]).toHaveTextContent("选择并立即发送");
+    expect(items[4]).toHaveTextContent("在当前服务器无沙箱执行");
+
+    await user.click(items[2]);
+    expect(editor).toHaveValue("$");
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(onLoadSkills).toHaveBeenCalledWith(false);
+    expect(await screen.findByRole("option", { name: /\$review/u })).toBeVisible();
+
+    await user.click(screen.getByRole("option", { name: /\$review/u }));
+    expect(screen.getByLabelText("结构化输入")).toHaveTextContent("$review");
+
+    await user.type(editor, "查看代码");
+    await user.click(addButton);
+    await user.click(screen.getByRole("menuitem", { name: /技能/u }));
+    expect(editor).toHaveValue("查看代码 $");
+    expect(await screen.findByRole("option", { name: /\$review/u })).toBeVisible();
+
+    await user.clear(editor);
+    await user.type(editor, "检查");
+    await user.click(addButton);
+    await user.click(screen.getByRole("menuitem", { name: /引用/u }));
+    expect(editor).toHaveValue("检查 @");
+    await waitFor(() => expect(editor).toHaveFocus());
+    await waitFor(() => expect(onSearchFiles).toHaveBeenCalledWith(""));
+  });
+
+  it("添加内容菜单支持方向键、Home/End 跳过禁用项并由 Esc 消费事件关闭", async () => {
+    const user = userEvent.setup();
+    const outerKeyDown = vi.fn();
+    render(
+      <div onKeyDown={outerKeyDown}>
+        <Composer
+          activeTurn={false}
+          attachmentDraft={[[], vi.fn()]}
+          cwd="/workspace/project"
+          error={null}
+          initialText="已有草稿"
+          onQueue={async () => true}
+          onRunShellCommand={async () => true}
+          onSend={async () => true}
+          onStop={async () => true}
+          showProjectPicker
+          stopping={false}
+          submitting={false}
+        />
+      </div>,
+    );
+    const addButton = screen.getByRole("button", { name: "添加内容" });
+
+    await user.click(addButton);
+    const items = within(screen.getByRole("menu", { name: "添加内容" })).getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    expect(items[4]).toBeDisabled();
+
+    await user.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(items[3]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(items[3]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+
+    outerKeyDown.mockClear();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "添加内容" })).not.toBeInTheDocument();
+    expect(addButton).toHaveFocus();
+    expect(outerKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("从添加菜单进入 Shell 模式、切换为退出按钮并支持退出与撤销", async () => {
     const user = userEvent.setup();
     const { onRunShellCommand, onSend } = renderComposer();
     const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
 
     await user.click(screen.getByRole("button", { name: "添加内容" }));
-    await user.click(screen.getByRole("menuitem", { name: /执行 Shell 命令/u }));
+    await user.click(screen.getByRole("menuitem", { name: /服务端 Shell/u }));
 
     expect(editor).toHaveValue("!");
     await waitFor(() => expect(editor).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "添加内容" })).not.toBeInTheDocument();
+    const exitShellButton = screen.getByRole("button", { name: "退出 Shell 模式" });
+    expect(exitShellButton).toBeVisible();
     expect(screen.getByText("将在当前服务器直接执行，不受会话权限限制")).toBeVisible();
     expect(screen.getByRole("button", { name: "执行 Shell 命令" })).toBeDisabled();
 
     await user.type(editor, "git status --short");
+    await user.click(exitShellButton);
+    expect(editor).toHaveValue("git status --short");
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "退出 Shell 模式" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加内容" })).toBeVisible();
+
+    await user.keyboard("{Control>}z{/Control}");
+    expect(editor).toHaveValue("!git status --short");
+    expect(screen.getByRole("button", { name: "退出 Shell 模式" })).toBeVisible();
+
     await user.click(screen.getByRole("button", { name: "执行 Shell 命令" }));
 
     await waitFor(() => expect(onRunShellCommand).toHaveBeenCalledWith(
@@ -1031,6 +1161,7 @@ describe("Composer", () => {
     ));
     expect(onSend).not.toHaveBeenCalled();
     await waitFor(() => expect(editor).toHaveValue(""));
+    expect(screen.getByRole("button", { name: "添加内容" })).toBeVisible();
   });
 
   it("已有草稿时不允许菜单将普通输入转换为 Shell 命令", async () => {
@@ -1040,11 +1171,52 @@ describe("Composer", () => {
     await user.type(editor, "解释当前修改");
     await user.click(screen.getByRole("button", { name: "添加内容" }));
 
-    const shellMenuItem = screen.getByRole("menuitem", { name: /执行 Shell 命令/u });
+    const shellMenuItem = screen.getByRole("menuitem", { name: /服务端 Shell/u });
     expect(shellMenuItem).toBeDisabled();
-    expect(shellMenuItem).toHaveTextContent("请先清空当前输入");
+    expect(shellMenuItem).toHaveTextContent("请先清空当前输入与附件");
     await user.click(shellMenuItem);
     expect(editor).toHaveValue("解释当前修改");
+  });
+
+  it("常用提示词浮层支持返回添加菜单且 Esc 阻止冒泡", async () => {
+    const user = userEvent.setup();
+    const outerKeyDown = vi.fn();
+    render(
+      <div onKeyDown={outerKeyDown}>
+        <Composer
+          activeTurn={false}
+          attachmentDraft={[[], vi.fn()]}
+          cwd="/workspace/project"
+          error={null}
+          onQueue={async () => true}
+          onRunShellCommand={async () => true}
+          onSend={async () => true}
+          onStop={async () => true}
+          savedPromptStore={savedPromptStore()}
+          showProjectPicker
+          stopping={false}
+          submitting={false}
+        />
+      </div>,
+    );
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
+
+    await user.click(screen.getByRole("button", { name: "添加内容" }));
+    await user.click(screen.getByRole("menuitem", { name: /常用提示词/u }));
+    expect(screen.getByRole("dialog", { name: "选择常用提示词" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "返回添加菜单" }));
+    expect(screen.queryByRole("dialog", { name: "选择常用提示词" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menu", { name: "添加内容" })).toBeVisible();
+
+    await user.click(screen.getByRole("menuitem", { name: /常用提示词/u }));
+    expect(screen.getByRole("dialog", { name: "选择常用提示词" })).toBeVisible();
+
+    outerKeyDown.mockClear();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "选择常用提示词" })).not.toBeInTheDocument();
+    expect(outerKeyDown).not.toHaveBeenCalled();
+    await waitFor(() => expect(editor).toHaveFocus());
   });
 
   it("只有原始文本首字符为感叹号时才执行 Shell 命令", async () => {
