@@ -460,6 +460,13 @@ function renderSidebarThreadScenario(
   };
 }
 
+async function openSidebarComposer(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
+  // 新任务页也有输入框，需等目标会话恢复后再输入草稿
+  await screen.findByRole("region", { name: "会话消息" });
+  return screen.getByRole("textbox", { name: "任务输入" });
+}
+
 describe("App", () => {
   it("回答内嵌图片点击后打开统一预览器", async () => {
     const dataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
@@ -470,7 +477,7 @@ describe("App", () => {
     try {
       const { emitNotification, requests } = renderSidebarThreadScenario();
       fireEvent.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
-      await screen.findByRole("textbox", { name: "任务输入" });
+      await screen.findByRole("region", { name: "会话消息" });
       act(() => emitNotification({ method: "turn/started", params: {
         threadId: SIDEBAR_THREAD.id,
         turn: {
@@ -552,8 +559,7 @@ describe("App", () => {
   it("异步提问在消息内发送原文并保留草稿，新用户消息隐藏入口但历史选项可复用", async () => {
     const user = userEvent.setup();
     const { emitNotification, requests } = renderSidebarThreadScenario();
-    await user.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
-    const composer = await screen.findByRole("textbox", { name: "任务输入" });
+    const composer = await openSidebarComposer(user);
     await user.type(composer, "保留这份草稿");
     const question = {
       id: "async-question-1",
@@ -799,8 +805,7 @@ describe("App", () => {
   it.each(["点击", "Alt+L"])("%s 打开限额后 Esc 只关闭浮层，长按不停止生成，再次按下才停止", async (openWith) => {
     const user = userEvent.setup();
     const { emitNotification, requests } = renderSidebarThreadScenario();
-    await user.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
-    const composer = await screen.findByRole("textbox", { name: "任务输入" });
+    const composer = await openSidebarComposer(user);
     act(() => emitNotification({
       method: "turn/started",
       params: {
@@ -948,8 +953,7 @@ describe("App", () => {
   it("专注模式保留 Markdown 预览，Ctrl+L 仍能唤出编辑入口", async () => {
     const user = userEvent.setup();
     renderSidebarThreadScenario();
-    await user.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
-    const composer = await screen.findByRole("textbox", { name: "任务输入" });
+    const composer = await openSidebarComposer(user);
     await user.type(composer, "保留预览内容");
     await user.click(screen.getByRole("button", { name: "预览 Markdown" }));
     await user.keyboard("{Control>}{Shift>}f{/Shift}{/Control}{Control>}l{/Control}");
