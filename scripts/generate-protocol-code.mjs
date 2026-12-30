@@ -353,6 +353,18 @@ const schemaDeclarations = [
     schemaPath: "v2/ThreadGoalGetResponse.json",
     validatorName: "validateThreadGoalGetResponse",
   },
+  { typeName: "ThreadGoalSetParams", schemaPath: "v2/ThreadGoalSetParams.json" },
+  {
+    typeName: "ThreadGoalSetResponse",
+    schemaPath: "v2/ThreadGoalSetResponse.json",
+    validatorName: "validateThreadGoalSetResponse",
+  },
+  { typeName: "ThreadGoalClearParams", schemaPath: "v2/ThreadGoalClearParams.json" },
+  {
+    typeName: "ThreadGoalClearResponse",
+    schemaPath: "v2/ThreadGoalClearResponse.json",
+    validatorName: "validateThreadGoalClearResponse",
+  },
   { typeName: "ProjectListParams", schemaPath: "v2/ProjectListParams.json" },
   {
     typeName: "ProjectListResponse",

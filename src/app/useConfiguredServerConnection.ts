@@ -711,7 +711,7 @@ function defaultConfiguredServerSessionFactory(
     serverEvents: session.events,
     refreshProjects: () => eventSync.refreshProjects(),
     threadClient: new AppServerThreadClient(session, eventSync.restoreThread),
-    conversationClient: new AppServerConversationClient(session),
+    conversationClient: new AppServerConversationClient(session, (threadId) => eventSync.refreshGoal(threadId)),
     capabilityClient: new AppServerCapabilityClient(session),
     fileClient: new AppServerFileClient(session),
     interactionClient,

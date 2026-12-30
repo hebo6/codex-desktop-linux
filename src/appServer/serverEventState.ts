@@ -176,13 +176,19 @@ export interface ServerProjects {
   readonly error?: string;
 }
 
+export interface ServerGoalState {
+  readonly goal: ThreadGoal | null;
+  readonly stale: boolean;
+  readonly pending?: "save" | "clear";
+}
+
 export interface ServerEventSnapshot {
   readonly connected: boolean;
   readonly deletedThreadIds: readonly string[];
   readonly records: readonly ServerEventRecord[];
   readonly droppedRecords: number;
   readonly tokenUsageByThread: Readonly<Record<string, { readonly threadId: string; readonly turnId: string; readonly tokenUsage: ThreadTokenUsage; readonly stale: boolean }>>;
-  readonly goalsByThread: Readonly<Record<string, { readonly goal: ThreadGoal | null; readonly stale: boolean }>>;
+  readonly goalsByThread: Readonly<Record<string, ServerGoalState>>;
   readonly goalVersionsByThread: Readonly<Record<string, number>>;
   readonly diffsByTurn: Readonly<Record<string, { readonly threadId: string; readonly turnId: string; readonly diff: string; readonly truncated: boolean; readonly stale: boolean }>>;
   readonly queueVersionsByThread: Readonly<Record<string, number>>;
@@ -603,14 +609,46 @@ export class ServerEventStore {
     this.updateRecord(keyOf("queue", threadId), { status: "failed", detail: `队列刷新失败：${error}` });
     this.publish();
   }
+  // 目标写入跟随连接而非浮层，重开浮层时不能重复提交或被先前的查询覆盖
+  beginGoalMutation(threadId: string, pending: "save" | "clear"): number | null {
+    const entry = this.snapshot.goalsByThread[threadId];
+    if (!this.canHydrateThread(threadId) || !entry || entry.stale || entry.pending) return null;
+    const version = (this.snapshot.goalVersionsByThread[threadId] ?? 0) + 1;
+    this.patch({
+      goalVersionsByThread: versionEntry(this.snapshot.goalVersionsByThread, threadId, version),
+      goalsByThread: put(this.snapshot.goalsByThread, threadId, { ...entry, pending }),
+    });
+    this.publish();
+    return version;
+  }
+  finishGoalMutation(threadId: string, version: number, goal: ThreadGoal | null | undefined): boolean {
+    const entry = this.snapshot.goalsByThread[threadId];
+    if (!entry?.pending || this.snapshot.goalVersionsByThread[threadId] !== version) return false;
+    this.patch({
+      goalVersionsByThread: versionEntry(this.snapshot.goalVersionsByThread, threadId, version + 1),
+      goalsByThread: put(this.snapshot.goalsByThread, threadId, {
+        goal: goal === undefined ? entry.goal : goal, stale: goal === undefined,
+      }),
+    });
+    this.publish();
+    return true;
+  }
+  private canHydrateGoal(threadId: string, version: number): boolean {
+    return this.canHydrateThread(threadId) && !this.snapshot.goalsByThread[threadId]?.pending
+      && (this.snapshot.goalVersionsByThread[threadId] ?? 0) === version;
+  }
   hydrateGoal(threadId: string, version: number, goal: ThreadGoal | null): boolean {
-    if (!this.canHydrateThread(threadId) || (this.snapshot.goalVersionsByThread[threadId] ?? 0) !== version) return false;
-    this.patch({ goalsByThread: put(this.snapshot.goalsByThread, threadId, { goal, stale: false }) });
+    if (!this.canHydrateGoal(threadId, version)) return false;
+    const id = keyOf("goal", threadId);
+    this.patch({
+      goalsByThread: put(this.snapshot.goalsByThread, threadId, { goal, stale: false }),
+      records: this.snapshot.records.filter((entry) => entry.id !== id || entry.status !== "failed"),
+    });
     this.publish();
     return true;
   }
   failGoal(threadId: string, version: number, error: string): void {
-    if (!this.canHydrateThread(threadId) || (this.snapshot.goalVersionsByThread[threadId] ?? 0) !== version) return;
+    if (!this.canHydrateGoal(threadId, version)) return;
     this.patch({ goalsByThread: put(this.snapshot.goalsByThread, threadId, { goal: this.snapshot.goalsByThread[threadId]?.goal ?? null, stale: true }) });
     this.record({ method: "thread/goal/cleared", params: { threadId } }, "目标刷新失败", error, "failed", keyOf("goal", threadId), threadId);
     this.publish();
@@ -700,7 +738,7 @@ export class ServerEventStore {
       projectsSnapshot: { ...this.snapshot.projectsSnapshot, status: "unknown" },
       records: this.snapshot.records.map((entry) => entry.status === "running" ? { ...entry, status: "unknown", detail: `${entry.detail}\n连接已断开，当前状态未知` } : entry),
       tokenUsageByThread: mapValues(this.snapshot.tokenUsageByThread, (entry) => ({ ...entry, stale: true })),
-      goalsByThread: mapValues(this.snapshot.goalsByThread, (entry) => ({ ...entry, stale: true })),
+      goalsByThread: mapValues(this.snapshot.goalsByThread, ({ goal }) => ({ goal, stale: true })),
       diffsByTurn: mapValues(this.snapshot.diffsByTurn, (entry) => ({ ...entry, stale: true })),
       queuesByThread: mapValues(this.snapshot.queuesByThread, (entry) => ({ ...entry, status: "unknown" })),
       queueVersionsByThread: mapValues(this.snapshot.queueVersionsByThread, (version) => version + 1),

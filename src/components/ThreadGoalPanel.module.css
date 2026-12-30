@@ -1,0 +1,236 @@
+.panel,
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.panel {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  animation: appear var(--duration-fast) var(--ease-standard);
+}
+
+.line,
+.actions,
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.line,
+.hint,
+.notice {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.line strong {
+  margin-left: auto;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--color-text-primary);
+  background: var(--color-fill-subtle);
+  font-weight: 550;
+}
+
+.status::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.status:is([data-status="blocked"], [data-status="budgetLimited"], [data-status="usageLimited"]),
+.warning {
+  color: var(--color-status-warning);
+}
+
+.status:is([data-status="paused"], [data-status="stale"]) {
+  color: var(--color-text-secondary);
+}
+
+.objective {
+  font-size: 14px;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.budget {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-divider-subtle);
+}
+
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-text-secondary);
+  transition: width var(--duration-panel) var(--ease-standard);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+  gap: var(--space-3);
+}
+
+.panel label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.panel :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  background-color: var(--color-fill-subtle);
+  font-size: 13px;
+  font-weight: 400;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.panel textarea {
+  max-height: 35vh;
+  resize: vertical;
+}
+
+.panel :is(input, select, textarea):focus-visible {
+  background-color: var(--color-fill-strong);
+}
+
+.panel input[aria-invalid="true"] {
+  color: var(--color-status-danger);
+  background-color: var(--color-danger-surface);
+}
+
+.actions {
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-divider-subtle);
+}
+
+.actions :is(.hint, .remove) {
+  margin-right: auto;
+}
+
+.notice {
+  justify-content: space-between;
+  color: var(--color-status-warning);
+}
+
+.panel button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color var(--duration-fast), background-color var(--duration-fast), opacity var(--duration-fast);
+}
+
+.panel button.remove {
+  background: transparent;
+  margin-left: -8px;
+}
+
+.panel button:is(:hover, :focus-visible):enabled {
+  color: var(--color-text-primary);
+  background: var(--color-fill-strong);
+}
+
+.panel button.primary {
+  color: var(--color-button-primary-text);
+  background: var(--color-button-primary-bg);
+}
+
+.panel button.primary:is(:hover, :focus-visible):enabled {
+  color: var(--color-button-primary-text);
+  background: var(--color-button-primary-bg);
+  opacity: 0.83;
+}
+
+.panel button.danger,
+.panel button:is(.danger, .remove):is(:hover, :focus-visible):enabled {
+  color: var(--color-status-danger);
+  background: var(--color-danger-surface);
+}
+
+.panel button.danger:is(:hover, :focus-visible):enabled {
+  opacity: 0.8;
+}
+
+.panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.spinner {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 750ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel * {
+    transition: none;
+    animation: none;
+  }
+}

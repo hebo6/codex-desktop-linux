@@ -24,6 +24,8 @@ import type {
   UserInput,
   ThreadQueueListResponse,
   ThreadGoalGetResponse,
+  ThreadGoalSetResponse,
+  ThreadGoalClearResponse,
   ProjectListResponse,
   CommandExecResponse,
   ThreadSettingsUpdateResponse,
@@ -74,6 +76,8 @@ import {
   validateUserInput as validateUserInputSchema,
   validateThreadQueueListResponse as validateThreadQueueListResponseSchema,
   validateThreadGoalGetResponse as validateThreadGoalGetResponseSchema,
+  validateThreadGoalSetResponse as validateThreadGoalSetResponseSchema,
+  validateThreadGoalClearResponse as validateThreadGoalClearResponseSchema,
   validateProjectListResponse as validateProjectListResponseSchema,
   validateCommandExecResponse as validateCommandExecResponseSchema,
   validateThreadSettingsUpdateResponse as validateThreadSettingsUpdateResponseSchema,
@@ -393,6 +397,14 @@ export function validateThreadQueueListResponse(value: unknown): ProtocolValidat
 
 export function validateThreadGoalGetResponse(value: unknown): ProtocolValidationResult<ThreadGoalGetResponse> {
   return validateWithSchema(value, validateThreadGoalGetResponseSchema, "invalid_params", "params", "thread/goal/get 响应校验失败");
+}
+
+export function validateThreadGoalSetResponse(value: unknown): ProtocolValidationResult<ThreadGoalSetResponse> {
+  return validateWithSchema(value, validateThreadGoalSetResponseSchema, "invalid_params", "params", "thread/goal/set 响应校验失败");
+}
+
+export function validateThreadGoalClearResponse(value: unknown): ProtocolValidationResult<ThreadGoalClearResponse> {
+  return validateWithSchema(value, validateThreadGoalClearResponseSchema, "invalid_params", "params", "thread/goal/clear 响应校验失败");
 }
 
 export function validateProjectListResponse(value: unknown): ProtocolValidationResult<ProjectListResponse> {

@@ -8,6 +8,10 @@ import type {
   ThreadQueueAddResponse,
   ThreadQueueDeleteParams,
   ThreadQueueDeleteResponse,
+  ThreadGoalClearParams,
+  ThreadGoalClearResponse,
+  ThreadGoalSetParams,
+  ThreadGoalSetResponse,
   ThreadSettingsUpdateParams,
   ThreadSettingsUpdateResponse,
   ThreadBackgroundTerminalsListParams,
@@ -33,6 +37,8 @@ import {
   validateThreadStartResponse,
   validateThreadQueueAddResponse,
   validateThreadQueueDeleteResponse,
+  validateThreadGoalClearResponse,
+  validateThreadGoalSetResponse,
   validateThreadSettingsUpdateResponse,
   validateThreadBackgroundTerminalsListResponse,
   validateThreadBackgroundTerminalsTerminateResponse,
@@ -69,6 +75,12 @@ export interface QueueClient {
     threadId: string,
     queuedSubmissionId: string,
   ): RequestHandle<ThreadQueueDeleteResponse>;
+}
+
+export interface GoalInput {
+  readonly objective: string;
+  readonly status: NonNullable<ThreadGoalSetParams["status"]>;
+  readonly tokenBudget: number | null;
 }
 
 export interface ConversationClient extends QueueClient {
@@ -111,7 +123,28 @@ export interface BackgroundTerminalClient {
 
 export class AppServerConversationClient
   implements ConversationClient, BackgroundTerminalClient {
-  constructor(private readonly session: ConversationSession) {}
+  constructor(
+    private readonly session: ConversationSession,
+    readonly refreshGoal?: (threadId: string) => Promise<void>,
+  ) {}
+
+  setGoal(threadId: string, input: GoalInput): RequestHandle<ThreadGoalSetResponse> {
+    const params: ThreadGoalSetParams = { ...input, threadId, origin: "user" };
+    return this.session.sendRequest({
+      method: "thread/goal/set",
+      params,
+      validateResult: validateThreadGoalSetResponse,
+    });
+  }
+
+  clearGoal(threadId: string): RequestHandle<ThreadGoalClearResponse> {
+    const params: ThreadGoalClearParams = { threadId, origin: "user" };
+    return this.session.sendRequest({
+      method: "thread/goal/clear",
+      params,
+      validateResult: validateThreadGoalClearResponse,
+    });
+  }
 
   startThread(params: ThreadStartParams = {}): RequestHandle<ThreadStartResponse> {
     return this.session.sendRequest({

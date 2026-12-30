@@ -31,7 +31,9 @@ import type {
   ThreadCompactStartResponse,
   ThreadDeleteResponse,
   ThreadForkResponse,
+  ThreadGoalClearResponse,
   ThreadGoalGetResponse,
+  ThreadGoalSetResponse,
   ThreadImageReadResponse,
   ThreadItemsListResponse,
   ThreadListResponse,
@@ -102,6 +104,8 @@ export const validateThreadShellCommandResponse: StandaloneValidateFunction<Thre
 export const validateThreadSectionMoveResponse: StandaloneValidateFunction<ThreadSectionMoveResponse>;
 export const validateThreadQueueListResponse: StandaloneValidateFunction<ThreadQueueListResponse>;
 export const validateThreadGoalGetResponse: StandaloneValidateFunction<ThreadGoalGetResponse>;
+export const validateThreadGoalSetResponse: StandaloneValidateFunction<ThreadGoalSetResponse>;
+export const validateThreadGoalClearResponse: StandaloneValidateFunction<ThreadGoalClearResponse>;
 export const validateProjectListResponse: StandaloneValidateFunction<ProjectListResponse>;
 export const validateCommandExecResponse: StandaloneValidateFunction<CommandExecResponse>;
 export const validateThreadQueueDeleteResponse: StandaloneValidateFunction<ThreadQueueDeleteResponse>;

@@ -25,6 +25,22 @@ class RecordingSession {
 }
 
 describe("AppServerConversationClient", () => {
+  it("标记目标变更由用户发起并校验服务端快照与清除结果", () => {
+    const session = new RecordingSession();
+    const client = new AppServerConversationClient(session);
+    const input = { objective: "测试", status: "active" as const, tokenBudget: null };
+    client.setGoal("t", input);
+    client.clearGoal("t");
+    const [save, clear] = session.requests;
+    expect(save).toMatchObject({ method: "thread/goal/set", params: { ...input, threadId: "t", origin: "user" } });
+    expect(clear).toMatchObject({ method: "thread/goal/clear", params: { threadId: "t", origin: "user" } });
+    const goal = { ...input, createdAt: 1, updatedAt: 2, tokensUsed: 10, timeUsedSeconds: 2, threadId: "t" };
+    expect(save!.validateResult({ goal }).ok).toBe(true);
+    expect(save!.validateResult({ goal: { ...goal, status: "invalid" } }).ok).toBe(false);
+    expect(clear!.validateResult({ cleared: true }).ok).toBe(true);
+    expect(clear!.validateResult({ cleared: "yes" }).ok).toBe(false);
+  });
+
   it("映射 thread 和 turn 生命周期请求", () => {
     const session = new RecordingSession();
     const client = new AppServerConversationClient(session);
