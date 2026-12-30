@@ -1,8 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  clearDiagnosticEvents,
+  readDiagnosticEvents,
+} from "../diagnostics/diagnosticEvents";
 import { ApplicationShortcuts } from "./ApplicationShortcuts";
 
 const appWindow = getCurrentWindow();
@@ -11,6 +15,7 @@ const setFullscreen = vi.mocked(appWindow.setFullscreen);
 
 describe("ApplicationShortcuts", () => {
   beforeEach(() => {
+    clearDiagnosticEvents();
     vi.mocked(invoke).mockClear();
     vi.mocked(getCurrentWindow().close).mockClear();
     isFullscreen.mockReset().mockResolvedValue(false);
@@ -67,7 +72,6 @@ describe("ApplicationShortcuts", () => {
     setFullscreen.mockImplementationOnce(() => new Promise<void>((_, reject) => {
       rejectToggle = reject;
     }));
-    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<ApplicationShortcuts />);
 
     fireEvent.keyDown(window, { key: "F11" });
@@ -75,9 +79,13 @@ describe("ApplicationShortcuts", () => {
     fireEvent.keyDown(window, { key: "F11" });
     expect(isFullscreen).toHaveBeenCalledOnce();
 
-    const error = new Error("窗口操作失败");
-    rejectToggle(error);
-    await waitFor(() => expect(logError).toHaveBeenCalledWith("切换全屏失败", error));
+    await act(async () => rejectToggle(new Error("窗口操作失败")));
+    expect(readDiagnosticEvents()).toContainEqual(expect.objectContaining({
+      level: "warn",
+      component: "window_fullscreen",
+      event: "toggle_fullscreen_failed",
+      fields: { error_kind: "Error" },
+    }));
 
     fireEvent.keyDown(window, { key: "F11" });
     await waitFor(() => expect(setFullscreen).toHaveBeenCalledTimes(2));
