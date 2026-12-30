@@ -292,10 +292,18 @@ pub(super) async fn open_http_proxy_websocket(
     proxy: ValidatedHttpConnectProxy,
     authentication: HttpConnectAuthentication,
 ) -> Result<RemoteWebSocket, CommandError> {
-    open_http_proxy_websocket_with_progress(target, proxy, authentication, Arc::new(|_| {})).await
+    open_http_proxy_websocket_with_progress(
+        "test-http-proxy",
+        target,
+        proxy,
+        authentication,
+        Arc::new(|_| {}),
+    )
+    .await
 }
 
 pub(super) async fn open_http_proxy_websocket_with_progress(
+    connection_id: &str,
     target: ValidatedTarget,
     proxy: ValidatedHttpConnectProxy,
     authentication: HttpConnectAuthentication,
@@ -318,8 +326,17 @@ pub(super) async fn open_http_proxy_websocket_with_progress(
     .await
     {
         Ok(Ok(tunnel)) => tunnel,
-        Ok(Err(error)) => return Err(map_proxy_failure(error)),
-        Err(_) => return Err(proxy_error::timed_out()),
+        Ok(Err(error)) => return Err(map_proxy_failure(connection_id, error)),
+        Err(_) => {
+            tracing::warn!(
+                connection_id,
+                connection_path = "httpConnect",
+                proxy_type = "httpConnect",
+                error_category = "proxy_timed_out",
+                "HTTP CONNECT proxy tunnel timed out"
+            );
+            return Err(proxy_error::timed_out());
+        }
     };
 
     match timeout(
@@ -329,8 +346,17 @@ pub(super) async fn open_http_proxy_websocket_with_progress(
     .await
     {
         Ok(Ok(websocket)) => Ok(websocket),
-        Ok(Err(error)) => Err(connect_error(error)),
-        Err(_) => Err(CommandError::connect_timed_out()),
+        Ok(Err(error)) => Err(connect_error(connection_id, "httpConnect", error)),
+        Err(_) => {
+            tracing::warn!(
+                connection_id,
+                connection_path = "httpConnect",
+                proxy_type = "httpConnect",
+                error_category = "target_timed_out",
+                "HTTP CONNECT target WebSocket timed out"
+            );
+            Err(CommandError::connect_timed_out())
+        }
     }
 }
 
@@ -357,7 +383,7 @@ async fn open_http_proxy_websocket_with_configs(
     .await
     {
         Ok(Ok(tunnel)) => tunnel,
-        Ok(Err(error)) => return Err(map_proxy_failure(error)),
+        Ok(Err(error)) => return Err(map_proxy_failure("test-http-proxy", error)),
         Err(_) => return Err(proxy_error::timed_out()),
     };
 
@@ -370,7 +396,7 @@ async fn open_http_proxy_websocket_with_configs(
     };
     match timeout(target_timeout, target_connector).await {
         Ok(Ok(websocket)) => Ok(websocket),
-        Ok(Err(error)) => Err(connect_error(error)),
+        Ok(Err(error)) => Err(connect_error("test-http-proxy", "httpConnect", error)),
         Err(_) => Err(CommandError::connect_timed_out()),
     }
 }
@@ -618,20 +644,40 @@ enum ProxyConnectFailure {
     Upgrade,
 }
 
-fn map_proxy_failure(error: ProxyConnectFailure) -> CommandError {
-    match error {
-        ProxyConnectFailure::Network => proxy_error::network_failed(),
-        ProxyConnectFailure::TlsConfiguration => CommandError::tls_configuration_failed(),
-        ProxyConnectFailure::Tls => proxy_error::tls_failed(),
+fn map_proxy_failure(connection_id: &str, error: ProxyConnectFailure) -> CommandError {
+    let (error_category, http_status, mapped) = match error {
+        ProxyConnectFailure::Network => ("network", None, proxy_error::network_failed()),
+        ProxyConnectFailure::TlsConfiguration => (
+            "tls_configuration",
+            None,
+            CommandError::tls_configuration_failed(),
+        ),
+        ProxyConnectFailure::Tls => ("proxy_tls", None, proxy_error::tls_failed()),
         ProxyConnectFailure::InvalidTargetAuthority | ProxyConnectFailure::InvalidRequest => {
-            proxy_error::invalid_request()
+            ("invalid_request", None, proxy_error::invalid_request())
         }
-        ProxyConnectFailure::Protocol | ProxyConnectFailure::Upgrade => {
-            proxy_error::protocol_failed()
-        }
-        ProxyConnectFailure::AuthenticationRequired => proxy_error::authentication_failed(),
-        ProxyConnectFailure::Rejected(status_code) => proxy_error::rejected(status_code),
-    }
+        ProxyConnectFailure::Protocol => ("protocol", None, proxy_error::protocol_failed()),
+        ProxyConnectFailure::Upgrade => ("upgrade_failed", None, proxy_error::protocol_failed()),
+        ProxyConnectFailure::AuthenticationRequired => (
+            "authentication_required",
+            Some(407),
+            proxy_error::authentication_failed(),
+        ),
+        ProxyConnectFailure::Rejected(status_code) => (
+            "proxy_rejected",
+            Some(status_code),
+            proxy_error::rejected(status_code),
+        ),
+    };
+    tracing::warn!(
+        connection_id,
+        connection_path = "httpConnect",
+        proxy_type = "httpConnect",
+        error_category,
+        http_status,
+        "HTTP CONNECT proxy tunnel failed"
+    );
+    mapped
 }
 
 mod proxy_error {
@@ -1078,6 +1124,7 @@ mod tests {
         let stages = Arc::new(Mutex::new(Vec::new()));
         let captured_stages = Arc::clone(&stages);
         let mut websocket = open_http_proxy_websocket_with_progress(
+            "test-http-progress",
             target,
             proxy,
             HttpConnectAuthentication::Bearer {

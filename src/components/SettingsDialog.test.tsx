@@ -1,9 +1,18 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProxyId, ProxyProfile, ServerId, ServerProfile } from "../configuration";
+import {
+  clearDiagnosticEvents,
+  readDiagnosticEvents,
+  recordDiagnosticEvent,
+} from "../diagnostics/diagnosticEvents";
 import { DEFAULT_APP_PREFERENCES, type PreferencesStore } from "../transport/preferences";
 import { SettingsDialog } from "./SettingsDialog";
+
+afterEach(() => {
+  clearDiagnosticEvents();
+});
 
 function renderSettings(overrides: Partial<Parameters<typeof SettingsDialog>[0]> = {}) {
   const store: PreferencesStore = {
@@ -20,6 +29,7 @@ function renderSettings(overrides: Partial<Parameters<typeof SettingsDialog>[0]>
       webviewVersion: "2.48.1",
       sessionType: "wayland",
       desktop: "GNOME",
+      recentEvents: [],
     })),
   };
   const props: Parameters<typeof SettingsDialog>[0] = {
@@ -213,5 +223,75 @@ describe("SettingsDialog", () => {
     expect(screen.getByText(/当前阶段 建立隧道/u)).toBeVisible();
     expect(screen.getByText(/最近错误 代理认证失败/u)).toBeVisible();
     expect(screen.getByText(/会话恢复耗时 当前进程暂无记录/u)).toBeVisible();
+    expect(screen.getByText(/近期异常事件（脱敏） 当前进程暂无异常记录/u)).toBeVisible();
+  });
+
+  it("合并展示前后端近期异常事件、协议诊断计数，并在重新切入与清理日志时同步刷新", async () => {
+    let readCount = 0;
+    const store: PreferencesStore = {
+      load: vi.fn(async () => DEFAULT_APP_PREFERENCES),
+      save: vi.fn(async (value) => value),
+      clearApplicationLogs: vi.fn(async () => undefined),
+      clearTemporaryFiles: vi.fn(async () => undefined),
+      clearAllLocalData: vi.fn(async () => undefined),
+      readDiagnostics: vi.fn(async () => {
+        readCount += 1;
+        return {
+          clientVersion: "0.1.0",
+          protocolBaseline: "abc123",
+          operatingSystem: "linux",
+          architecture: "x86_64",
+          webviewVersion: "2.48.1",
+          sessionType: "wayland",
+          desktop: "GNOME",
+          recentEvents: readCount === 1
+            ? [
+                {
+                  timestampMs: 1_700_000_000_100,
+                  level: "warn" as const,
+                  component: "connection::socks5",
+                  event: "socks5_proxy_tunnel_failed",
+                  fields: { connection_id: "conn-1", error_category: "authentication_failed" },
+                },
+              ]
+            : [],
+        };
+      }),
+    };
+
+    recordDiagnosticEvent({
+      level: "error",
+      component: "rpc_router",
+      event: "invalid_response_result",
+      fields: { method: "thread/resume", validation_code: "schema_mismatch" },
+      timestampMs: 1_700_000_000_200,
+    });
+
+    renderSettings({
+      initialSection: "diagnostics",
+      preferencesStore: store,
+      readProtocolDiagnosticCounts: () => ({
+        unknownNotifications: 2,
+        unknownServerRequests: 0,
+        staleResponses: 1,
+        unknownResponses: 0,
+      }),
+    });
+
+    await waitFor(() => expect(store.readDiagnostics).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/协议诊断计数 · 未知通知 2 · 未知服务端请求 0 · 过期响应 1 · 未知响应 0/u)).toBeVisible();
+    expect(screen.getByText(/近期异常事件（脱敏） 共 2 条/u)).toBeVisible();
+    expect(screen.getByText(/rpc_router\.invalid_response_result/u)).toBeVisible();
+    expect(screen.getByText(/connection::socks5\.socks5_proxy_tunnel_failed/u)).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "数据与隐私" }));
+    fireEvent.click(screen.getByRole("button", { name: "清理日志" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认清理日志" }));
+    await waitFor(() => expect(store.clearApplicationLogs).toHaveBeenCalledTimes(1));
+    expect(readDiagnosticEvents()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "诊断" }));
+    await waitFor(() => expect(store.readDiagnostics).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(/近期异常事件（脱敏） 当前进程暂无异常记录/u)).toBeVisible();
   });
 });

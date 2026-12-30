@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter as _, Manager as _, Runtime, State, WebviewWindow};
 use url::Url;
 
-use crate::{configuration::ServerId, windows::MAIN_WINDOW_LABEL};
+use crate::{configuration::ServerId, diagnostics, windows::MAIN_WINDOW_LABEL};
 
 const DEEP_LINK_SCHEME: &str = "codex-desktop";
 const DEEP_LINK_EVENT: &str = "deep-link-target-pending";
@@ -46,7 +46,10 @@ impl DeepLinkState {
             return;
         };
         if let Err(error) = window.emit(DEEP_LINK_EVENT, ()) {
-            tracing::warn!(%error, "failed to notify the main window about a deep link");
+            tracing::warn!(
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to notify the main window about a deep link"
+            );
         }
     }
 

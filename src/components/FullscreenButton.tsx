@@ -1,6 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  classifyUnknownError,
+  recordDiagnosticEvent,
+} from "../diagnostics/diagnosticEvents";
 import { toggleWindowFullscreen } from "../transport/windowFullscreen";
 
 export function FullscreenButton({ className }: { readonly className?: string | undefined }) {
@@ -13,7 +17,12 @@ export function FullscreenButton({ className }: { readonly className?: string | 
       const value = await getCurrentWindow().isFullscreen();
       if (sequence === readSequence.current) setFullscreen(value);
     } catch (error) {
-      console.error("读取全屏状态失败", error);
+      recordDiagnosticEvent({
+        level: "warn",
+        component: "window_fullscreen",
+        event: "read_fullscreen_state_failed",
+        fields: classifyUnknownError(error),
+      });
     }
   }, []);
 

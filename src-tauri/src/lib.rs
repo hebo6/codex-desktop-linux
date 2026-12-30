@@ -78,12 +78,29 @@ pub fn run() {
             if payload.event() == tauri::webview::PageLoadEvent::Finished
                 && std::env::var_os(RELEASE_SMOKE_ENVIRONMENT).is_some_and(|value| value == "1")
             {
-                tracing::info!("release smoke page load completed");
+                tracing::debug!("release smoke page load completed");
                 webview.app_handle().exit(0);
             }
         })
         .setup(|app| {
             use tauri::Manager;
+
+            match app.path().app_log_dir() {
+                Ok(log_directory) => {
+                    if let Err(error) = diagnostics::configure_log_directory(log_directory) {
+                        tracing::warn!(
+                            error_category = diagnostics::io_error_kind_category(error.kind()),
+                            "failed to configure rotating application log"
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        error_category = diagnostics::tauri_error_category(&error),
+                        "failed to resolve application log directory"
+                    );
+                }
+            }
 
             let app_data_directory = app.path().app_data_dir()?;
             let database_path = app_data_directory.join("configuration.sqlite3");
@@ -157,10 +174,13 @@ pub fn run() {
                 &main_window,
                 repository.inner(),
             )) {
-                tracing::warn!(%error, "failed to restore main window geometry");
+                tracing::warn!(
+                    error_category = error.error_category(),
+                    "failed to restore main window geometry"
+                );
             }
 
-            tracing::info!(
+            tracing::debug!(
                 version = app.package_info().version.to_string(),
                 "application shell initialized"
             );
@@ -215,7 +235,7 @@ pub fn run() {
                     {
                         tracing::warn!(
                             window_label = %window_label,
-                            %error,
+                            error_code = error.code(),
                             "failed to release the destroyed window server reference"
                         );
                     }

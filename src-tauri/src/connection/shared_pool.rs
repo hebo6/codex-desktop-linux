@@ -331,6 +331,11 @@ impl ConfiguredConnectionManagerInner {
         if failed.is_empty() {
             return;
         }
+        tracing::warn!(
+            failed_count = failed.len(),
+            error_category = "status_delivery_failed",
+            "failed to deliver configured server status update"
+        );
         let mut state = self.state();
         for (window_label, generation) in failed {
             if state
@@ -429,6 +434,12 @@ impl ConfiguredConnectionManagerInner {
             entry
         };
         if let Some(entry) = entry {
+            tracing::warn!(
+                connection_id = entry.connection_id.as_str(),
+                connection_path = entry.metadata.connection_path.as_str(),
+                error_category = "shared_start_failed",
+                "shared physical connection failed to start"
+            );
             entry.lifecycle.cancel();
             self.notify_status_subscribers();
         }
@@ -674,6 +685,13 @@ impl ConfiguredConnectionManagerInner {
     }
 
     fn remove_failed_subscribers(self: &Arc<Self>, failed: Vec<ConnectionId>) {
+        if !failed.is_empty() {
+            tracing::warn!(
+                failed_count = failed.len(),
+                error_category = "event_delivery_failed",
+                "removed shared connection subscribers after event delivery failure"
+            );
+        }
         for connection_id in failed {
             let generation = self
                 .state()
@@ -918,6 +936,12 @@ impl ConfiguredConnectionManager {
         if let Some(event) = replay_event
             && events.send(event).is_err()
         {
+            tracing::warn!(
+                connection_id = reservation.connection_id.as_str(),
+                connection_path = attachment.metadata.connection_path.as_str(),
+                error_category = "event_delivery_failed",
+                "failed to deliver replayed shared connection event"
+            );
             self.inner
                 .remove_logical_if_generation(&reservation.connection_id, reservation.generation);
             return Err(SharedPoolError::EventDeliveryFailed);
@@ -1052,6 +1076,11 @@ impl ConfiguredConnectionManager {
         if let Some((channel, event, generation)) = synthetic
             && channel.send(event).is_err()
         {
+            tracing::warn!(
+                connection_id = connection_id.as_str(),
+                error_category = "event_delivery_failed",
+                "failed to deliver synthetic shared connection response"
+            );
             self.inner
                 .remove_logical_if_generation(connection_id, generation);
             return Err(SharedPoolError::EventDeliveryFailed);

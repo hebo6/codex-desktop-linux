@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{Runtime, State, WebviewWindow, ipc::Channel};
 
-use crate::windows::PROTOCOL_DEBUG_WINDOW_LABEL;
+use crate::{sensitive::looks_sensitive_payload_field, windows::PROTOCOL_DEBUG_WINDOW_LABEL};
 
 const MAX_RETAINED_ENTRIES: usize = 5_000;
 const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
@@ -509,7 +509,7 @@ fn redact_sensitive_fields(value: &mut Value) {
         }
         Value::Object(fields) => {
             for (name, value) in fields {
-                if sensitive_field_name(name) {
+                if looks_sensitive_payload_field(name) {
                     *value = Value::String(REDACTED_VALUE.to_owned());
                 } else {
                     redact_sensitive_fields(value);
@@ -536,45 +536,6 @@ fn media_data_url_summary(value: &str) -> Option<String> {
         return None;
     };
     Some(format!("[{kind}数据已省略：{} 字节]", data.len()))
-}
-
-fn sensitive_field_name(name: &str) -> bool {
-    let normalized = name
-        .bytes()
-        .filter(u8::is_ascii_alphanumeric)
-        .map(|byte| byte.to_ascii_lowercase())
-        .collect::<Vec<_>>();
-    matches!(
-        normalized.as_slice(),
-        b"accesstoken"
-            | b"refreshtoken"
-            | b"idtoken"
-            | b"apikey"
-            | b"openaiapikey"
-            | b"authorization"
-            | b"proxyauthorization"
-            | b"cookie"
-            | b"password"
-            | b"secret"
-            | b"clientsecret"
-            | b"privatekey"
-            | b"secretkey"
-            | b"signingkey"
-            | b"accesskey"
-            | b"bearertoken"
-            | b"wstoken"
-            | b"credential"
-            | b"credentials"
-            | b"jwt"
-            | b"pat"
-            | b"token"
-    ) || normalized.ends_with(b"token")
-        || normalized.ends_with(b"password")
-        || normalized.ends_with(b"passwd")
-        || normalized.ends_with(b"secret")
-        || normalized.ends_with(b"authorization")
-        || normalized.ends_with(b"cookie")
-        || normalized.ends_with(b"credential")
 }
 
 #[cfg(test)]

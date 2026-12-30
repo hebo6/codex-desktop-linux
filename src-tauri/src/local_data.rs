@@ -7,6 +7,8 @@ use std::{
 
 use tauri::{AppHandle, Manager as _};
 
+use crate::diagnostics;
+
 const TEMPORARY_DIRECTORY_NAME: &str = "codex-desktop-linux";
 
 pub(crate) fn temporary_directory() -> io::Result<PathBuf> {
@@ -40,7 +42,7 @@ pub(crate) fn clear_application_logs(app: &AppHandle) -> io::Result<()> {
         .path()
         .app_log_dir()
         .map_err(|error| io::Error::other(error.to_string()))?;
-    clear_directory_contents(&directory)
+    diagnostics::clear_logs_with(|| clear_directory_contents(&directory))
 }
 
 fn clear_directory_contents(directory: &Path) -> io::Result<()> {

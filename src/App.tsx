@@ -2697,6 +2697,7 @@ export function App({
         preferencesSaving={preferences.saving}
         preferencesStore={preferences.store}
         proxies={proxies}
+        readProtocolDiagnosticCounts={connection.readDiagnosticCounts}
         recentConnectionError={recentConnectionError}
         servers={servers}
         serverConnectionViews={serverConnectionViews}

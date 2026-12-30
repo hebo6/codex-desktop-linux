@@ -516,10 +516,11 @@ impl RemoteWebSocketConnectionManager {
         let target = request.validate()?;
         let connection_id = ConnectionId::parse(request.connection_id)
             .map_err(|_| CommandError::invalid_connection_id())?;
+        let connection_id_text = connection_id.as_str().to_owned();
         let connector = async move {
             match timeout(target.connect_timeout, open_direct_websocket(target)).await {
                 Ok(Ok(websocket)) => Ok(websocket),
-                Ok(Err(error)) => Err(connect_error(error)),
+                Ok(Err(error)) => Err(connect_error(&connection_id_text, "direct", error)),
                 Err(_) => Err(CommandError::connect_timed_out()),
             }
         };
@@ -606,6 +607,7 @@ impl RemoteWebSocketConnectionManager {
         let supervisor = SupervisedWebSocket {
             manager: Arc::downgrade(&self.inner),
             connection_id: connection_id.clone(),
+            connection_path,
             generation,
             websocket,
             outbound_receiver,
@@ -645,7 +647,7 @@ impl RemoteWebSocketConnectionManager {
             return Err(CommandError::connect_failed());
         }
 
-        tracing::info!(
+        tracing::debug!(
             connection_id = connection_id.as_str(),
             owner_window_label,
             connection_path,
@@ -667,7 +669,7 @@ impl RemoteWebSocketConnectionManager {
         validate_outbound_json(&request.json)?;
         let message_bytes = request.json.len();
 
-        let (outbound, cancellation) = {
+        let (outbound, cancellation, connection_path) = {
             let state = self.inner.state();
             let entry = state
                 .connections
@@ -680,7 +682,7 @@ impl RemoteWebSocketConnectionManager {
                 .outbound
                 .clone()
                 .ok_or_else(CommandError::not_connected)?;
-            (outbound, entry.cancellation.clone())
+            (outbound, entry.cancellation.clone(), entry.connection_path)
         };
 
         let (completion_sender, completion_receiver) = oneshot::channel();
@@ -705,6 +707,12 @@ impl RemoteWebSocketConnectionManager {
         };
         if !matches!(completion, Ok(Ok(()))) {
             cancellation.cancel();
+            tracing::warn!(
+                connection_id = connection_id.as_str(),
+                connection_path,
+                error_category = "write_failed",
+                "failed to write remote WebSocket protocol message"
+            );
             return Err(CommandError::write_failed());
         }
 
@@ -750,7 +758,7 @@ impl RemoteWebSocketConnectionManager {
         };
 
         cancellation.cancel();
-        tracing::info!(
+        tracing::debug!(
             connection_id = connection_id.as_str(),
             owner_window_label,
             "remote WebSocket disconnect requested"
@@ -774,7 +782,7 @@ impl RemoteWebSocketConnectionManager {
             cancellation.cancel();
         }
         if connection_count > 0 {
-            tracing::info!(
+            tracing::debug!(
                 owner_window_label,
                 connection_count,
                 "requested closure of remote WebSocket connections owned by destroyed window"
@@ -820,18 +828,28 @@ impl RemoteWebSocketConnectionManager {
             state.connections.clear();
             remaining_connections
         };
-        tracing::info!(
-            connection_count,
-            remaining_connections,
-            timed_out,
-            "remote WebSocket connection manager shut down"
-        );
+        if timed_out || remaining_connections > 0 {
+            tracing::warn!(
+                connection_count,
+                remaining_connections,
+                timed_out,
+                "remote WebSocket connection manager shut down with pending connections"
+            );
+        } else {
+            tracing::debug!(
+                connection_count,
+                remaining_connections,
+                timed_out,
+                "remote WebSocket connection manager shut down"
+            );
+        }
     }
 }
 
 struct SupervisedWebSocket {
     manager: Weak<RemoteWebSocketManagerInner>,
     connection_id: ConnectionId,
+    connection_path: &'static str,
     generation: u64,
     websocket: RemoteWebSocket,
     outbound_receiver: mpsc::Receiver<OutboundCommand>,
@@ -852,6 +870,16 @@ impl SupervisedWebSocket {
         if let Some(manager) = self.manager.upgrade() {
             manager.remove_if_generation(&self.connection_id, self.generation);
         }
+        if !matches!(termination.reason, TerminationReason::Requested) {
+            tracing::warn!(
+                connection_id = self.connection_id.as_str(),
+                connection_path = self.connection_path,
+                reason = ?termination.reason,
+                close_code = termination.close_code,
+                forced,
+                "remote WebSocket connection terminated abnormally"
+            );
+        }
         if self
             .event_sink
             .emit(ConnectionEvent::terminated(
@@ -864,6 +892,7 @@ impl SupervisedWebSocket {
         {
             tracing::warn!(
                 connection_id = self.connection_id.as_str(),
+                connection_path = self.connection_path,
                 "failed to deliver remote WebSocket terminal event"
             );
         }
@@ -1131,26 +1160,61 @@ pub(super) enum ConnectFailure {
     WebSocket(WebSocketError),
 }
 
-pub(super) fn connect_error(error: ConnectFailure) -> CommandError {
+pub(super) fn connect_error(
+    connection_id: &str,
+    connection_path: &str,
+    error: ConnectFailure,
+) -> CommandError {
     match error {
-        ConnectFailure::Network => CommandError::network_connect_failed(),
-        ConnectFailure::TlsConfiguration => CommandError::tls_configuration_failed(),
-        ConnectFailure::TargetTls => CommandError::target_tls_failed(),
+        ConnectFailure::Network => {
+            tracing::warn!(
+                connection_id,
+                connection_path,
+                error_category = "network",
+                "remote WebSocket network connect failed"
+            );
+            CommandError::network_connect_failed()
+        }
+        ConnectFailure::TlsConfiguration => {
+            tracing::warn!(
+                connection_id,
+                connection_path,
+                error_category = "tls_configuration",
+                "remote WebSocket TLS configuration failed"
+            );
+            CommandError::tls_configuration_failed()
+        }
+        ConnectFailure::TargetTls => {
+            tracing::warn!(
+                connection_id,
+                connection_path,
+                error_category = "target_tls",
+                "remote WebSocket target TLS handshake failed"
+            );
+            CommandError::target_tls_failed()
+        }
         ConnectFailure::WebSocket(WebSocketError::Http(response)) => {
             tracing::warn!(
-                status = response.status().as_u16(),
+                connection_id,
+                connection_path,
+                http_status = response.status().as_u16(),
+                error_category = "handshake_rejected",
                 "remote WebSocket handshake rejected"
             );
             CommandError::handshake_rejected()
         }
         ConnectFailure::WebSocket(error) => {
-            log_websocket_connect_error(&error);
+            log_websocket_connect_error(connection_id, connection_path, &error);
             CommandError::connect_failed()
         }
     }
 }
 
-fn log_websocket_connect_error(error: &WebSocketError) {
+fn log_websocket_connect_error(
+    connection_id: &str,
+    connection_path: &str,
+    error: &WebSocketError,
+) {
     let category = match error {
         WebSocketError::Io(error) => match error.kind() {
             io::ErrorKind::InvalidData => "invalidData",
@@ -1173,6 +1237,8 @@ fn log_websocket_connect_error(error: &WebSocketError) {
         WebSocketError::Http(_) => "http",
     };
     tracing::warn!(
+        connection_id,
+        connection_path,
         error_category = category,
         "remote WebSocket connection failed"
     );

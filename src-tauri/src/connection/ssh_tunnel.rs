@@ -297,10 +297,17 @@ pub(super) async fn open_ssh_tunnel_websocket(
     target: ValidatedTarget,
     tunnel: ValidatedSshTunnel,
 ) -> Result<RemoteWebSocket, CommandError> {
-    open_ssh_tunnel_websocket_with_progress(target, tunnel, Arc::new(|_| {})).await
+    open_ssh_tunnel_websocket_with_progress(
+        "test-ssh-tunnel",
+        target,
+        tunnel,
+        Arc::new(|_| {}),
+    )
+    .await
 }
 
 pub(super) async fn open_ssh_tunnel_websocket_with_progress(
+    connection_id: &str,
     target: ValidatedTarget,
     tunnel: ValidatedSshTunnel,
     progress: ConnectionProgressCallback,
@@ -308,13 +315,22 @@ pub(super) async fn open_ssh_tunnel_websocket_with_progress(
     let ssh_timeout = tunnel.connect_timeout;
     let transport = match timeout(
         ssh_timeout,
-        open_ssh_tunnel_with_progress(&target, tunnel, &progress),
+        open_ssh_tunnel_with_progress(connection_id, &target, tunnel, &progress),
     )
     .await
     {
         Ok(Ok(transport)) => transport,
-        Ok(Err(error)) => return Err(map_ssh_failure(error)),
-        Err(_) => return Err(ssh_error::timed_out()),
+        Ok(Err(error)) => return Err(map_ssh_failure(connection_id, error)),
+        Err(_) => {
+            tracing::warn!(
+                connection_id,
+                connection_path = "sshDirectTcpip",
+                proxy_type = "ssh",
+                error_category = "proxy_timed_out",
+                "SSH tunnel connection timed out"
+            );
+            return Err(ssh_error::timed_out());
+        }
     };
 
     match timeout(
@@ -324,8 +340,17 @@ pub(super) async fn open_ssh_tunnel_websocket_with_progress(
     .await
     {
         Ok(Ok(websocket)) => Ok(websocket),
-        Ok(Err(error)) => Err(connect_error(error)),
-        Err(_) => Err(CommandError::connect_timed_out()),
+        Ok(Err(error)) => Err(connect_error(connection_id, "sshDirectTcpip", error)),
+        Err(_) => {
+            tracing::warn!(
+                connection_id,
+                connection_path = "sshDirectTcpip",
+                proxy_type = "ssh",
+                error_category = "target_timed_out",
+                "SSH tunnel target WebSocket timed out"
+            );
+            Err(CommandError::connect_timed_out())
+        }
     }
 }
 
@@ -335,10 +360,11 @@ async fn open_ssh_tunnel(
     tunnel: ValidatedSshTunnel,
 ) -> Result<SshTunnelTransport, SshConnectFailure> {
     let progress: ConnectionProgressCallback = Arc::new(|_| {});
-    open_ssh_tunnel_with_progress(target, tunnel, &progress).await
+    open_ssh_tunnel_with_progress("test-ssh-tunnel", target, tunnel, &progress).await
 }
 
 async fn open_ssh_tunnel_with_progress(
+    connection_id: &str,
     target: &ValidatedTarget,
     tunnel: ValidatedSshTunnel,
     progress: &ConnectionProgressCallback,
@@ -384,6 +410,7 @@ async fn open_ssh_tunnel_with_progress(
         .map_err(map_channel_open_error)?;
     let runtime_failure = Arc::new(Mutex::new(None));
     let keep_alive = SshKeepAliveTask::spawn(
+        connection_id.to_owned(),
         session,
         keep_alive_interval,
         keep_alive_max_failures,
@@ -991,6 +1018,7 @@ struct SshKeepAliveTask {
 
 impl SshKeepAliveTask {
     fn spawn(
+        connection_id: String,
         session: client::Handle<SshClientHandler>,
         keep_alive_interval: Duration,
         keep_alive_max_failures: usize,
@@ -998,6 +1026,7 @@ impl SshKeepAliveTask {
         runtime_failure: Arc<Mutex<Option<RemoteTransportFailure>>>,
     ) -> Self {
         let task = tokio::spawn(supervise_ssh_session(
+            connection_id,
             session,
             keep_alive_interval,
             keep_alive_max_failures,
@@ -1015,6 +1044,7 @@ impl Drop for SshKeepAliveTask {
 }
 
 async fn supervise_ssh_session(
+    connection_id: String,
     mut session: client::Handle<SshClientHandler>,
     keep_alive_interval: Duration,
     keep_alive_max_failures: usize,
@@ -1033,6 +1063,13 @@ async fn supervise_ssh_session(
             result = &mut session => {
                 if let Err(error) = result {
                     if let Some(failure) = runtime_transport_failure(error) {
+                        tracing::warn!(
+                            connection_id = connection_id.as_str(),
+                            connection_path = "sshDirectTcpip",
+                            proxy_type = "ssh",
+                            error_category = "keepalive_timed_out",
+                            "SSH tunnel session keep-alive timed out"
+                        );
                         record_runtime_failure(&runtime_failure, failure);
                     }
                 }
@@ -1054,6 +1091,13 @@ async fn supervise_ssh_session(
 
         consecutive_failures = consecutive_failures.saturating_add(1);
         if consecutive_failures >= keep_alive_max_failures {
+            tracing::warn!(
+                connection_id = connection_id.as_str(),
+                connection_path = "sshDirectTcpip",
+                proxy_type = "ssh",
+                error_category = "keepalive_timed_out",
+                "SSH tunnel keep-alive timed out"
+            );
             record_runtime_failure(
                 &runtime_failure,
                 RemoteTransportFailure::SshKeepAliveTimedOut,
@@ -1174,65 +1218,104 @@ fn map_channel_open_error(error: russh::Error) -> SshConnectFailure {
     }
 }
 
-fn map_ssh_failure(error: SshConnectFailure) -> CommandError {
-    match error {
-        SshConnectFailure::Network => ssh_error::network_failed(),
-        SshConnectFailure::Handshake => ssh_error::handshake_failed(),
-        SshConnectFailure::AlgorithmNegotiation => ssh_error::algorithm_negotiation_failed(),
+fn map_ssh_failure(connection_id: &str, error: SshConnectFailure) -> CommandError {
+    let (error_category, mapped) = match error {
+        SshConnectFailure::Network => ("network", ssh_error::network_failed()),
+        SshConnectFailure::Handshake => ("handshake", ssh_error::handshake_failed()),
+        SshConnectFailure::AlgorithmNegotiation => (
+            "algorithm_negotiation",
+            ssh_error::algorithm_negotiation_failed(),
+        ),
         SshConnectFailure::HostKeyUnknown {
             host,
             port,
             received,
-        } => ssh_error::host_key_unknown(CommandErrorDetails::SshHostKeyUnknown {
-            host,
-            port,
-            received,
-        }),
+        } => (
+            "host_key_unknown",
+            ssh_error::host_key_unknown(CommandErrorDetails::SshHostKeyUnknown {
+                host,
+                port,
+                received,
+            }),
+        ),
         SshConnectFailure::HostKeyChanged {
             host,
             port,
             expected,
             received,
-        } => ssh_error::host_key_changed(CommandErrorDetails::SshHostKeyChanged {
-            host,
-            port,
-            expected,
-            received,
-        }),
-        SshConnectFailure::AgentUnavailable => ssh_error::agent_unavailable(),
-        SshConnectFailure::AgentCommunication => ssh_error::agent_communication_failed(),
-        SshConnectFailure::AgentNoMatchingKey => ssh_error::agent_no_matching_key(),
-        SshConnectFailure::AgentSigning => ssh_error::agent_signing_failed(),
-        SshConnectFailure::PrivateKeyNotFound => ssh_error::private_key_not_found(),
-        SshConnectFailure::PrivateKeyRead => ssh_error::private_key_unreadable(),
-        SshConnectFailure::PrivateKeyInvalid => ssh_error::private_key_invalid(),
-        SshConnectFailure::PrivateKeyPassphraseRequired => {
-            ssh_error::private_key_passphrase_required()
+        } => (
+            "host_key_changed",
+            ssh_error::host_key_changed(CommandErrorDetails::SshHostKeyChanged {
+                host,
+                port,
+                expected,
+                received,
+            }),
+        ),
+        SshConnectFailure::AgentUnavailable => ("agent_unavailable", ssh_error::agent_unavailable()),
+        SshConnectFailure::AgentCommunication => (
+            "agent_communication",
+            ssh_error::agent_communication_failed(),
+        ),
+        SshConnectFailure::AgentNoMatchingKey => (
+            "agent_no_matching_key",
+            ssh_error::agent_no_matching_key(),
+        ),
+        SshConnectFailure::AgentSigning => ("agent_signing", ssh_error::agent_signing_failed()),
+        SshConnectFailure::PrivateKeyNotFound => {
+            ("private_key_not_found", ssh_error::private_key_not_found())
         }
+        SshConnectFailure::PrivateKeyRead => {
+            ("private_key_unreadable", ssh_error::private_key_unreadable())
+        }
+        SshConnectFailure::PrivateKeyInvalid => {
+            ("private_key_invalid", ssh_error::private_key_invalid())
+        }
+        SshConnectFailure::PrivateKeyPassphraseRequired => (
+            "private_key_passphrase_required",
+            ssh_error::private_key_passphrase_required(),
+        ),
         SshConnectFailure::AuthenticationProtocol(error) => {
-            let _category = match error {
-                russh::Error::KeepaliveTimeout => "keepaliveTimeout",
-                russh::Error::Disconnect | russh::Error::HUP => "disconnected",
-                russh::Error::SendError | russh::Error::RecvError => "channelClosed",
-                _ => "protocol",
+            let category = match error {
+                russh::Error::KeepaliveTimeout => "auth_keepalive_timeout",
+                russh::Error::Disconnect | russh::Error::HUP => "auth_disconnected",
+                russh::Error::SendError | russh::Error::RecvError => "auth_channel_closed",
+                _ => "auth_protocol",
             };
-            tracing::warn!(
-                error_category = _category,
-                "SSH authentication protocol failed"
-            );
-            ssh_error::authentication_protocol_failed()
+            (category, ssh_error::authentication_protocol_failed())
         }
-        SshConnectFailure::AuthenticationRejected => ssh_error::authentication_rejected(),
-        SshConnectFailure::AdditionalAuthenticationRequired => {
-            ssh_error::additional_authentication_required()
+        SshConnectFailure::AuthenticationRejected => (
+            "authentication_rejected",
+            ssh_error::authentication_rejected(),
+        ),
+        SshConnectFailure::AdditionalAuthenticationRequired => (
+            "additional_authentication_required",
+            ssh_error::additional_authentication_required(),
+        ),
+        SshConnectFailure::RsaSha2Unsupported => {
+            ("rsa_sha2_unsupported", ssh_error::rsa_sha2_unsupported())
         }
-        SshConnectFailure::RsaSha2Unsupported => ssh_error::rsa_sha2_unsupported(),
-        SshConnectFailure::TunnelProhibited => ssh_error::tunnel_prohibited(),
-        SshConnectFailure::TargetConnectFailed => ssh_error::target_connect_failed(),
-        SshConnectFailure::TunnelUnsupported => ssh_error::tunnel_unsupported(),
-        SshConnectFailure::TunnelResourceShortage => ssh_error::tunnel_resource_shortage(),
-        SshConnectFailure::TunnelRejected => ssh_error::tunnel_rejected(),
-    }
+        SshConnectFailure::TunnelProhibited => ("tunnel_prohibited", ssh_error::tunnel_prohibited()),
+        SshConnectFailure::TargetConnectFailed => {
+            ("target_connect_failed", ssh_error::target_connect_failed())
+        }
+        SshConnectFailure::TunnelUnsupported => {
+            ("tunnel_unsupported", ssh_error::tunnel_unsupported())
+        }
+        SshConnectFailure::TunnelResourceShortage => (
+            "tunnel_resource_shortage",
+            ssh_error::tunnel_resource_shortage(),
+        ),
+        SshConnectFailure::TunnelRejected => ("tunnel_rejected", ssh_error::tunnel_rejected()),
+    };
+    tracing::warn!(
+        connection_id,
+        connection_path = "sshDirectTcpip",
+        proxy_type = "ssh",
+        error_category,
+        "SSH tunnel connection failed"
+    );
+    mapped
 }
 
 mod ssh_error {
@@ -2195,7 +2278,7 @@ mod tests {
         let result =
             open_ssh_tunnel(&target("ws://target.internal:8080/app".to_owned()), tunnel).await;
         let error = match result {
-            Err(error) => map_ssh_failure(error),
+            Err(error) => map_ssh_failure("test-ssh", error),
             Ok(_) => panic!("wrong SSH password must be rejected"),
         };
         assert_eq!(error.code, "sshAuthenticationRejected");
@@ -2226,7 +2309,7 @@ mod tests {
         let result =
             open_ssh_tunnel(&target("ws://target.internal:8080/app".to_owned()), tunnel).await;
         let error = match result {
-            Err(error) => map_ssh_failure(error),
+            Err(error) => map_ssh_failure("test-ssh", error),
             Ok(_) => panic!("unknown host key must stop the connection"),
         };
         assert_eq!(error.code, "sshHostKeyUnknown");
@@ -2267,7 +2350,7 @@ mod tests {
         let result =
             open_ssh_tunnel(&target("ws://target.internal:8080/app".to_owned()), tunnel).await;
         let error = match result {
-            Err(error) => map_ssh_failure(error),
+            Err(error) => map_ssh_failure("test-ssh", error),
             Ok(_) => panic!("changed host key must stop the connection"),
         };
         assert_eq!(error.code, "sshHostKeyChanged");
@@ -2341,6 +2424,7 @@ mod tests {
         let stages = Arc::new(Mutex::new(Vec::new()));
         let captured_stages = Arc::clone(&stages);
         let mut websocket = open_ssh_tunnel_websocket_with_progress(
+            "test-ssh-progress",
             target(format!(
                 "ws://target.internal:{}/app",
                 target_address.port()

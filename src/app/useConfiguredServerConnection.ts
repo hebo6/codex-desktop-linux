@@ -11,10 +11,13 @@ import {
 } from "../appServer";
 import type {
   AppServerConnectionStage,
+  AppServerSessionDiagnostic,
   AppServerSessionErrorCode,
   AppServerSessionState,
 } from "../appServer";
 import type { ServerId } from "../configuration/model";
+import { recordAppServerSessionDiagnostic } from "../diagnostics/diagnosticEvents";
+import type { RpcDiagnosticCounts } from "../protocol/rpc";
 import type { ConnectionViewState } from "../store/connectionSlice";
 import type { ConnectConfiguredServerRequest } from "../transport/configuredServer";
 import type { LocalProcessTermination } from "../transport";
@@ -85,6 +88,7 @@ const CONNECTION_STAGE_DETAILS: Readonly<Record<AppServerConnectionStage, string
 export interface ConfiguredServerSessionHandle {
   readonly serverEvents?: ServerEventStore;
   readonly refreshProjects?: () => Promise<void>;
+  readonly diagnosticCounts?: () => RpcDiagnosticCounts;
   readonly threadClient?: AppServerThreadClient;
   readonly conversationClient?: AppServerConversationClient;
   readonly capabilityClient?: AppServerCapabilityClient;
@@ -98,6 +102,7 @@ export interface ConfiguredServerSessionHandle {
 export interface ConfiguredServerSessionFactoryOptions {
   readonly request: ConnectConfiguredServerRequest;
   readonly onStateChange: (state: AppServerSessionState) => void;
+  readonly onDiagnostic?: (diagnostic: AppServerSessionDiagnostic) => void;
 }
 
 export type ConfiguredServerSessionFactory = (
@@ -134,6 +139,7 @@ export interface ConfiguredServerConnectionSnapshot {
 
 export interface ConfiguredServerConnectionControls extends ConfiguredServerConnectionSnapshot {
   readonly refreshProjects: () => void;
+  readonly readDiagnosticCounts: () => RpcDiagnosticCounts | null;
   readonly connect: (serverId: ServerId) => Promise<void>;
   readonly retry: () => Promise<void>;
   readonly disconnect: () => Promise<void>;
@@ -199,6 +205,9 @@ export class ConfiguredServerConnectionController {
 
   readonly getSnapshot = (): ConfiguredServerConnectionSnapshot =>
     this.snapshotValue;
+
+  readonly readDiagnosticCounts = (): RpcDiagnosticCounts | null =>
+    this.activeAttempt?.session?.diagnosticCounts?.() ?? null;
 
   readonly subscribe = (listener: () => void): (() => void) => {
     if (this.disposed) {
@@ -661,6 +670,7 @@ export function useConfiguredServerConnection(
       ...snapshot,
       connect: controller.connect,
       refreshProjects: controller.refreshProjects,
+      readDiagnosticCounts: controller.readDiagnosticCounts,
       retry: controller.retry,
       disconnect: controller.disconnect,
       stopReconnect: controller.stopReconnect,
@@ -704,12 +714,19 @@ export function connectionStageDetail(stage: AppServerConnectionStage): string {
 function defaultConfiguredServerSessionFactory(
   options: ConfiguredServerSessionFactoryOptions,
 ): ConfiguredServerSessionHandle {
-  const session = createConfiguredServerAppServerSession(options);
+  const session = createConfiguredServerAppServerSession({
+    ...options,
+    onDiagnostic: (diagnostic) => {
+      recordAppServerSessionDiagnostic(diagnostic);
+      options.onDiagnostic?.(diagnostic);
+    },
+  });
   const eventSync = new ServerEventSync(session, session.events);
   const interactionClient = new AppServerInteractionClient(session);
   return {
     serverEvents: session.events,
     refreshProjects: () => eventSync.refreshProjects(),
+    diagnosticCounts: () => session.diagnosticCounts(),
     threadClient: new AppServerThreadClient(session, eventSync.restoreThread),
     conversationClient: new AppServerConversationClient(session, (threadId) => eventSync.refreshGoal(threadId)),
     capabilityClient: new AppServerCapabilityClient(session),

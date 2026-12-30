@@ -3,6 +3,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  clearDiagnosticEvents,
+  readDiagnosticEvents,
+} from "../diagnostics/diagnosticEvents";
 import { ApplicationShortcuts } from "./ApplicationShortcuts";
 import { FullscreenButton } from "./FullscreenButton";
 
@@ -16,6 +20,7 @@ describe("FullscreenButton", () => {
   let notifyResize: () => void;
 
   beforeEach(() => {
+    clearDiagnosticEvents();
     nativeFullscreen = false;
     isFullscreen.mockReset().mockImplementation(async () => nativeFullscreen);
     setFullscreen.mockReset().mockImplementation(async (value) => {
@@ -64,7 +69,6 @@ describe("FullscreenButton", () => {
     setFullscreen.mockImplementationOnce(() => new Promise<void>((_, reject) => {
       rejectToggle = reject;
     }));
-    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<><ApplicationShortcuts /><FullscreenButton /></>);
     const button = screen.getByRole("button", { name: "进入全屏" });
     await waitFor(() => expect(button).toBeEnabled());
@@ -76,7 +80,12 @@ describe("FullscreenButton", () => {
 
     const error = new Error("窗口操作失败");
     await act(async () => rejectToggle(error));
-    expect(logError).toHaveBeenCalledWith("切换全屏失败", error);
+    expect(readDiagnosticEvents()).toContainEqual(expect.objectContaining({
+      level: "warn",
+      component: "window_fullscreen",
+      event: "toggle_fullscreen_failed",
+      fields: { error_kind: "Error" },
+    }));
     expect(button).toBeEnabled();
     expect(button).toHaveAccessibleName("进入全屏");
     fireEvent.click(button);

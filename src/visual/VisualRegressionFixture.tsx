@@ -139,6 +139,7 @@ const VISUAL_PREFERENCES_STORE: PreferencesStore = {
     desktop: "GNOME",
     operatingSystem: "Linux",
     protocolBaseline: "ac3da4fb1a2a",
+    recentEvents: [],
     sessionType: "wayland",
     webviewVersion: "2.48.5",
   }),

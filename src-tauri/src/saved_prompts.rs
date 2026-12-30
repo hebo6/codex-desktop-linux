@@ -10,6 +10,8 @@ use sqlx::{Row as _, SqlitePool, error::ErrorKind, sqlite::SqliteRow};
 use tauri::{AppHandle, Emitter as _, State};
 use uuid::Uuid;
 
+use crate::diagnostics;
+
 const MAX_NAME_CHARS: usize = 80;
 const MAX_CONTENT_CHARS: usize = 32_000;
 const SAVED_PROMPTS_CHANGED_EVENT: &str = "saved-prompts-changed";
@@ -132,7 +134,10 @@ impl From<SavedPromptError> for SavedPromptCommandError {
                 message: "常用提示词存储暂时不可用",
             },
             SavedPromptError::Database(source) => {
-                tracing::error!(error = %source, "saved prompt database operation failed");
+                tracing::error!(
+                    error_category = diagnostics::sqlx_error_category(&source),
+                    "saved prompt database operation failed"
+                );
                 Self {
                     code: "storageUnavailable",
                     message: "常用提示词存储暂时不可用",
@@ -384,7 +389,10 @@ fn now_ms() -> Result<i64, SavedPromptError> {
 
 fn emit_saved_prompts_changed(app: &AppHandle) {
     if let Err(error) = app.emit(SAVED_PROMPTS_CHANGED_EVENT, ()) {
-        tracing::warn!(%error, "failed to emit saved prompt change");
+        tracing::warn!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to emit saved prompt change"
+        );
     }
 }
 

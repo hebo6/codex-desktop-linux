@@ -25,6 +25,7 @@ describe("usePreferences", () => {
         webviewVersion: "2.48.1",
         sessionType: null,
         desktop: null,
+        recentEvents: [],
       })),
     };
     const { result } = renderHook(() => usePreferences(store));

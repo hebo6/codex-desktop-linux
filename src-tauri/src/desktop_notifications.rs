@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager as _, Runtime, State, WebviewWindow};
 use tokio::sync::{OnceCell, mpsc, oneshot};
 use zbus::{Connection, Message, Proxy, zvariant::Value};
 
-use crate::windows;
+use crate::{diagnostics, windows};
 
 const NOTIFICATION_SERVICE: &str = "org.freedesktop.Notifications";
 const NOTIFICATION_PATH: &str = "/org/freedesktop/Notifications";
@@ -185,7 +185,11 @@ pub(crate) async fn show_desktop_notification<R: Runtime>(
 ) -> Result<bool, CommandError> {
     let notification = validate_notification(request)?;
     let window_focused = window.is_focused().map_err(|error| {
-        tracing::warn!(window_label = window.label(), %error, "failed to read notification window focus");
+        tracing::warn!(
+            window_label = window.label(),
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to read notification window focus"
+        );
         CommandError::unavailable()
     })?;
     if window_focused {
@@ -209,7 +213,10 @@ async fn notification_worker<R: Runtime>(
         let connection = match Connection::session().await {
             Ok(connection) => connection,
             Err(error) => {
-                tracing::warn!(%error, "desktop notification session bus is unavailable");
+                tracing::warn!(
+                    error_category = diagnostics::zbus_error_category(&error),
+                    "desktop notification session bus is unavailable"
+                );
                 let _ = command.response.send(Err(CommandError::unavailable()));
                 continue;
             }
@@ -217,7 +224,10 @@ async fn notification_worker<R: Runtime>(
         let proxy = match notification_proxy(&connection).await {
             Ok(proxy) => proxy,
             Err(error) => {
-                tracing::warn!(%error, "desktop notification service is unavailable");
+                tracing::warn!(
+                    error_category = diagnostics::zbus_error_category(&error),
+                    "desktop notification service is unavailable"
+                );
                 let _ = command.response.send(Err(CommandError::unavailable()));
                 continue;
             }
@@ -225,7 +235,10 @@ async fn notification_worker<R: Runtime>(
         let mut signals = match proxy.receive_all_signals().await {
             Ok(signals) => signals,
             Err(error) => {
-                tracing::warn!(%error, "failed to subscribe to desktop notification signals");
+                tracing::warn!(
+                    error_category = diagnostics::zbus_error_category(&error),
+                    "failed to subscribe to desktop notification signals"
+                );
                 let _ = command.response.send(Err(CommandError::unavailable()));
                 continue;
             }
@@ -315,7 +328,10 @@ async fn handle_notification_signal<R: Runtime>(
             )
             .await
             {
-                tracing::warn!(%error, "failed to activate window from desktop notification");
+                tracing::warn!(
+                    error_code = error.code(),
+                    "failed to activate window from desktop notification"
+                );
             }
         }
         "NotificationClosed" => {
@@ -363,7 +379,10 @@ async fn send_notification(
             Ok(())
         }
         Err(error) => {
-            tracing::warn!(%error, "failed to send desktop notification");
+            tracing::warn!(
+                error_category = diagnostics::zbus_error_category(&error),
+                "failed to send desktop notification"
+            );
             let _ = command.response.send(Err(CommandError::unavailable()));
             Err(())
         }

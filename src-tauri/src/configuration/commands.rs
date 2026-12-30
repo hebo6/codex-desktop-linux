@@ -3,7 +3,10 @@ use std::fmt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
-use crate::credentials::{CredentialStorageBackend, CredentialStoreError};
+use crate::{
+    credentials::{CredentialStorageBackend, CredentialStoreError},
+    diagnostics,
+};
 
 use super::{
     ClearProxyCredentialRequest, ClearServerCredentialRequest, ConfigurationRepository,
@@ -24,7 +27,10 @@ pub(crate) struct CredentialStorageStatus {
 
 pub(crate) fn emit_configuration_changed(app: &AppHandle) {
     if let Err(error) = app.emit(CONFIGURATION_PROFILES_CHANGED_EVENT, ()) {
-        tracing::warn!(%error, "failed to emit configuration profile change");
+        tracing::warn!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to emit configuration profile change"
+        );
     }
 }
 
@@ -36,6 +42,10 @@ pub(crate) struct ConfigurationCommandError {
 }
 
 impl ConfigurationCommandError {
+    pub(crate) const fn code(&self) -> &'static str {
+        self.code
+    }
+
     const fn new(code: &'static str, message: &'static str) -> Self {
         Self { code, message }
     }
@@ -106,7 +116,10 @@ impl From<ConfigurationRepositoryError> for ConfigurationCommandError {
                 "The persisted configuration is corrupt",
             ),
             ConfigurationRepositoryError::Database(source) => {
-                tracing::error!(error = %source, "configuration database operation failed");
+                tracing::error!(
+                    error_category = diagnostics::sqlx_error_category(&source),
+                    "configuration database operation failed"
+                );
                 Self::new(
                     "configurationDatabaseFailed",
                     "The configuration database operation failed",
@@ -155,15 +168,23 @@ impl From<CredentialOperationError> for ConfigurationCommandError {
                     "plaintextCredentialConfirmationRequired",
                     "Plaintext credential storage requires explicit confirmation",
                 ),
-                CredentialStoreError::Backend(_) => {
-                    tracing::error!("system credential service operation failed");
+                CredentialStoreError::Backend(source) => {
+                    tracing::error!(
+                        storage_backend = "secret_service",
+                        error_category = diagnostics::secret_service_error_category(&source),
+                        "system credential service operation failed"
+                    );
                     Self::new(
                         "credentialStorageFailed",
                         "The system credential operation failed",
                     )
                 }
-                CredentialStoreError::Filesystem(_) => {
-                    tracing::error!("plaintext credential file operation failed");
+                CredentialStoreError::Filesystem(source) => {
+                    tracing::error!(
+                        storage_backend = "plaintext_file",
+                        error_category = diagnostics::io_error_kind_category(source.kind()),
+                        "plaintext credential file operation failed"
+                    );
                     Self::new(
                         "credentialStorageFailed",
                         "The credential file operation failed",

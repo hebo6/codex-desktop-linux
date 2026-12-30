@@ -11,7 +11,7 @@ use sqlx::{Row, SqliteConnection, SqlitePool, sqlite::SqliteRow};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::configuration::ServerId;
+use crate::{configuration::ServerId, diagnostics};
 
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 const MAX_THREAD_ID_BYTES: usize = 1_024;
@@ -87,6 +87,23 @@ pub(crate) enum WindowStateRepositoryError {
     VersionConflict,
     Corrupt,
     Database(sqlx::Error),
+}
+
+impl WindowStateRepositoryError {
+    pub(crate) fn error_category(&self) -> &'static str {
+        match self {
+            Self::InvalidVersion => "invalid_version",
+            Self::InvalidTabs => "invalid_tabs",
+            Self::InvalidThreadId => "invalid_thread_id",
+            Self::TabsWithoutServer => "tabs_without_server",
+            Self::WindowNotFound => "window_not_found",
+            Self::ServerNotFound => "server_not_found",
+            Self::ServerAlreadyOpen(_) => "server_already_open",
+            Self::VersionConflict => "version_conflict",
+            Self::Corrupt => "corrupt",
+            Self::Database(source) => diagnostics::sqlx_error_category(source),
+        }
+    }
 }
 
 impl fmt::Display for WindowStateRepositoryError {

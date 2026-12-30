@@ -1,3 +1,7 @@
+import type {
+  DiagnosticEvent,
+  DiagnosticEventLevel,
+} from "../diagnostics/diagnosticEvents";
 import { tauriIpc, type TauriIpc } from "./tauriIpc";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -20,6 +24,7 @@ export interface SystemDiagnostics {
   readonly webviewVersion: string | null;
   readonly sessionType: string | null;
   readonly desktop: string | null;
+  readonly recentEvents: readonly DiagnosticEvent[];
 }
 
 export const DEFAULT_APP_PREFERENCES = Object.freeze({
@@ -97,7 +102,47 @@ function parseSystemDiagnostics(value: unknown): SystemDiagnostics {
     webviewVersion: nullableText(value.webviewVersion),
     sessionType: nullableText(value.sessionType),
     desktop: nullableText(value.desktop),
+    recentEvents: parseDiagnosticEvents(value.recentEvents),
   };
+}
+
+function parseDiagnosticEvents(value: unknown): readonly DiagnosticEvent[] {
+  if (!Array.isArray(value)) throw new TypeError("invalid diagnostics events");
+  return value.map(parseDiagnosticEvent);
+}
+
+function parseDiagnosticEvent(value: unknown): DiagnosticEvent {
+  if (!isRecord(value)) throw new TypeError("invalid diagnostic event");
+  const timestampMs = value.timestampMs;
+  if (typeof timestampMs !== "number" || !Number.isInteger(timestampMs) || timestampMs < 0) {
+    throw new TypeError("invalid diagnostic event timestamp");
+  }
+  const level = value.level;
+  if (!isDiagnosticLevel(level)) {
+    throw new TypeError("invalid diagnostic event level");
+  }
+  const rawFields = value.fields;
+  if (!isRecord(rawFields)) {
+    throw new TypeError("invalid diagnostic event fields");
+  }
+  const fields: Record<string, string> = {};
+  for (const [key, fieldValue] of Object.entries(rawFields)) {
+    if (typeof fieldValue !== "string" || fieldValue.length > 512) {
+      throw new TypeError("invalid diagnostic event field value");
+    }
+    fields[key] = fieldValue;
+  }
+  return {
+    timestampMs,
+    level,
+    component: requiredText(value.component),
+    event: requiredText(value.event),
+    fields,
+  };
+}
+
+function isDiagnosticLevel(value: unknown): value is DiagnosticEventLevel {
+  return value === "warn" || value === "error";
 }
 
 function isTheme(value: unknown): value is ThemePreference {

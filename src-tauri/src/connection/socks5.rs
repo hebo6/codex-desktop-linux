@@ -189,10 +189,18 @@ pub(super) async fn open_socks5_proxy_websocket(
     proxy: ValidatedSocks5Proxy,
     authentication: Socks5ProxyAuthentication,
 ) -> Result<RemoteWebSocket, CommandError> {
-    open_socks5_proxy_websocket_with_progress(target, proxy, authentication, Arc::new(|_| {})).await
+    open_socks5_proxy_websocket_with_progress(
+        "test-socks5-proxy",
+        target,
+        proxy,
+        authentication,
+        Arc::new(|_| {}),
+    )
+    .await
 }
 
 pub(super) async fn open_socks5_proxy_websocket_with_progress(
+    connection_id: &str,
     target: ValidatedTarget,
     proxy: ValidatedSocks5Proxy,
     authentication: Socks5ProxyAuthentication,
@@ -206,8 +214,17 @@ pub(super) async fn open_socks5_proxy_websocket_with_progress(
     .await
     {
         Ok(Ok(tunnel)) => tunnel,
-        Ok(Err(error)) => return Err(map_socks5_failure(error)),
-        Err(_) => return Err(socks5_error::timed_out()),
+        Ok(Err(error)) => return Err(map_socks5_failure(connection_id, error)),
+        Err(_) => {
+            tracing::warn!(
+                connection_id,
+                connection_path = "socks5",
+                proxy_type = "socks5",
+                error_category = "proxy_timed_out",
+                "SOCKS5 proxy tunnel timed out"
+            );
+            return Err(socks5_error::timed_out());
+        }
     };
 
     match timeout(
@@ -217,8 +234,17 @@ pub(super) async fn open_socks5_proxy_websocket_with_progress(
     .await
     {
         Ok(Ok(websocket)) => Ok(websocket),
-        Ok(Err(error)) => Err(connect_error(error)),
-        Err(_) => Err(CommandError::connect_timed_out()),
+        Ok(Err(error)) => Err(connect_error(connection_id, "socks5", error)),
+        Err(_) => {
+            tracing::warn!(
+                connection_id,
+                connection_path = "socks5",
+                proxy_type = "socks5",
+                error_category = "target_timed_out",
+                "SOCKS5 target WebSocket timed out"
+            );
+            Err(CommandError::connect_timed_out())
+        }
     }
 }
 
@@ -387,39 +413,65 @@ enum Socks5ConnectFailure {
     Reply(ReplyError),
 }
 
-fn map_socks5_failure(error: Socks5ConnectFailure) -> CommandError {
-    match error {
-        Socks5ConnectFailure::InvalidAuthentication => socks5_error::invalid_authentication(),
-        Socks5ConnectFailure::InvalidTargetAddress => socks5_error::invalid_target_address(),
-        Socks5ConnectFailure::LocalDns => socks5_error::local_dns_failed(),
-        Socks5ConnectFailure::ProxyNetwork => socks5_error::network_failed(),
-        Socks5ConnectFailure::Authentication => socks5_error::authentication_failed(),
-        Socks5ConnectFailure::Protocol => socks5_error::protocol_failed(),
-        Socks5ConnectFailure::Reply(ReplyError::Succeeded) => socks5_error::protocol_failed(),
-        Socks5ConnectFailure::Reply(ReplyError::GeneralFailure) => socks5_error::connect_failed(),
-        Socks5ConnectFailure::Reply(ReplyError::ConnectionNotAllowed) => {
-            socks5_error::connection_not_allowed()
+fn map_socks5_failure(connection_id: &str, error: Socks5ConnectFailure) -> CommandError {
+    let (error_category, mapped) = match error {
+        Socks5ConnectFailure::InvalidAuthentication => (
+            "invalid_authentication",
+            socks5_error::invalid_authentication(),
+        ),
+        Socks5ConnectFailure::InvalidTargetAddress => (
+            "invalid_target_address",
+            socks5_error::invalid_target_address(),
+        ),
+        Socks5ConnectFailure::LocalDns => ("local_dns", socks5_error::local_dns_failed()),
+        Socks5ConnectFailure::ProxyNetwork => ("proxy_network", socks5_error::network_failed()),
+        Socks5ConnectFailure::Authentication => {
+            ("authentication_failed", socks5_error::authentication_failed())
         }
-        Socks5ConnectFailure::Reply(ReplyError::NetworkUnreachable) => {
-            socks5_error::network_unreachable()
+        Socks5ConnectFailure::Protocol => ("protocol", socks5_error::protocol_failed()),
+        Socks5ConnectFailure::Reply(ReplyError::Succeeded) => {
+            ("protocol", socks5_error::protocol_failed())
         }
+        Socks5ConnectFailure::Reply(ReplyError::GeneralFailure) => {
+            ("general_failure", socks5_error::connect_failed())
+        }
+        Socks5ConnectFailure::Reply(ReplyError::ConnectionNotAllowed) => (
+            "connection_not_allowed",
+            socks5_error::connection_not_allowed(),
+        ),
+        Socks5ConnectFailure::Reply(ReplyError::NetworkUnreachable) => (
+            "network_unreachable",
+            socks5_error::network_unreachable(),
+        ),
         Socks5ConnectFailure::Reply(ReplyError::HostUnreachable) => {
-            socks5_error::host_unreachable()
+            ("host_unreachable", socks5_error::host_unreachable())
         }
         Socks5ConnectFailure::Reply(ReplyError::ConnectionRefused) => {
-            socks5_error::connection_refused()
+            ("connection_refused", socks5_error::connection_refused())
         }
         Socks5ConnectFailure::Reply(ReplyError::ConnectionTimeout) => {
-            socks5_error::target_timed_out()
+            ("target_timed_out", socks5_error::target_timed_out())
         }
-        Socks5ConnectFailure::Reply(ReplyError::TtlExpired) => socks5_error::ttl_expired(),
-        Socks5ConnectFailure::Reply(ReplyError::CommandNotSupported) => {
-            socks5_error::command_not_supported()
+        Socks5ConnectFailure::Reply(ReplyError::TtlExpired) => {
+            ("ttl_expired", socks5_error::ttl_expired())
         }
-        Socks5ConnectFailure::Reply(ReplyError::AddressTypeNotSupported) => {
-            socks5_error::address_type_not_supported()
-        }
-    }
+        Socks5ConnectFailure::Reply(ReplyError::CommandNotSupported) => (
+            "command_not_supported",
+            socks5_error::command_not_supported(),
+        ),
+        Socks5ConnectFailure::Reply(ReplyError::AddressTypeNotSupported) => (
+            "address_type_not_supported",
+            socks5_error::address_type_not_supported(),
+        ),
+    };
+    tracing::warn!(
+        connection_id,
+        connection_path = "socks5",
+        proxy_type = "socks5",
+        error_category,
+        "SOCKS5 proxy tunnel failed"
+    );
+    mapped
 }
 
 mod socks5_error {
@@ -779,6 +831,7 @@ mod tests {
             let stages = Arc::new(Mutex::new(Vec::new()));
             let captured_stages = Arc::clone(&stages);
             let mut websocket = open_socks5_proxy_websocket_with_progress(
+                "test-socks5-progress",
                 target,
                 proxy,
                 Socks5ProxyAuthentication::None,
@@ -839,7 +892,7 @@ mod tests {
             )
             .await;
             assert_eq!(
-                map_socks5_failure(result.unwrap_err()).code,
+                map_socks5_failure("test-socks5", result.unwrap_err()).code,
                 "socks5ConnectionRefused"
             );
             let target = proxy_task.await.unwrap();
@@ -946,7 +999,7 @@ mod tests {
         )
         .await;
         assert_eq!(
-            map_socks5_failure(result.unwrap_err()).code,
+            map_socks5_failure("test-socks5", result.unwrap_err()).code,
             "socks5ProxyAuthenticationFailed"
         );
         downgrade_task.await.unwrap();
@@ -979,7 +1032,7 @@ mod tests {
             )
             .await;
             assert_eq!(
-                map_socks5_failure(result.unwrap_err()).code,
+                map_socks5_failure("test-socks5", result.unwrap_err()).code,
                 "invalidSocks5ProxyAuthentication"
             );
         }
@@ -1005,7 +1058,7 @@ mod tests {
         ];
         for (reply, expected_code) in cases {
             assert_eq!(
-                map_socks5_failure(Socks5ConnectFailure::Reply(reply)).code,
+                map_socks5_failure("test-socks5", Socks5ConnectFailure::Reply(reply)).code,
                 expected_code
             );
         }
@@ -1025,7 +1078,7 @@ mod tests {
         )
         .await;
         assert_eq!(
-            map_socks5_failure(result.unwrap_err()).code,
+            map_socks5_failure("test-socks5", result.unwrap_err()).code,
             "socks5ProxyProtocolFailed"
         );
         proxy_task.await.unwrap();

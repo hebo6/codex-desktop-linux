@@ -14,7 +14,7 @@ use crate::{
         CredentialManager, CredentialOperationError, commands::emit_configuration_changed,
     },
     credentials::{CredentialDescriptor, CredentialReference},
-    local_data,
+    diagnostics, local_data,
 };
 
 const MAX_PREFERENCES_BYTES: usize = 64 * 1024;
@@ -257,7 +257,10 @@ pub(crate) async fn save_preferences(
         THEME_PREFERENCE_CHANGED_EVENT,
         theme_preference(&preferences),
     ) {
-        tracing::warn!(%error, "failed to emit theme preference change");
+        tracing::warn!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to emit theme preference change"
+        );
     }
     Ok(preferences)
 }

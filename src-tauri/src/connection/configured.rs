@@ -178,6 +178,21 @@ pub(crate) enum ConfiguredConnectionError {
     Request(ConfiguredRequestError),
 }
 
+impl ConfiguredConnectionError {
+    const fn error_code(&self) -> &'static str {
+        match self {
+            Self::Configuration(error) => error.code(),
+            Self::Local(error) => error.code(),
+            Self::Remote(error) => error.code,
+            Self::Request(error) => error.code,
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.error_code() == "connectionCancelled"
+    }
+}
+
 impl fmt::Display for ConfiguredConnectionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -736,7 +751,9 @@ pub(crate) async fn send_configured_server_message<R: Runtime>(
             if let Some(context) = context {
                 trace.record(&context, ProtocolTraceDirection::Outbound, &request.json);
             }
-            let result = match physical.metadata.transport {
+            let connection_path = physical.metadata.connection_path.as_str();
+            let physical_id = physical.connection_id.as_str().to_owned();
+            let result: Result<(), ConfiguredConnectionError> = match physical.metadata.transport {
                 ConfiguredTransport::LocalStdio => local_manager
                     .send(
                         PHYSICAL_CONNECTION_OWNER,
@@ -758,7 +775,13 @@ pub(crate) async fn send_configured_server_message<R: Runtime>(
                     .await
                     .map_err(Into::into),
             };
-            if result.is_err() {
+            if let Err(error) = &result {
+                tracing::warn!(
+                    connection_id = physical_id.as_str(),
+                    connection_path,
+                    error_category = error.error_code(),
+                    "failed to send configured server protocol message"
+                );
                 lifecycle.cancel();
             }
             result
@@ -843,6 +866,14 @@ pub(crate) async fn connect_configured_server<R: Runtime>(
         )
         .await
     {
+        if !error.is_cancelled() {
+            tracing::warn!(
+                connection_id = attachment.physical.connection_id.as_str(),
+                connection_path = attachment.metadata.connection_path.as_str(),
+                error_category = error.error_code(),
+                "failed to start configured server physical connection"
+            );
+        }
         configured_manager.fail_start(attachment.key, attachment.generation);
         return Err(error);
     }
@@ -850,6 +881,14 @@ pub(crate) async fn connect_configured_server<R: Runtime>(
         .wait_until_connected(reservation.lifecycle())
         .await
     {
+        if !matches!(error, SharedPoolError::Cancelled) {
+            tracing::warn!(
+                connection_id = connection_id.as_str(),
+                connection_path = attachment.metadata.connection_path.as_str(),
+                error_category = "shared_connection_failed",
+                "configured server failed while waiting for shared physical connection"
+            );
+        }
         return Err(shared_pool_error(error));
     }
     if reservation.lifecycle().cancellation().is_cancelled() || window.as_ref().url().is_err() {
@@ -962,6 +1001,7 @@ async fn start_shared_physical_connection(
                 Arc::clone(&event_sink),
                 attachment.physical.connection_id.clone(),
             );
+            let physical_id_text = attachment.physical.connection_id.as_str().to_owned();
             let (path, connector) = match resolved.proxy {
                 None => {
                     let connector = async move {
@@ -972,8 +1012,18 @@ async fn start_shared_physical_connection(
                         .await
                         {
                             Ok(Ok(websocket)) => Ok(websocket),
-                            Ok(Err(error)) => Err(connect_error(error)),
-                            Err(_) => Err(remote_websocket::CommandError::connect_timed_out()),
+                            Ok(Err(error)) => {
+                                Err(connect_error(&physical_id_text, "direct", error))
+                            }
+                            Err(_) => {
+                                tracing::warn!(
+                                    connection_id = physical_id_text.as_str(),
+                                    connection_path = "direct",
+                                    error_category = "connect_timed_out",
+                                    "direct remote WebSocket connection timed out"
+                                );
+                                Err(remote_websocket::CommandError::connect_timed_out())
+                            }
                         }
                     };
                     (
@@ -981,7 +1031,12 @@ async fn start_shared_physical_connection(
                         Box::pin(connector) as ConfiguredProxyConnector,
                     )
                 }
-                Some(proxy) => configured_proxy_connector(target, proxy.into(), progress)?,
+                Some(proxy) => configured_proxy_connector(
+                    physical_id_text,
+                    target,
+                    proxy.into(),
+                    progress,
+                )?,
             };
             remote_manager
                 .connect_prepared(
@@ -1109,6 +1164,7 @@ pub(crate) async fn connect_server_connection_test<R: Runtime>(
                     );
                     let progress =
                         remote_connection_progress(Arc::clone(&event_sink), connection_id.clone());
+                    let test_connection_id = connection_id.as_str().to_owned();
                     let connector = async move {
                         match timeout(
                             target.connect_timeout,
@@ -1117,8 +1173,18 @@ pub(crate) async fn connect_server_connection_test<R: Runtime>(
                         .await
                         {
                             Ok(Ok(websocket)) => Ok(websocket),
-                            Ok(Err(error)) => Err(connect_error(error)),
-                            Err(_) => Err(remote_websocket::CommandError::connect_timed_out()),
+                            Ok(Err(error)) => {
+                                Err(connect_error(&test_connection_id, "direct", error))
+                            }
+                            Err(_) => {
+                                tracing::warn!(
+                                    connection_id = test_connection_id.as_str(),
+                                    connection_path = "direct",
+                                    error_category = "connect_timed_out",
+                                    "direct remote WebSocket connection test timed out"
+                                );
+                                Err(remote_websocket::CommandError::connect_timed_out())
+                            }
                         }
                     };
                     remote_manager
@@ -1150,8 +1216,12 @@ pub(crate) async fn connect_server_connection_test<R: Runtime>(
                     );
                     let progress =
                         remote_connection_progress(Arc::clone(&event_sink), connection_id.clone());
-                    let (resolved_path, connector) =
-                        configured_proxy_connector(target, proxy.into(), progress)?;
+                    let (resolved_path, connector) = configured_proxy_connector(
+                        connection_id.as_str().to_owned(),
+                        target,
+                        proxy.into(),
+                        progress,
+                    )?;
                     debug_assert_eq!(path, resolved_path);
                     remote_manager
                         .connect_prepared(
@@ -1261,6 +1331,7 @@ fn remote_connection_progress(
 }
 
 fn configured_proxy_connector(
+    connection_id: String,
     target: ValidatedTarget,
     proxy: PreparedProxyConnection,
     progress: ConnectionProgressCallback,
@@ -1299,12 +1370,16 @@ fn configured_proxy_connector(
             };
             Ok((
                 ConfiguredConnectionPath::HttpConnect,
-                Box::pin(open_http_proxy_websocket_with_progress(
-                    target,
-                    validated_proxy,
-                    authentication,
-                    progress,
-                )),
+                Box::pin(async move {
+                    open_http_proxy_websocket_with_progress(
+                        &connection_id,
+                        target,
+                        validated_proxy,
+                        authentication,
+                        progress,
+                    )
+                    .await
+                }),
             ))
         }
         ProxyConfiguration::Socks5 {
@@ -1337,12 +1412,16 @@ fn configured_proxy_connector(
             };
             Ok((
                 ConfiguredConnectionPath::Socks5,
-                Box::pin(open_socks5_proxy_websocket_with_progress(
-                    target,
-                    validated_proxy,
-                    authentication,
-                    progress,
-                )),
+                Box::pin(async move {
+                    open_socks5_proxy_websocket_with_progress(
+                        &connection_id,
+                        target,
+                        validated_proxy,
+                        authentication,
+                        progress,
+                    )
+                    .await
+                }),
             ))
         }
         ProxyConfiguration::Ssh {
@@ -1396,9 +1475,10 @@ fn configured_proxy_connector(
             };
             Ok((
                 ConfiguredConnectionPath::SshDirectTcpip,
-                Box::pin(open_ssh_tunnel_websocket_with_progress(
-                    target, tunnel, progress,
-                )),
+                Box::pin(async move {
+                    open_ssh_tunnel_websocket_with_progress(&connection_id, target, tunnel, progress)
+                        .await
+                }),
             ))
         }
     }

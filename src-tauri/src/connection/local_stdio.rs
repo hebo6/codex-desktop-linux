@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     ffi::{OsStr, OsString},
     fmt, io,
     path::{Path, PathBuf},
@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     configuration::{SensitiveEnvironment, ServerConfiguration},
     protocol_trace::{ProtocolTraceContext, ProtocolTraceDirection, ProtocolTraceHub},
-    sensitive::looks_sensitive_environment_name,
+    sensitive::{looks_sensitive_environment_name, looks_sensitive_text},
 };
 
 use super::{connection_id::ConnectionId, lifecycle::ConnectionLifecycle};
@@ -43,6 +43,10 @@ const MAX_PROTOCOL_LINE_BYTES: usize = 16 * 1024 * 1024;
 const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_millis(250);
 const STDERR_DRAIN_TIMEOUT: Duration = Duration::from_millis(250);
+const MAX_STDERR_SUMMARY_LINES: usize = 6;
+const MAX_STDERR_SUMMARY_LINE_CHARS: usize = 160;
+const MAX_STDERR_LINE_BUFFER_BYTES: usize = 1024;
+const STDERR_REDACTED_LINE: &str = "[redacted]";
 const MANAGER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 const INHERITED_ENVIRONMENT_ALLOWLIST: &[&str] = &[
@@ -604,7 +608,7 @@ impl LocalStdioConnectionManager {
             return Err(CommandError::process_start_failed());
         }
 
-        tracing::info!(
+        tracing::debug!(
             connection_id = connection_id.as_str(),
             owner_window_label,
             "local stdio connection started"
@@ -689,7 +693,7 @@ impl LocalStdioConnectionManager {
         };
 
         cancellation.cancel();
-        tracing::info!(
+        tracing::debug!(
             connection_id = connection_id.as_str(),
             owner_window_label,
             "local stdio disconnect requested"
@@ -713,7 +717,7 @@ impl LocalStdioConnectionManager {
             cancellation.cancel();
         }
         if connection_count > 0 {
-            tracing::info!(
+            tracing::debug!(
                 owner_window_label,
                 connection_count,
                 "requested closure of local stdio connections owned by destroyed window"
@@ -761,12 +765,21 @@ impl LocalStdioConnectionManager {
             remaining_connections
         };
 
-        tracing::info!(
-            connection_count,
-            remaining_connections,
-            timed_out,
-            "local stdio connection manager shut down"
-        );
+        if timed_out || remaining_connections > 0 {
+            tracing::warn!(
+                connection_count,
+                remaining_connections,
+                timed_out,
+                "local stdio connection manager shut down with pending connections"
+            );
+        } else {
+            tracing::debug!(
+                connection_count,
+                remaining_connections,
+                timed_out,
+                "local stdio connection manager shut down"
+            );
+        }
     }
 }
 
@@ -881,7 +894,12 @@ impl SupervisedProcess {
             event_sink,
         } = self;
         let stderr_bytes = Arc::new(AtomicU64::new(0));
-        let stderr_task = tokio::spawn(count_stderr(stderr, Arc::clone(&stderr_bytes)));
+        let stderr_summary = Arc::new(Mutex::new(StderrSummaryCollector::default()));
+        let stderr_task = tokio::spawn(collect_stderr(
+            stderr,
+            Arc::clone(&stderr_bytes),
+            Arc::clone(&stderr_summary),
+        ));
         let mut stdout = BufReader::new(stdout);
 
         let mut observed_exit_status = None;
@@ -930,12 +948,14 @@ impl SupervisedProcess {
         finish_stderr_task(stderr_task).await;
         let stderr_bytes = stderr_bytes.load(Ordering::Relaxed);
 
+        let exit_code = exit_status.as_ref().and_then(ExitStatus::code);
+        let signal = exit_status.as_ref().and_then(exit_signal);
         let event = ConnectionEvent::Status {
             connection_id: connection_id.as_str().to_owned(),
             status: reason.status(),
             reason: Some(reason),
-            exit_code: exit_status.as_ref().and_then(ExitStatus::code),
-            signal: exit_status.as_ref().and_then(exit_signal),
+            exit_code,
+            signal,
             stderr_bytes,
             forced,
         };
@@ -945,15 +965,38 @@ impl SupervisedProcess {
         }
         let _ = event_sink.emit(event);
 
-        tracing::info!(
-            connection_id = connection_id.as_str(),
-            reason = ?reason,
-            exit_code = exit_status.as_ref().and_then(ExitStatus::code),
-            signal = exit_status.as_ref().and_then(exit_signal),
-            stderr_bytes,
-            forced,
-            "local stdio connection finished"
-        );
+        let abnormal_exit = !matches!(reason, TerminationReason::Requested)
+            && !(matches!(reason, TerminationReason::ProcessExited)
+                && exit_code == Some(0)
+                && signal.is_none());
+        if abnormal_exit {
+            let summary = stderr_summary
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .finish();
+            tracing::warn!(
+                connection_id = connection_id.as_str(),
+                connection_path = "localStdio",
+                reason = ?reason,
+                exit_code,
+                signal,
+                stderr_bytes,
+                forced,
+                stderr_summary = summary.as_deref(),
+                "local stdio connection terminated abnormally"
+            );
+        } else {
+            tracing::debug!(
+                connection_id = connection_id.as_str(),
+                connection_path = "localStdio",
+                reason = ?reason,
+                exit_code,
+                signal,
+                stderr_bytes,
+                forced,
+                "local stdio connection finished"
+            );
+        }
     }
 }
 
@@ -1030,7 +1073,90 @@ async fn wait_for_child(child: &mut Child) -> Option<ExitStatus> {
         .and_then(Result::ok)
 }
 
-async fn count_stderr(mut stderr: ChildStderr, stderr_bytes: Arc<AtomicU64>) {
+#[derive(Default)]
+struct StderrSummaryCollector {
+    lines: VecDeque<String>,
+    pending_line: Vec<u8>,
+    pending_truncated: bool,
+}
+
+impl StderrSummaryCollector {
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if byte == b'\n' {
+                self.flush_pending_line();
+            } else if self.pending_line.len() < MAX_STDERR_LINE_BUFFER_BYTES {
+                self.pending_line.push(byte);
+            } else {
+                self.pending_truncated = true;
+            }
+        }
+    }
+
+    fn flush_pending_line(&mut self) {
+        if self.pending_line.is_empty() && !self.pending_truncated {
+            return;
+        }
+        let mut raw = std::mem::take(&mut self.pending_line);
+        let was_truncated = std::mem::take(&mut self.pending_truncated);
+        if raw.last() == Some(&b'\r') {
+            raw.pop();
+        }
+        let line = String::from_utf8_lossy(&raw);
+        let sanitized = sanitize_stderr_line(&line, was_truncated);
+        if let Some(sanitized) = sanitized {
+            while self.lines.len() >= MAX_STDERR_SUMMARY_LINES {
+                self.lines.pop_front();
+            }
+            self.lines.push_back(sanitized);
+        }
+    }
+
+    fn finish(&mut self) -> Option<String> {
+        self.flush_pending_line();
+        if self.lines.is_empty() {
+            None
+        } else {
+            Some(self.lines.iter().cloned().collect::<Vec<_>>().join(" | "))
+        }
+    }
+}
+
+fn sanitize_stderr_line(line: &str, byte_truncated: bool) -> Option<String> {
+    let cleaned = line
+        .chars()
+        .map(|character| match character {
+            '\t' => ' ',
+            other if other.is_control() => ' ',
+            other => other,
+        })
+        .collect::<String>();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if looks_sensitive_text(trimmed) {
+        return Some(STDERR_REDACTED_LINE.to_owned());
+    }
+    let char_count = trimmed.chars().count();
+    if char_count > MAX_STDERR_SUMMARY_LINE_CHARS {
+        let truncated = trimmed
+            .chars()
+            .take(MAX_STDERR_SUMMARY_LINE_CHARS)
+            .collect::<String>();
+        Some(format!("{truncated}..."))
+    } else if byte_truncated {
+        Some(format!("{trimmed}..."))
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+async fn collect_stderr(
+    mut stderr: ChildStderr,
+    stderr_bytes: Arc<AtomicU64>,
+    stderr_summary: Arc<Mutex<StderrSummaryCollector>>,
+) {
     let mut buffer = [0u8; 8192];
     loop {
         match stderr.read(&mut buffer).await {
@@ -1039,6 +1165,10 @@ async fn count_stderr(mut stderr: ChildStderr, stderr_bytes: Arc<AtomicU64>) {
                 let _ = stderr_bytes.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
                     Some(total.saturating_add(read_bytes as u64))
                 });
+                stderr_summary
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push_bytes(&buffer[..read_bytes]);
             }
             Err(error) => {
                 tracing::warn!(
@@ -1142,6 +1272,10 @@ pub(crate) struct CommandError {
 }
 
 impl CommandError {
+    pub(super) const fn code(&self) -> &'static str {
+        self.code
+    }
+
     const fn new(code: &'static str, message: &'static str) -> Self {
         Self { code, message }
     }
@@ -2053,5 +2187,41 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error, CommandError::manager_shutting_down());
+    }
+
+    #[test]
+    fn stderr_summary_keeps_bounded_sanitized_tail_lines() {
+        let mut collector = super::StderrSummaryCollector::default();
+        let long_line = "x".repeat(220);
+        collector.push_bytes(
+            format!(
+                "line-1\n\
+                 line-2\n\
+                 line-3\n\
+                 Authorization: Bearer secret-value\n\
+                 {long_line}\n\
+                 OPENAI_API_KEY=sk-secret-123\n\
+                 line-7\n\
+                 line-8\n\
+                 final-error-line"
+            )
+            .as_bytes(),
+        );
+
+        let summary = collector.finish().expect("summary should be collected");
+        let lines = summary.split(" | ").collect::<Vec<_>>();
+        assert_eq!(lines.len(), super::MAX_STDERR_SUMMARY_LINES);
+        assert_eq!(lines[0], super::STDERR_REDACTED_LINE);
+        assert!(lines[1].ends_with("..."));
+        assert_eq!(
+            lines[1].chars().count(),
+            super::MAX_STDERR_SUMMARY_LINE_CHARS + 3
+        );
+        assert_eq!(lines[2], super::STDERR_REDACTED_LINE);
+        assert_eq!(lines[3], "line-7");
+        assert_eq!(lines[4], "line-8");
+        assert_eq!(lines[5], "final-error-line");
+        assert!(!summary.contains("secret-value"));
+        assert!(!summary.contains("sk-secret-123"));
     }
 }

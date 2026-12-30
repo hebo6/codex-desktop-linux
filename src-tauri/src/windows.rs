@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     configuration::ServerId,
+    diagnostics,
     window_state::{
         BindWindowServerRequest, UpdateWindowTabsRequest, WindowGeometry, WindowState,
         WindowStateRepository, WindowStateRepositoryError,
@@ -81,6 +82,10 @@ pub(crate) struct CommandError {
 }
 
 impl CommandError {
+    pub(crate) const fn code(&self) -> &'static str {
+        self.code
+    }
+
     const fn new(code: &'static str, message: &'static str) -> Self {
         Self { code, message }
     }
@@ -150,7 +155,10 @@ impl From<WindowStateRepositoryError> for CommandError {
                 "The persisted window state is corrupt",
             ),
             WindowStateRepositoryError::Database(source) => {
-                tracing::error!(error = %source, "window state database operation failed");
+                tracing::error!(
+                    error_category = diagnostics::sqlx_error_category(&source),
+                    "window state database operation failed"
+                );
                 Self::new(
                     "windowStateDatabaseFailed",
                     "The window state database operation failed",
@@ -264,7 +272,11 @@ impl WindowGeometryTracker {
                 tokens.remove(&window_id);
             }
             if let Err(error) = repository.save_geometry(&window_id, geometry).await {
-                tracing::warn!(window_id, %error, "failed to save window geometry");
+                tracing::warn!(
+                    window_id,
+                    error_category = error.error_category(),
+                    "failed to save window geometry"
+                );
             }
         });
     }
@@ -285,7 +297,11 @@ impl WindowGeometryTracker {
         if let Err(error) =
             tauri::async_runtime::block_on(repository.save_geometry(&window_id, geometry))
         {
-            tracing::warn!(window_id, %error, "failed to save final window geometry");
+            tracing::warn!(
+                window_id,
+                error_category = error.error_category(),
+                "failed to save final window geometry"
+            );
         }
         let mut tokens = self
             .latest_tokens
@@ -342,7 +358,10 @@ pub(crate) async fn restore_window_geometry<R: Runtime>(
         let monitors = match window.available_monitors() {
             Ok(monitors) => monitors,
             Err(error) => {
-                tracing::warn!(%error, "failed to read monitor layout while restoring window");
+                tracing::warn!(
+                    error_category = diagnostics::tauri_error_category(&error),
+                    "failed to read monitor layout while restoring window"
+                );
                 Vec::new()
             }
         };
@@ -393,22 +412,34 @@ pub(crate) async fn restore_window_geometry<R: Runtime>(
             },
         );
         if let Err(error) = window.set_size(PhysicalSize::new(size.0, size.1)) {
-            tracing::warn!(%error, "failed to restore window size");
+            tracing::warn!(
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to restore window size"
+            );
         }
         if let Some(position) = position
             && let Err(error) = window.set_position(PhysicalPosition::new(position.0, position.1))
         {
-            tracing::warn!(%error, "failed to restore window position");
+            tracing::warn!(
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to restore window position"
+            );
         }
     }
     if geometry.is_maximized {
         if let Err(error) = window.maximize() {
-            tracing::warn!(%error, "failed to restore maximized window state");
+            tracing::warn!(
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to restore maximized window state"
+            );
         }
     }
     if geometry.is_fullscreen {
         if let Err(error) = window.set_fullscreen(true) {
-            tracing::warn!(%error, "failed to restore fullscreen window state");
+            tracing::warn!(
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to restore fullscreen window state"
+            );
         }
     }
     Ok(())
@@ -582,16 +613,24 @@ pub(crate) async fn open_app_window<R: Runtime>(
     match build_result {
         Ok(window) => {
             if let Err(error) = activate_window(&window) {
-                tracing::warn!(window_label = %label, %error, "new application window was created but could not be focused");
+                tracing::warn!(
+                    window_label = %label,
+                    error_category = diagnostics::tauri_error_category(&error),
+                    "new application window was created but could not be focused"
+                );
             }
         }
         Err(build_error) => {
-            tracing::error!(window_label = %label, error = %build_error, "failed to create application window");
+            tracing::error!(
+                window_label = %label,
+                error_category = diagnostics::tauri_error_category(&build_error),
+                "failed to create application window"
+            );
             if let Err(cleanup_error) = repository.discard_reserved_window(window_id.as_str()).await
             {
                 tracing::error!(
                     window_label = %label,
-                    error = %cleanup_error,
+                    error_category = cleanup_error.error_category(),
                     "failed to discard state for an uncreated application window"
                 );
             }
@@ -601,7 +640,7 @@ pub(crate) async fn open_app_window<R: Runtime>(
 
     emit_server_reference_change(&app);
 
-    tracing::info!(
+    tracing::debug!(
         window_id = window_id.as_str(),
         window_label = %label,
         "application window opened"
@@ -619,7 +658,10 @@ pub(crate) fn open_protocol_debug_window<R: Runtime>(
 ) -> Result<(), CommandError> {
     if let Some(window) = app.get_webview_window(PROTOCOL_DEBUG_WINDOW_LABEL) {
         return activate_window(&window).map_err(|error| {
-            tracing::warn!(%error, "failed to focus existing protocol debugger window");
+            tracing::warn!(
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to focus existing protocol debugger window"
+            );
             CommandError::activation_failed()
         });
     }
@@ -642,12 +684,18 @@ pub(crate) fn open_protocol_debug_window<R: Runtime>(
     .prevent_overflow()
     .build()
     .map_err(|error| {
-        tracing::error!(%error, "failed to create protocol debugger window");
+        tracing::error!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to create protocol debugger window"
+        );
         CommandError::creation_failed()
     })?;
 
     activate_window(&window).map_err(|error| {
-        tracing::warn!(%error, "failed to focus new protocol debugger window");
+        tracing::warn!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to focus new protocol debugger window"
+        );
         CommandError::activation_failed()
     })
 }
@@ -705,13 +753,20 @@ fn emit_server_reference_change<R: Runtime>(app: &AppHandle<R>) {
         WINDOW_SERVER_REFERENCES_CHANGED_EVENT,
         WindowServerReferencesChanged {},
     ) {
-        tracing::warn!(%error, "failed to publish changed window server references");
+        tracing::warn!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to publish changed window server references"
+        );
     }
 }
 
 fn emit_window_state_change<R: Runtime>(window: &WebviewWindow<R>, state: &WindowState) {
     if let Err(error) = window.emit("window-state-changed", state) {
-        tracing::warn!(window_label = window.label(), %error, "failed to publish changed window state");
+        tracing::warn!(
+            window_label = window.label(),
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to publish changed window state"
+        );
     }
 }
 
@@ -730,7 +785,11 @@ fn activate_window_by_id<R: Runtime>(
         .get_webview_window(&label)
         .ok_or_else(CommandError::activation_failed)?;
     activate_window(&window).map_err(|error| {
-        tracing::warn!(window_label = %label, %error, "failed to focus existing application window");
+        tracing::warn!(
+            window_label = %label,
+            error_category = diagnostics::tauri_error_category(&error),
+            "failed to focus existing application window"
+        );
         CommandError::activation_failed()
     })?;
     Ok(window)
@@ -743,7 +802,10 @@ pub(crate) fn activate_main_window<R: Runtime>(app: &AppHandle<R>) {
     };
 
     if let Err(error) = activate_window(&window) {
-        tracing::warn!(%error, "single-instance activation could not focus the main window");
+        tracing::warn!(
+            error_category = diagnostics::tauri_error_category(&error),
+            "single-instance activation could not focus the main window"
+        );
     }
 }
 
@@ -771,17 +833,29 @@ pub(crate) async fn activate_application_window_from_notification<R: Runtime>(
             let _ = sender.send(result);
         })
         .map_err(|error| {
-            tracing::warn!(window_label = label, %error, "failed to schedule application window activation");
+            tracing::warn!(
+                window_label = label,
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to schedule application window activation"
+            );
             CommandError::activation_failed()
         })?;
     receiver
         .await
-        .map_err(|error| {
-            tracing::warn!(window_label = label, %error, "application window activation was canceled");
+        .map_err(|_| {
+            tracing::warn!(
+                window_label = label,
+                error_category = "channel_closed",
+                "application window activation was canceled"
+            );
             CommandError::activation_failed()
         })?
         .map_err(|error| {
-            tracing::warn!(window_label = label, %error, "failed to focus application window");
+            tracing::warn!(
+                window_label = label,
+                error_category = diagnostics::tauri_error_category(&error),
+                "failed to focus application window"
+            );
             CommandError::activation_failed()
         })
 }

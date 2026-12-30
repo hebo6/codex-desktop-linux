@@ -24,7 +24,24 @@ describe("preferences transport", () => {
 
   it("通过受限命令读写偏好并读取诊断", async () => {
     const invoke = vi.fn(async (command: string) => command === "read_system_diagnostics"
-      ? { clientVersion: "0.1.0", protocolBaseline: "abc", operatingSystem: "linux", architecture: "x86_64", webviewVersion: "2.48.1", sessionType: null, desktop: null }
+      ? {
+          clientVersion: "0.1.0",
+          protocolBaseline: "abc",
+          operatingSystem: "linux",
+          architecture: "x86_64",
+          webviewVersion: "2.48.1",
+          sessionType: null,
+          desktop: null,
+          recentEvents: [
+            {
+              timestampMs: 1_700_000_000_000,
+              level: "warn",
+              component: "connection::http_connect",
+              event: "http_connect_proxy_tunnel_failed",
+              fields: { connection_id: "conn-1", error_category: "proxy_rejected" },
+            },
+          ],
+        }
       : {});
     const store = createPreferencesStore({ invoke } as Pick<TauriIpc, "invoke">);
     await store.load();
@@ -32,7 +49,9 @@ describe("preferences transport", () => {
     await store.clearApplicationLogs();
     await store.clearTemporaryFiles();
     await store.clearAllLocalData();
-    await store.readDiagnostics();
+    const diagnostics = await store.readDiagnostics();
+    expect(diagnostics.recentEvents).toHaveLength(1);
+    expect(diagnostics.recentEvents[0]?.event).toBe("http_connect_proxy_tunnel_failed");
     expect(invoke.mock.calls.map(([command]) => command)).toEqual([
       "load_preferences",
       "save_preferences",

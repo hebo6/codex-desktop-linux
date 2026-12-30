@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CapabilityClient, ConversationClient } from "../appServer";
+import {
+  classifyUnknownError,
+  recordDiagnosticEvent,
+} from "../diagnostics/diagnosticEvents";
 import type { AppInfo } from "../protocol/generated/types/AppsListResponse";
 import type { FuzzyFileSearchResult } from "../protocol/generated/types/FuzzyFileSearchResponse";
 import type { Model } from "../protocol/generated/types/ModelListResponse";
@@ -86,7 +90,12 @@ export function useComposerCapabilities(
       },
       (reason: unknown) => {
         if (!disposed) {
-          console.error("读取模型列表失败", reason);
+          recordDiagnosticEvent({
+            level: "warn",
+            component: "composer_capabilities",
+            event: "list_models_failed",
+            fields: classifyUnknownError(reason),
+          });
           setModelsLoading(false);
           setModelsError("无法读取服务器模型列表");
         }

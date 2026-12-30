@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 
 import type { ProxyId, ProxyProfile, ServerId, ServerProfile } from "../configuration";
 import type { PermissionProfileSummary } from "../protocol/generated/types/PermissionProfileListResponse";
+import type { RpcDiagnosticCounts } from "../protocol/rpc";
 import type {
   AppPreferences,
   PreferencesStore,
@@ -13,6 +14,12 @@ import {
   readConversationLoadDiagnostics,
   type ConversationLoadDiagnostic,
 } from "../diagnostics/conversationLoadDiagnostics";
+import {
+  clearDiagnosticEvents,
+  readDiagnosticEvents,
+  subscribeDiagnosticEvents,
+  type DiagnosticEvent,
+} from "../diagnostics/diagnosticEvents";
 import { KEYBOARD_SHORTCUT_GROUPS } from "./keyboardShortcuts";
 import type { ServerConnectionView } from "./ServerSwitcher";
 import { useModalLayer } from "./modalStack";
@@ -66,6 +73,7 @@ export interface SettingsDialogProps {
   readonly onBeforeClearAllLocalData: () => Promise<void>;
   readonly onAllLocalDataCleared: () => void;
   readonly onOpenProtocolDebug: () => void;
+  readonly readProtocolDiagnosticCounts?: () => RpcDiagnosticCounts | null;
 }
 
 type CleanupKind = "logs" | "temporary" | "all";
@@ -106,10 +114,12 @@ function SettingsDialogContent({
   onBeforeClearAllLocalData,
   onAllLocalDataCleared,
   onOpenProtocolDebug,
+  readProtocolDiagnosticCounts,
 }: SettingsDialogProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [diagnostics, setDiagnostics] = useState<SystemDiagnostics | null>(null);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
+  const [diagnosticsRevision, setDiagnosticsRevision] = useState(0);
   const [cleanupState, setCleanupState] = useState<{
     readonly kind: CleanupKind;
     readonly status: CleanupStatus;
@@ -125,8 +135,12 @@ function SettingsDialogContent({
     return () => previous?.focus();
   }, []);
 
+  useEffect(() => subscribeDiagnosticEvents(() => {
+    setDiagnosticsRevision((revision) => revision + 1);
+  }), []);
+
   useEffect(() => {
-    if (section !== "diagnostics" || diagnostics !== null) return;
+    if (section !== "diagnostics") return;
     let active = true;
     void preferencesStore.readDiagnostics().then(
       (report) => {
@@ -140,7 +154,7 @@ function SettingsDialogContent({
       },
     );
     return () => { active = false; };
-  }, [diagnostics, preferencesStore, section]);
+  }, [preferencesStore, section]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -176,7 +190,21 @@ function SettingsDialogContent({
     recentConnectionError,
     serverCount: servers.length,
     conversationLoads: readConversationLoadDiagnostics(),
-  }), [connectionPhase, currentConnectionStage, currentServer, currentServerName, diagnostics, proxies, recentConnectionError, servers.length]);
+    frontendEvents: readDiagnosticEvents(),
+    protocolDiagnosticCounts: readProtocolDiagnosticCounts?.() ?? null,
+  }), [
+    connectionPhase,
+    currentConnectionStage,
+    currentServer,
+    currentServerName,
+    diagnostics,
+    diagnosticsRevision,
+    proxies,
+    readProtocolDiagnosticCounts,
+    recentConnectionError,
+    section,
+    servers.length,
+  ]);
 
   const clearData = async (kind: CleanupKind) => {
     setCleanupState({ kind, status: "clearing" });
@@ -184,6 +212,8 @@ function SettingsDialogContent({
       switch (kind) {
         case "logs":
           await preferencesStore.clearApplicationLogs();
+          clearDiagnosticEvents();
+          setDiagnostics(null);
           break;
         case "temporary":
           await preferencesStore.clearTemporaryFiles();
@@ -191,6 +221,8 @@ function SettingsDialogContent({
         case "all":
           await onBeforeClearAllLocalData();
           await preferencesStore.clearAllLocalData();
+          clearDiagnosticEvents();
+          setDiagnostics(null);
           setCleanupState({ kind, status: "cleared" });
           onAllLocalDataCleared();
           return;
@@ -354,7 +386,18 @@ function serverPhaseLabel(phase: ServerConnectionView["phase"]): string {
   }
 }
 
-function buildDiagnosticReport(input: { readonly diagnostics: SystemDiagnostics; readonly connectionPhase: ConnectionPhase; readonly currentConnectionStage: string | null; readonly currentServerName: string; readonly currentProxyType: string; readonly recentConnectionError: string | null; readonly serverCount: number; readonly conversationLoads: readonly ConversationLoadDiagnostic[] }): string {
+function buildDiagnosticReport(input: {
+  readonly diagnostics: SystemDiagnostics;
+  readonly connectionPhase: ConnectionPhase;
+  readonly currentConnectionStage: string | null;
+  readonly currentServerName: string;
+  readonly currentProxyType: string;
+  readonly recentConnectionError: string | null;
+  readonly serverCount: number;
+  readonly conversationLoads: readonly ConversationLoadDiagnostic[];
+  readonly frontendEvents: readonly DiagnosticEvent[];
+  readonly protocolDiagnosticCounts: RpcDiagnosticCounts | null;
+}): string {
   return [
     `Codex Desktop Linux ${input.diagnostics.clientVersion}`,
     `协议基线 ${input.diagnostics.protocolBaseline}`,
@@ -369,7 +412,64 @@ function buildDiagnosticReport(input: { readonly diagnostics: SystemDiagnostics;
     `最近错误 ${input.recentConnectionError ?? "无"}`,
     `已保存服务器 ${input.serverCount}`,
     ...conversationLoadReport(input.conversationLoads),
+    ...protocolAndEventDiagnosticsReport(
+      input.diagnostics.recentEvents,
+      input.frontendEvents,
+      input.protocolDiagnosticCounts,
+    ),
   ].join("\n");
+}
+
+function protocolAndEventDiagnosticsReport(
+  backendEvents: readonly DiagnosticEvent[],
+  frontendEvents: readonly DiagnosticEvent[],
+  protocolCounts: RpcDiagnosticCounts | null,
+): readonly string[] {
+  const mergedEvents = [...backendEvents, ...frontendEvents]
+    .sort((left, right) => right.timestampMs - left.timestampMs)
+    .slice(0, 50);
+  const hasProtocolCounts = protocolCounts !== null && (
+    protocolCounts.unknownNotifications > 0 ||
+    protocolCounts.unknownServerRequests > 0 ||
+    protocolCounts.staleResponses > 0 ||
+    protocolCounts.unknownResponses > 0
+  );
+  if (mergedEvents.length === 0 && !hasProtocolCounts) {
+    return [
+      "协议诊断计数 当前进程暂无异常记录",
+      "近期异常事件（脱敏） 当前进程暂无异常记录",
+    ];
+  }
+
+  const lines: string[] = [
+    protocolCounts === null
+      ? "协议诊断计数 当前无活跃会话"
+      : [
+          "协议诊断计数",
+          `未知通知 ${protocolCounts.unknownNotifications}`,
+          `未知服务端请求 ${protocolCounts.unknownServerRequests}`,
+          `过期响应 ${protocolCounts.staleResponses}`,
+          `未知响应 ${protocolCounts.unknownResponses}`,
+        ].join(" · "),
+  ];
+  if (mergedEvents.length === 0) {
+    lines.push("近期异常事件（脱敏） 当前进程暂无异常记录");
+  } else {
+    lines.push(`近期异常事件（脱敏） 共 ${mergedEvents.length} 条`);
+    for (const event of mergedEvents) {
+      lines.push(formatDiagnosticEventLine(event));
+    }
+  }
+  return lines;
+}
+
+function formatDiagnosticEventLine(event: DiagnosticEvent): string {
+  const timestamp = new Date(event.timestampMs).toISOString();
+  const fieldPairs = Object.entries(event.fields)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(" ");
+  const suffix = fieldPairs.length > 0 ? ` ${fieldPairs}` : "";
+  return `- [${timestamp}] [${event.level.toUpperCase()}] ${event.component}.${event.event}${suffix}`;
 }
 
 function conversationLoadReport(

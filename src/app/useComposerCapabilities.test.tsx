@@ -1,7 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CapabilityClient } from "../appServer";
+import {
+  clearDiagnosticEvents,
+  readDiagnosticEvents,
+} from "../diagnostics/diagnosticEvents";
 import type {
   AppsListParams,
   AppsListResponse,
@@ -20,9 +24,12 @@ function completed<T>(value: T): RequestHandle<T> {
   };
 }
 
+afterEach(() => {
+  clearDiagnosticEvents();
+});
+
 describe("useComposerCapabilities", () => {
   it("读取模型失败后可单独重试，不重置其他配置", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const failure = new Error("unavailable");
     const client = {
       listApps: () => completed({ data: [] }),
@@ -37,7 +44,12 @@ describe("useComposerCapabilities", () => {
     } satisfies CapabilityClient;
     const { result } = renderHook(() => useComposerCapabilities(client, "/workspace"));
     await waitFor(() => expect(result.current.error).toBe("无法读取服务器模型列表"));
-    expect(log).toHaveBeenCalledWith("读取模型列表失败", failure);
+    expect(readDiagnosticEvents()).toContainEqual(expect.objectContaining({
+      level: "warn",
+      component: "composer_capabilities",
+      event: "list_models_failed",
+      fields: { error_kind: "Error" },
+    }));
     act(() => result.current.retryModels!());
     await waitFor(() => expect(result.current.modelsLoading).toBe(false));
     expect(result.current.retryModels).toBeUndefined();
