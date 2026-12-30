@@ -2,9 +2,17 @@
 
 基于 Tauri 2、React、TypeScript 和 Rust 构建的独立 Linux Codex app-server 协议桌面客户端
 
-![Codex Desktop Linux 深色模式会话界面](docs/images/conversation.png)
+[下载最新版](https://github.com/hebo6/codex-desktop-linux/releases/latest) · 提供 x86_64 和 aarch64 的 AppImage、deb 与 rpm 安装包
 
-![Codex Desktop Linux 浅色模式会话界面](docs/images/conversation-light.png)
+## 截图
+
+展开执行过程，查看命令、文件变更和测试结果
+
+![深色模式下展开搜索框防抖任务，查看代码高亮和文件增删统计](docs/images/workflow-dark.png)
+
+在回答中直接查看交互式图表，也可全屏预览
+
+![浅色模式下的首屏加载时间趋势图，对比版本上线前后的 P95 和 P50](docs/images/visualization-light.png)
 
 ## 项目特点
 
