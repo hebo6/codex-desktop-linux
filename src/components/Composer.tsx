@@ -89,7 +89,7 @@ interface Suggestion {
 interface SlashCommand {
   readonly name: string;
   readonly description: string;
-  readonly behavior: "compact" | "review" | "insert" | "attach" | "settings" | "unavailable";
+  readonly behavior: "compact" | "review" | "insert" | "attach" | "goal" | "settings" | "unavailable";
   readonly unavailableReason?: string;
 }
 
@@ -97,7 +97,7 @@ const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "review", description: "审查当前工作区的未提交修改", behavior: "review" },
   { name: "compact", description: "压缩当前会话上下文", behavior: "compact" },
   { name: "continue", description: "继续最近可继续的任务", behavior: "unavailable", unavailableReason: "请从最近会话列表选择要继续的任务" },
-  { name: "goal", description: "创建或查看目标流程", behavior: "insert" },
+  { name: "goal", description: "创建或查看会话目标", behavior: "goal" },
   { name: "init", description: "初始化项目指导文件", behavior: "insert" },
   { name: "mcp", description: "查看 MCP 工具和资源", behavior: "insert" },
   { name: "plan", description: "请求计划模式", behavior: "insert" },
@@ -173,6 +173,7 @@ export interface ComposerProps {
     command: string,
     configuration?: ConversationTurnConfiguration,
   ) => Promise<boolean>;
+  readonly onOpenGoal?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onQueue: (input: TurnStartParams["input"]) => Promise<boolean>;
   readonly onSearchFiles?: (query: string) => Promise<readonly FuzzyFileSearchResult[]>;
@@ -237,6 +238,7 @@ export function Composer({
   onPickCwd,
   onRunImmediateCommand,
   onRunShellCommand,
+  onOpenGoal,
   onOpenSettings,
   onQueue,
   onSearchFiles,
@@ -939,14 +941,15 @@ export function Composer({
         );
         setTrigger(null);
         attachmentInputRef.current?.click();
-      } else if (command.behavior === "settings") {
+      } else if (command.behavior === "settings" || (command.behavior === "goal" && onOpenGoal)) {
         changeComposerContent(
           (current) => ({ ...current, text: next }),
           nextSelection,
         );
         setTrigger(null);
-        onOpenSettings?.();
-      } else if (command.behavior === "insert") {
+        if (command.behavior === "goal") onOpenGoal?.();
+        else onOpenSettings?.();
+      } else if (command.behavior === "insert" || command.behavior === "goal") {
         const replacement = `/${command.name}${keepTyping ? " " : " "}`;
         const inserted = replaceTrigger(text, trigger, replacement);
         const cursor = trigger.start + replacement.length;

@@ -2024,6 +2024,17 @@ describe("Composer", () => {
     }
   });
 
+  it("已有会话选择目标管理只移除命令，保留其余草稿", async () => {
+    const user = userEvent.setup();
+    const onOpenGoal = vi.fn();
+    renderComposer({ onOpenGoal });
+    const editor = screen.getByRole("textbox", { name: "任务输入" });
+    await user.type(editor, "保留草稿 /goal");
+    await user.keyboard("{Enter}");
+    expect(onOpenGoal).toHaveBeenCalledOnce();
+    expect(editor).toHaveValue("保留草稿 ");
+  });
+
   it("命令菜单筛选结果变化但选中索引不变时仍滚动到新选项", async () => {
     const user = userEvent.setup();
     renderComposer();

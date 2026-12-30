@@ -17,7 +17,8 @@ export function ToolEventProvider({ children, records, threadId }: {
     if (!records || threadId === null) return EMPTY_INDEX;
     const byItem = new Map<string, ServerEventRecord[]>();
     for (const record of records) {
-      if (record.threadId !== threadId || record.itemId === undefined || record.status === "completed") continue;
+      if (record.threadId !== threadId || record.itemId === undefined) continue;
+      if (record.status === "completed" && record.method !== "item/autoApprovalReview/completed") continue;
       const group = byItem.get(record.itemId);
       if (group) group.push(record);
       else byItem.set(record.itemId, [record]);

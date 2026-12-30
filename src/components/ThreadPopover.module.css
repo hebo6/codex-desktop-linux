@@ -1,0 +1,72 @@
+.popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(404px, calc(100vw - 20px));
+  overflow: hidden;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: 18px;
+  outline: none;
+  color: var(--color-text-primary);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  font-size: 13px;
+  line-height: 1.5;
+  transform-origin: top right;
+  animation: reveal 160ms var(--ease-spring);
+}
+
+.popover[data-align="start"] { transform-origin: top left; }
+.popover[data-side="above"] { transform-origin: bottom left; }
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  margin: 0 12px 0 16px;
+  border-bottom: 1px solid var(--color-divider-subtle);
+}
+
+.close {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: var(--color-text-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--duration-fast) ease;
+}
+
+.close:is(:hover, :focus-visible) { background: var(--color-fill-hover); }
+
+.body {
+  min-height: 0;
+  max-height: min(520px, 65vh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  animation: enter 160ms var(--ease-standard);
+}
+
+@keyframes reveal {
+  from { opacity: 0; transform: scale(0.97); }
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover, .body { animation: none; }
+}

@@ -22,6 +22,7 @@ export interface InteractionSnapshot {
 }
 
 export interface ServerRequestFailure {
+  readonly receivedAt: number;
   readonly key: string;
   readonly method: ServerRequest["method"];
   readonly reason: "dynamic_tool_unregistered" | "external_auth_unavailable" | "attestation_unavailable";
@@ -141,7 +142,7 @@ export class AppServerInteractionClient {
   ): never {
     const message = FAILURE_MESSAGES[reason];
     this.failures = Object.freeze([...this.failures, Object.freeze({
-      key: requestKey(request.id), method: request.method, reason, message, threadId,
+      key: requestKey(request.id), method: request.method, reason, message, threadId, receivedAt: Date.now(),
     })].slice(-MAX_FAILURES));
     this.publish();
     throw new RpcServerRequestError(-32601, message);

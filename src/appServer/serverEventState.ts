@@ -114,6 +114,7 @@ export const SERVER_NOTIFICATION_POLICIES = {
 
 export type ServerEventStatus = "running" | "completed" | "failed" | "warning" | "unknown" | "info";
 export interface ServerEventRecord {
+  readonly receivedAt: number;
   readonly id: string;
   readonly method: KnownServerNotificationMethod | "protocol/diagnostic";
   readonly title: string;
@@ -756,16 +757,16 @@ export class ServerEventStore {
   private patch(values: Partial<ServerEventSnapshot>): void { this.snapshot = { ...this.snapshot, ...values }; }
   private publish(): void { for (const listener of this.listeners) listener(); }
   private updateRecord(id: string, values: Partial<ServerEventRecord>): void {
-    this.patch({ records: this.snapshot.records.map((entry) => entry.id === id ? { ...entry, ...values } : entry) });
+    this.patch({ records: this.snapshot.records.map((entry) => entry.id === id ? { ...entry, ...values, receivedAt: Date.now() } : entry) });
   }
   private record(notification: ServerNotification, title: string, detail: string, status: ServerEventStatus, id = `event:${++this.serial}`, threadId?: string, turnId?: string, text?: string, includeParams = true): void {
     const params = includeParams ? JSON.stringify(notification.params, (key, value: unknown) => /token|password|secret|authorization|cookie|private.?key|api.?key|credential|ice.?pwd/iu.test(key) ? "[已隐藏]" : Array.isArray(value) ? value.slice(0, SERVER_EVENT_LIMITS.entities) : typeof value === "string" ? value.slice(0, SERVER_EVENT_LIMITS.details) : value, 2) : undefined;
     const previous = this.snapshot.records.find((entry) => entry.id === id);
-    const record: ServerEventRecord = { id, method: notification.method, title, detail: clipped(detail, SERVER_EVENT_LIMITS.details), status, threadId, turnId, text: text === undefined ? undefined : clipped(text), params: params === undefined ? undefined : params.slice(0, SERVER_EVENT_LIMITS.details), truncated: (text?.length ?? 0) > SERVER_EVENT_LIMITS.text || detail.length > SERVER_EVENT_LIMITS.details || (params?.length ?? 0) > SERVER_EVENT_LIMITS.details || previous?.truncated === true };
+    const record: Omit<ServerEventRecord, "receivedAt"> = { id, method: notification.method, title, detail: clipped(detail, SERVER_EVENT_LIMITS.details), status, threadId, turnId, text: text === undefined ? undefined : clipped(text), params: params === undefined ? undefined : params.slice(0, SERVER_EVENT_LIMITS.details), truncated: (text?.length ?? 0) > SERVER_EVENT_LIMITS.text || detail.length > SERVER_EVENT_LIMITS.details || (params?.length ?? 0) > SERVER_EVENT_LIMITS.details || previous?.truncated === true };
     this.saveRecord({ ...record, ...toolTarget(notification) });
   }
-  private saveRecord(record: ServerEventRecord): void {
-    const records = [...this.snapshot.records.filter((entry) => entry.id !== record.id), record];
+  private saveRecord(record: Omit<ServerEventRecord, "receivedAt">): void {
+    const records = [...this.snapshot.records.filter((entry) => entry.id !== record.id), { ...record, receivedAt: Date.now() }];
     this.patch({ records: records.slice(-SERVER_EVENT_LIMITS.records), droppedRecords: this.snapshot.droppedRecords + Math.max(0, records.length - SERVER_EVENT_LIMITS.records) });
   }
   private finishThread(threadId: string, turnId?: string): void {

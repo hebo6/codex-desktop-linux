@@ -89,6 +89,7 @@ import {
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
+import { AnswerChanges } from "./TurnChanges";
 import { ToolEvents, useHasToolEvents } from "./ToolEvents";
 import { overflowTitleProps } from "./overflowTitle";
 import { useActivityAnchor } from "./useActivityAnchor";
@@ -1787,6 +1788,9 @@ const ConversationRowView = memo(function ConversationRowView({
       {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
       blobUrlFactory={blobUrlFactory}
       item={row.segment.item}
+      {...(row.segment.item.type === "agentMessage" && row.segment.item.phase === "final_answer" &&
+        row.turn.items.findLast((item) => item.type === "agentMessage" && item.phase === "final_answer")?.id === row.segment.item.id &&
+        onOpenDiff !== undefined ? { changes: <AnswerChanges turnId={row.turn.id} onOpenDiff={onOpenDiff} /> } : {})}
       streaming={row.turn.status === "inProgress" && row.isLastSegmentInTurn}
       {...(row.turn.completedAt === undefined
         ? {}
@@ -1970,6 +1974,7 @@ function ItemView({
   shellCommandDisabled = false,
   streaming = false,
   threadId,
+  changes,
   turnCompletedAt,
   turnStartedAt,
 }: {
@@ -1986,6 +1991,7 @@ function ItemView({
   readonly shellCommandDisabled?: boolean;
   readonly streaming?: boolean;
   readonly threadId: string;
+  readonly changes?: ReactNode;
   readonly turnCompletedAt?: number | null;
   readonly turnStartedAt?: number | null;
 }) {
@@ -2029,6 +2035,7 @@ function ItemView({
     case "agentMessage":
       return (
         <AgentMessage
+          changes={changes}
           streaming={streaming}
           asyncQuestionReplyDisabled={asyncQuestionReplyDisabled}
           {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
@@ -2760,6 +2767,7 @@ function AgentMessage({
   onOpenLink,
   onRunShellCommand,
   shellCommandDisabled,
+  changes,
   turnCompletedAt,
 }: {
   readonly onReplyToAsyncQuestion?: (text: string) => Promise<boolean>;
@@ -2770,6 +2778,7 @@ function AgentMessage({
   readonly onOpenLink?: (link: string) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
   readonly shellCommandDisabled: boolean;
+  readonly changes?: ReactNode;
   readonly turnCompletedAt?: number | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -2814,6 +2823,7 @@ function AgentMessage({
       </div>
       {isFinal ? (
         <div className={styles.agentActions}>
+          {changes}
           <CopyButton
             alternateValue={() => markdownToPlainText(item.text, { answer: true })}
             iconOnly

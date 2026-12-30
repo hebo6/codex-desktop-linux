@@ -1360,6 +1360,11 @@ describe("ConversationView", () => {
     view.rerender(renderEvents());
     expect(screen.getByText("操作被拒绝 · 权限不足")).toBeVisible();
     expect(screen.queryByText("正在审查操作")).not.toBeInTheDocument();
+    store.consume({ method: "item/autoApprovalReview/completed", params: {
+      ...review, reviewId: "retry", decisionSource: "agent", completedAtMs: 3, review: { status: "approved" },
+    } });
+    view.rerender(renderEvents());
+    expect(screen.getByText("审查已通过")).toBeVisible();
   });
 
   it("相对路径按所属工作目录去重，最终回答前后的操作分开显示", () => {

@@ -14,7 +14,8 @@ import { useQueueMessageEditing } from "./app/useQueueMessageEditing";
 import { recentAsyncQuestion } from "./app/asyncQuestions";
 import { useBackgroundTerminals } from "./app/useBackgroundTerminals";
 import { ContextWindowIndicator } from "./components/ContextWindowIndicator";
-import { ServerActivityPanel } from "./components/ServerActivityPanel";
+import { ThreadTools, type ThreadToolsHandle } from "./components/ThreadTools";
+import { ConversationActivityProvider } from "./components/TurnChanges";
 import { ThreadQueuePanel } from "./components/ThreadQueuePanel";
 import { useComposerCapabilities } from "./app/useComposerCapabilities";
 import { resolveTaskDirectory, useServerProjects, type TaskDirectory } from "./app/useServerProjects";
@@ -539,6 +540,7 @@ export function App({
     null,
   );
   const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
+  const threadTools = useRef<ThreadToolsHandle>(null);
   const [pendingForkTurnId, setPendingForkTurnId] = useState<string | null>(null);
   const [forkingTurnId, setForkingTurnId] = useState<string | null>(null);
   const [forkError, setForkError] = useState<string | null>(null);
@@ -2269,13 +2271,6 @@ export function App({
                         canEdit={queueEditing.available}
                         onEdit={queueEditing.edit}
                       />}
-                      <ServerActivityPanel
-                        store={connection.serverEvents}
-                        threadId={currentThreadId}
-                        turns={displayedRestoredThread?.turns ?? EMPTY_THREAD_TURNS}
-                        failures={serverInteractions.failures}
-                        onOpenDiff={openDiff}
-                      />
                       <TaskPlanPanel plan={turnPlan} />
                       <SubAgentPanel
                         agents={subAgents.agents}
@@ -2357,6 +2352,7 @@ export function App({
                     : {})}
                   onRunImmediateCommand={conversation.runImmediateCommand}
                   onRunShellCommand={conversation.runShellCommand}
+                  {...(currentThreadId !== null && !focusMode ? { onOpenGoal: () => threadTools.current?.openGoal() } : {})}
                   onOpenSettings={() => setSettingsSection("appearance")}
                   onQueue={conversation.queueInput}
                   onSearchFiles={composerCapabilities.searchFiles}
@@ -2380,74 +2376,76 @@ export function App({
             }
           >
             {displayedRestoredThread !== null ? (
-              <ConversationView
-                layoutKey={focusMode}
-                key={`${boundServerId}:${activeTabId}:${currentThreadId}`}
-                {...(activeTabId === null ? {} : {
-                  readingState: tabReadingStates.get(activeTabId)!,
-                })}
-                actionError={
-                  forkError ?? contentError ?? threadRestoreError
-                }
-                commandLocationRequest={commandLocationRequest}
-                questionLocationRequest={questionLocationRequest}
-                asyncQuestionReplyDisabled={asyncQuestionSendingDisabled}
-                onReplyToAsyncQuestion={(text) => conversation.sendInput([{ type: "text", text }])}
-                hasOlderTurns={
-                  !activeThreadSession?.offline &&
-                  typeof activeThreadSession?.olderTurnsCursor === "string"
-                }
-                loadingOlderTurns={
-                  activeThreadSession?.loadingOlderTurns ?? false
-                }
-                olderTurnsError={
-                  activeThreadSession?.olderTurnsError ?? null
-                }
-                {...(activeTabSession?.loadOlderTurns === null ||
-                    activeTabSession?.loadOlderTurns === undefined
-                  ? {}
-                  : { onLoadOlderTurns: activeTabSession.loadOlderTurns })}
-                {...(activeThreadSession?.offline ||
-                    activeTabSession?.loadTurnItemPage === null ||
-                    activeTabSession?.loadTurnItemPage === undefined
-                  ? {}
-                  : { onLoadTurnItemPage: activeTabSession.loadTurnItemPage })}
-                onOpenDiff={openDiff}
-                onOpenLink={openContentLink}
-                onOpenImage={(url, name) => {
-                  setContentError(null);
-                  setPreviewRequest({ dataUrl: url, name, type: "dataImage" });
-                }}
-                {...(readThreadImage === undefined ? {} : { readThreadImage })}
-                {...(
-                  connection.view.phase !== "ready" ||
-                  serverThreads.offline ||
-                  activeThreadSession?.offline
-                    ? {}
-                    : {
-                        onRunShellCommand: conversation.runShellCommand,
-                        shellCommandDisabled:
-                          conversation.activeTurnId !== null ||
-                          conversation.shellCommandActive ||
-                          conversation.stopping ||
-                          conversationBusy,
-                      }
-                )}
-                {...(serverThreads.offline || activeThreadSession?.offline
-                  ? {}
-                  : { onForkTurn: (turnId: string, isLatest: boolean) => {
-                  setForkError(null);
-                  if (isLatest) {
-                    void forkThread(turnId);
-                  } else {
-                    setPendingForkTurnId(turnId);
+              <ConversationActivityProvider store={connection.serverEvents} threadId={displayedRestoredThread.metadata.id}>
+                <ConversationView
+                  layoutKey={focusMode}
+                  key={`${boundServerId}:${activeTabId}:${currentThreadId}`}
+                  {...(activeTabId === null ? {} : {
+                    readingState: tabReadingStates.get(activeTabId)!,
+                  })}
+                  actionError={
+                    forkError ?? contentError ?? threadRestoreError
                   }
-                } })}
-                restoredThread={displayedRestoredThread}
-                turnItemPages={
-                  activeThreadSession?.turnItemPages ?? EMPTY_TURN_ITEM_PAGES
-                }
-              />
+                  commandLocationRequest={commandLocationRequest}
+                  questionLocationRequest={questionLocationRequest}
+                  asyncQuestionReplyDisabled={asyncQuestionSendingDisabled}
+                  onReplyToAsyncQuestion={(text) => conversation.sendInput([{ type: "text", text }])}
+                  hasOlderTurns={
+                    !activeThreadSession?.offline &&
+                    typeof activeThreadSession?.olderTurnsCursor === "string"
+                  }
+                  loadingOlderTurns={
+                    activeThreadSession?.loadingOlderTurns ?? false
+                  }
+                  olderTurnsError={
+                    activeThreadSession?.olderTurnsError ?? null
+                  }
+                  {...(activeTabSession?.loadOlderTurns === null ||
+                      activeTabSession?.loadOlderTurns === undefined
+                    ? {}
+                    : { onLoadOlderTurns: activeTabSession.loadOlderTurns })}
+                  {...(activeThreadSession?.offline ||
+                      activeTabSession?.loadTurnItemPage === null ||
+                      activeTabSession?.loadTurnItemPage === undefined
+                    ? {}
+                    : { onLoadTurnItemPage: activeTabSession.loadTurnItemPage })}
+                  onOpenDiff={openDiff}
+                  onOpenLink={openContentLink}
+                  onOpenImage={(url, name) => {
+                    setContentError(null);
+                    setPreviewRequest({ dataUrl: url, name, type: "dataImage" });
+                  }}
+                  {...(readThreadImage === undefined ? {} : { readThreadImage })}
+                  {...(
+                    connection.view.phase !== "ready" ||
+                    serverThreads.offline ||
+                    activeThreadSession?.offline
+                      ? {}
+                      : {
+                          onRunShellCommand: conversation.runShellCommand,
+                          shellCommandDisabled:
+                            conversation.activeTurnId !== null ||
+                            conversation.shellCommandActive ||
+                            conversation.stopping ||
+                            conversationBusy,
+                        }
+                  )}
+                  {...(serverThreads.offline || activeThreadSession?.offline
+                    ? {}
+                    : { onForkTurn: (turnId: string, isLatest: boolean) => {
+                    setForkError(null);
+                    if (isLatest) {
+                      void forkThread(turnId);
+                    } else {
+                      setPendingForkTurnId(turnId);
+                    }
+                  } })}
+                  restoredThread={displayedRestoredThread}
+                  turnItemPages={
+                    activeThreadSession?.turnItemPages ?? EMPTY_TURN_ITEM_PAGES
+                  }
+                />
+              </ConversationActivityProvider>
             ) : (
               <ConversationPlaceholder
                 detail={threadRestoreError}
@@ -2538,21 +2536,36 @@ export function App({
             />
           )
         }
-        topbarAccessory={focusMode ? null : (
-          <RateLimitIndicator
-            accountEmail={accountIdentity.email}
-            data={accountRateLimits.data}
-            error={accountRateLimits.error}
-            loading={accountRateLimits.loading}
-            onRefresh={refreshAccountDetails}
-            refreshing={accountRateLimits.refreshing}
-            updatedAt={accountRateLimits.updatedAt}
-            onConsumeResetCredit={accountRateLimits.consumeResetCredit}
-            resetting={accountRateLimits.resetting}
-            tokenUsageData={accountTokenUsage.data}
-            tokenUsageError={accountTokenUsage.error}
-            tokenUsageLoading={accountTokenUsage.loading}
-          />
+        topbarAccessory={(
+          <>
+            <ThreadTools
+              ref={threadTools}
+              key={boundServerId}
+              threadId={focusMode ? null : currentThreadId}
+              client={connection.conversationClient}
+              store={connection.serverEvents}
+              turns={displayedRestoredThread?.turns ?? EMPTY_THREAD_TURNS}
+              activeTurnId={conversation.activeTurnId}
+              failures={serverInteractions.failures}
+              onOpenDiff={openDiff}
+            />
+            {focusMode ? null : (
+              <RateLimitIndicator
+                accountEmail={accountIdentity.email}
+                data={accountRateLimits.data}
+                error={accountRateLimits.error}
+                loading={accountRateLimits.loading}
+                onRefresh={refreshAccountDetails}
+                refreshing={accountRateLimits.refreshing}
+                updatedAt={accountRateLimits.updatedAt}
+                onConsumeResetCredit={accountRateLimits.consumeResetCredit}
+                resetting={accountRateLimits.resetting}
+                tokenUsageData={accountTokenUsage.data}
+                tokenUsageError={accountTokenUsage.error}
+                tokenUsageLoading={accountTokenUsage.loading}
+              />
+            )}
+          </>
         )}
       />
 

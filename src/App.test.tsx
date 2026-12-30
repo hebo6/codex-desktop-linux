@@ -656,6 +656,37 @@ describe("App", () => {
     expect(screen.queryByRole("searchbox", { name: "搜索会话" })).not.toBeInTheDocument();
   });
 
+  it("最终回答只显示一个变更入口，不在输入区常驻，关掉差异仍可继续查看列表", async () => {
+    const events = new ServerEventStore();
+    const { emitNotification } = renderSidebarThreadScenario(false, events);
+    fireEvent.click(await screen.findByRole("button", { name: /侧边栏目标，线程空闲/u }));
+    await screen.findByText("这个会话还没有回合");
+    const threadId = SIDEBAR_THREAD.id;
+    const turnId = "changes";
+    const turn = { id: turnId, itemsView: "full", status: "completed", items: [
+      { type: "agentMessage", phase: "final_answer", id: "first", text: "第一次回答" },
+      { type: "agentMessage", phase: "final_answer", id: "last", text: "最后一次回答" },
+    ] } satisfies ThreadTurn;
+    const diff = "diff --git a/main.ts b/main.ts\n--- a/main.ts\n+++ b/main.ts\n@@ -1 +1 @@\n-before\n+after\n";
+    act(() => {
+      emitNotification({ method: "turn/started", params: { threadId, turn: { ...turn, status: "inProgress" } } });
+      events.consume({ method: "turn/diff/updated", params: { threadId, turnId, diff } });
+      emitNotification({ method: "turn/completed", params: { threadId, turn } });
+    });
+    const changes = await screen.findByRole("button", { name: /^查看本轮变更/u });
+    expect(screen.getByText("最后一次回答").closest("article")).toContainElement(changes);
+    expect(screen.queryByRole("button", { name: /^运行状态/u })).not.toBeInTheDocument();
+    fireEvent.click(changes);
+    const file = screen.getByRole("button", { name: /^修改 main.ts/u });
+    fireEvent.click(file);
+    const preview = await screen.findByRole("dialog", { name: "main.ts" });
+    fireEvent.keyDown(preview, { key: "Escape" });
+    await waitFor(() => expect(preview).not.toBeInTheDocument());
+    expect(file).toBeVisible();
+    fireEvent.keyDown(file, { key: "Escape" });
+    expect(changes).toHaveFocus();
+  });
+
   it("从本轮汇总打开单个文件差异，特殊文件名保持原样", async () => {
     const serverEvents = new ServerEventStore();
     const path = "#notes%20.md:42";
@@ -663,10 +694,7 @@ describe("App", () => {
     serverEvents.consume({ method: "turn/diff/updated", params: { threadId: SIDEBAR_THREAD.id, turnId: "turn-diff", diff } });
     renderSidebarThreadScenario(false, serverEvents);
     fireEvent.click(await screen.findByRole("button", { name: /侧边栏目标，线程空闲/u }));
-    fireEvent.click(await screen.findByRole("button", { name: "运行状态" }));
-    const details = screen.getByText("本轮汇总变更 · 1 个文件").closest("details")!;
-    details.open = true;
-    fireEvent(details, new Event("toggle"));
+    fireEvent.click(await screen.findByRole("button", { name: "会话工具" }));
     fireEvent.click(screen.getByRole("button", { name: `修改 ${path}，新增 1 行，删除 1 行` }));
     const dialog = await screen.findByRole("dialog", { name: path });
     expect(within(dialog).getByText("-before")).toBeVisible();
@@ -689,9 +717,10 @@ describe("App", () => {
         threadId: SIDEBAR_THREAD.id, turnId: "input-turn", itemId: "command-1", processId: "2557", stdin: "\u0003",
       } });
     });
-    fireEvent.click(await screen.findByRole("button", { name: "运行状态" }));
-    expect(screen.getByLabelText("对应命令")).toHaveTextContent("pnpm dev --host 127.0.0.1");
-    expect(screen.getByLabelText("已发送的终端输入")).toHaveTextContent("Ctrl+C：请求中断");
+    fireEvent.click(await screen.findByRole("button", { name: "会话工具" }));
+    const events = await screen.findByRole("list", { name: "会话事件" });
+    expect(within(events).getByLabelText("对应命令")).toHaveTextContent("pnpm dev --host 127.0.0.1");
+    expect(within(events).getByLabelText("已发送的终端输入")).toHaveTextContent("Ctrl+C：请求中断");
   });
 
   it("未绑定服务器时窗口标题显示产品名称", async () => {

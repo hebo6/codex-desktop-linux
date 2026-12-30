@@ -385,6 +385,7 @@ button.userShellHeader:is(:hover, :focus-visible) {
 }
 
 .agentActions {
+  flex-wrap: wrap;
   margin-top: var(--space-2);
 }
 
