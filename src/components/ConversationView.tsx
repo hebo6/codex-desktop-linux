@@ -60,6 +60,7 @@ import {
   WaitStepIcon,
 } from "./ActivityIcons";
 import { AnsiCommandOutput } from "./AnsiCommandOutput";
+import { AutomationContext } from "./AutomationCard";
 import {
   activitySteps,
   blockItemDurationMs,
@@ -1779,7 +1780,7 @@ const ConversationRowView = memo(function ConversationRowView({
   if (row.type === "empty") {
     return <div className={styles.empty}>这个会话还没有回合</div>;
   }
-  return row.segment.type === "item" ? (
+  const content = row.segment.type === "item" ? (
     <ItemView
       asyncQuestionReplyDisabled={asyncQuestionReplyDisabled}
       {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
@@ -1833,6 +1834,17 @@ const ConversationRowView = memo(function ConversationRowView({
       {...(onOpenImage === undefined ? {} : { onOpenImage })}
       {...(readThreadImage === undefined ? {} : { readThreadImage })}
     />
+  );
+  if (row.segment.type !== "item" || row.segment.item.type !== "agentMessage") return content;
+  return (
+    <AutomationContext value={{
+      turn: row.turn,
+      messageId: row.segment.item.id,
+      page: turnItemPage,
+      loadPage: onLoadTurnItemPage,
+    }}>
+      {content}
+    </AutomationContext>
   );
 });
 
@@ -2950,7 +2962,7 @@ function ProcessBlock({
   );
   // 所有过程块（包含运行中）默认折叠，仅响应用户手动展开、加载详情或命令定位
   const transition = useCollapsibleContent(false);
-  const previousDetailsHydratedRef = useRef(detailsHydrated);
+  const expandAfterLoad = useRef(false);
   const lastAppliedBatchSeqRef = useRef(0);
   const activeClock = workRunning || runningCommandCount > 0;
   const turnDuration = useTurnDuration(turn, activeClock);
@@ -3008,10 +3020,10 @@ function ProcessBlock({
   }), [canLoadDetails, detailsHydrated, durationMs, groupStatus, items, workRunning]);
 
   useLayoutEffect(() => {
-    const wasHydrated = previousDetailsHydratedRef.current;
-    previousDetailsHydratedRef.current = detailsHydrated;
-    if (!wasHydrated && detailsHydrated) setOpen(true);
-  }, [detailsHydrated, setOpen]);
+    // 自动化卡片也会按需读取回合详情，仅用户主动展开才能打开处理过程
+    if (expandAfterLoad.current && detailsHydrated) setOpen(true);
+    if (detailsHydrated || initialDetailsError) expandAfterLoad.current = false;
+  }, [detailsHydrated, initialDetailsError, setOpen]);
 
   useEffect(() => {
     if (
@@ -3033,6 +3045,7 @@ function ProcessBlock({
     }
     lastAppliedBatchSeqRef.current = turnBatchToggle.seq;
     if (turnBatchToggle.expanded && canLoadDetails && !detailsHydrated) {
+      expandAfterLoad.current = true;
       void onLoadDetails();
       return;
     }
@@ -3049,6 +3062,7 @@ function ProcessBlock({
       return;
     }
     if (nextExpanded && canLoadDetails && !detailsHydrated) {
+      expandAfterLoad.current = true;
       void onLoadDetails();
       return;
     }

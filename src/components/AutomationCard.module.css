@@ -1,0 +1,65 @@
+.card {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-low);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.card header,
+.feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.card header span {
+  margin-inline-start: auto;
+}
+
+.details strong {
+  display: block;
+  color: var(--color-text-primary);
+  font-size: 15px;
+}
+
+.feedback button {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  background: var(--color-fill-subtle);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.feedback button:is(:hover, :focus-visible) {
+  background: var(--color-fill-hover);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-spinner-track);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin 800ms linear infinite; }
+  .details { animation: appear var(--duration-fast) var(--ease-standard); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes appear { from { opacity: 0; } }
+}
+
+@media (pointer: coarse) {
+  .feedback button { min-height: 44px; min-width: 44px; }
+}

@@ -12,7 +12,7 @@ import { visit } from "unist-util-visit";
 
 import { compactMarkdownTree, markdownTreeToPlainText } from "./markdownText";
 import { remarkMathDelimiters } from "./remarkMathDelimiters";
-import { remarkVisualizations } from "./remarkVisualizations";
+import { remarkAnswerBlocks } from "./remarkAnswerBlocks";
 
 interface MarkdownCode {
   readonly source: string;
@@ -108,8 +108,8 @@ export const markdownRemarkPlugins: PluggableList = [
 
 const remarkCompact: Plugin<[], Root> = () => compactMarkdownTree;
 export const compactMarkdownRemarkPlugins: PluggableList = [...markdownRemarkPlugins, remarkCompact];
-export const answerRemarkPlugins: PluggableList = [...markdownRemarkPlugins, [remarkVisualizations, { streaming: false }]];
-export const streamingAnswerRemarkPlugins: PluggableList = [...markdownRemarkPlugins, [remarkVisualizations, { streaming: true }]];
+export const answerRemarkPlugins: PluggableList = [...markdownRemarkPlugins, [remarkAnswerBlocks, { streaming: false }]];
+export const streamingAnswerRemarkPlugins: PluggableList = [...markdownRemarkPlugins, [remarkAnswerBlocks, { streaming: true }]];
 
 const parser = unified().use(remarkParse).use(markdownRemarkPlugins);
 const answerParser = unified().use(remarkParse).use(answerRemarkPlugins);
@@ -125,10 +125,10 @@ export const markdownRehypeOptions: NonNullable<MarkdownOptions["remarkRehypeOpt
   footnoteBackLabel: "返回正文",
   handlers: {
     paragraph(state, node) {
-      const visualization = node.data?.visualization;
+      const answerBlock = node.data?.answerBlock;
       const paragraph: Element = {
         type: "element", tagName: "p", properties: {}, children: state.all(node),
-        ...(visualization ? { data: { visualization } } : {}),
+        ...(answerBlock ? { data: { answerBlock } } : {}),
       };
       state.patch(node, paragraph);
       return state.applyData(node, paragraph);

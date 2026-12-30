@@ -2407,7 +2407,8 @@ export function App({
                     activeTabSession?.loadOlderTurns === undefined
                   ? {}
                   : { onLoadOlderTurns: activeTabSession.loadOlderTurns })}
-                {...(activeTabSession?.loadTurnItemPage === null ||
+                {...(activeThreadSession?.offline ||
+                    activeTabSession?.loadTurnItemPage === null ||
                     activeTabSession?.loadTurnItemPage === undefined
                   ? {}
                   : { onLoadTurnItemPage: activeTabSession.loadTurnItemPage })}

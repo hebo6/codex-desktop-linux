@@ -31,6 +31,7 @@ import {
   sourceLanguageForMarkdownFence,
 } from "../content/syntaxLanguages";
 import syntaxTokenStyles from "./SyntaxToken.module.css";
+import { AutomationCard } from "./AutomationCard";
 import { VisualizationPreview } from "./VisualizationPreview";
 import { isEscapeDismissal } from "./keyboardEvents";
 import { MermaidPreview } from "./MermaidPreview";
@@ -132,8 +133,11 @@ function MarkdownPre({ node, children }: ComponentProps<"pre"> & ExtraProps) {
 
 function MarkdownParagraph({ node, children, ...props }: ComponentProps<"p"> & ExtraProps) {
   const { variant } = useContext(MarkdownContext);
-  const visualization = node?.data?.visualization;
-  if (visualization) return <VisualizationPreview key={visualization.path} visualization={visualization} />;
+  const block = node?.data?.answerBlock;
+  if (block?.type === "automation") return <AutomationCard key={block.id} id={block.id} />;
+  if (block?.type === "visualization") {
+    return <VisualizationPreview key={block.visualization.path} visualization={block.visualization} />;
+  }
   return variant === "compact" ? <span>{children}</span> : <p {...props}>{children}</p>;
 }
 

@@ -641,6 +641,84 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
   });
 
+  it("流式自动化引用闭合前不闪现原文，引用不到同回合记录时不猜测任务状态", () => {
+    const text = '\uE200genui\uE202{"display_automation":{"automation_id":"Automation_1"}}\uE201';
+    const view = (source: string) => (
+      <ConversationView restoredThread={{ ...RESTORED, turns: [{
+        ...TURN, status: "inProgress", items: [
+          { id: "u", type: "userMessage", content: [{ type: "text", text }] },
+          { id: "c", type: "agentMessage", phase: "commentary", text },
+          { id: "a", type: "agentMessage", phase: "final_answer", text: "已安排\n" + source },
+        ],
+      }] }} />
+    );
+    const { rerender } = render(view(text.slice(0, 3)));
+    const answer = document.querySelector("[data-item-id=a]")!;
+    expect(answer).not.toHaveTextContent("\uE200");
+    rerender(view(text.slice(0, -1)));
+    expect(answer).not.toHaveTextContent("genui");
+    rerender(view(text));
+    expect(answer).toHaveTextContent("未找到此任务的记录");
+    expect(answer).not.toHaveTextContent(/genui|已启用/u);
+    expect(screen.getAllByText(text)).toHaveLength(2);
+  });
+
+  it("自动化卡片可见后分页读取历史、支持重试，保持处理过程折叠", () => {
+    let intersect: (visible: boolean) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = (visible) => callback([{ isIntersecting: visible }]);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const user = TURN.items[0]!;
+    const answer = {
+      id: "a", type: "agentMessage", phase: "final_answer",
+      text: '\uE200genui\uE202{"display_automation":{"automation_id":"Automation_1"}}\uE201',
+    } satisfies ThreadTurn["items"][number];
+    const tool = {
+      type: "mcpToolCall", id: "call", tool: "automations.create", server: "codex_apps", arguments: {},
+      status: "completed", appContext: { connectorId: "connector_openai_automations" },
+      result: { content: [], structuredContent: { structuredContent: { success: true, automation: {
+        id: "Automation_1", title: "继续优化", schedule_status: "active", prompt: "不要公开的任务指令",
+        default_timezone: "Asia/Taipei", next_run_time: "2026-12-30T09:26:00+08:00",
+      } } } },
+    } satisfies ThreadTurn["items"][number];
+    const load = vi.fn(async () => true);
+    const view = (page?: TurnItemPageState) => (
+      <ConversationView
+        onLoadTurnItemPage={load}
+        turnItemPages={new Map(page ? [[TURN.id, page]] : [])}
+        restoredThread={{ ...RESTORED, turns: [{
+          ...TURN, itemsView: page?.complete ? "full" : "summary",
+          items: page?.complete ? [user, tool, answer] : [user, answer],
+        }] }}
+      />
+    );
+    const { rerender } = render(view());
+    intersect!(false);
+    expect(load).not.toHaveBeenCalled();
+    intersect!(true);
+    expect(load).toHaveBeenCalledWith(TURN.id);
+    expect(screen.getByText("正在加载任务记录…")).toBeVisible();
+    const page = { items: [user], loading: false, complete: false, error: false, nextCursor: "next" };
+    rerender(view(page));
+    intersect!(true);
+    expect(load).toHaveBeenCalledTimes(2);
+    rerender(view({ ...page, error: true }));
+    expect(screen.getByText("无法加载任务记录")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(load).toHaveBeenCalledTimes(3);
+    rerender(view({ ...page, items: [user, tool, answer], complete: true, nextCursor: null }));
+    const card = screen.getByRole("region", { name: "自动化任务" });
+    expect(card).toHaveTextContent("继续优化");
+    expect(card).toHaveTextContent("消息发送时 · 已启用");
+    expect(card).toHaveTextContent("下次运行 2026-12-30 09:26 Asia/Taipei");
+    expect(card).not.toHaveTextContent(/genui|Automation_1|不要公开/u);
+    expect(document.querySelector("[data-activity-group-header]")).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("仅允许从已完成的最终回答执行 Shell 代码块", async () => {
     const onRunShellCommand = vi.fn(async () => true);
     const shellTurn = {

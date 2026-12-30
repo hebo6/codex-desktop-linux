@@ -1,23 +1,35 @@
 import type { Paragraph, PhrasingContent, Root, RootContent } from "mdast";
 import type { Plugin } from "unified";
 
+import { GENUI_PREFIX, parseAutomationId } from "./automation";
 import { parseVisualization, VISUALIZATION_PREFIX, type Visualization } from "./visualization";
+
+type AnswerBlock =
+  | { type: "visualization"; visualization: Visualization }
+  | { type: "automation"; id: string };
+
+function parseAnswerBlock(line: string): AnswerBlock | null {
+  const visualization = parseVisualization(line);
+  if (visualization) return { type: "visualization", visualization };
+  const id = parseAutomationId(line);
+  return id ? { type: "automation", id } : null;
+}
 
 declare module "hast" {
   interface Data {
-    visualization?: Visualization;
+    answerBlock?: AnswerBlock;
   }
 }
 
 declare module "mdast" {
   interface Data {
-    visualization?: Visualization;
+    answerBlock?: AnswerBlock;
   }
 }
 
 // 只处理根段落中的普通文本，避免解释代码、引用或列表中的示例
 // JSON 取自原始行，防止 Markdown 提前消去 Windows 路径里的转义符
-export const remarkVisualizations: Plugin<[{ streaming: boolean }], Root> = ({ streaming }) => (tree, file) => {
+export const remarkAnswerBlocks: Plugin<[{ streaming: boolean }], Root> = ({ streaming }) => (tree, file) => {
   const source = file.toString();
   if (!source.includes("\uE200")) return;
   const lines = source.split(/\r\n?|\n/u);
@@ -45,19 +57,21 @@ export const remarkVisualizations: Plugin<[{ streaming: boolean }], Root> = ({ s
         if (index < start || !text.trimStart().startsWith("\uE200")) continue;
         const number = child.position.start.line + index;
         const raw = lines[number - 1]?.replace(/^ {0,3}/u, "").trimEnd() ?? "";
-        const visualization = parseVisualization(raw);
+        const answerBlock = parseAnswerBlock(raw);
         const incomplete = streaming && number === lines.length && raw.startsWith("\uE200") &&
-          (VISUALIZATION_PREFIX.startsWith(raw) || (raw.startsWith(VISUALIZATION_PREFIX) && !raw.includes("\uE201")));
-        if (!visualization && !incomplete) continue;
+          !raw.includes("\uE201") && [VISUALIZATION_PREFIX, GENUI_PREFIX].some((prefix) =>
+            prefix.startsWith(raw) || raw.startsWith(prefix));
+        if (!answerBlock && !incomplete) continue;
         if (start < index) pending.push({ type: "text", value: segments.slice(start, index).join("\n") });
         // 引用已拆成独立段落，不再保留相邻的 Markdown 强制换行
         if (pending.at(-1)?.type === "break") pending.pop();
         flush();
-        if (visualization) {
+        if (answerBlock) {
+          const title = answerBlock.type === "automation" ? "自动化任务" : answerBlock.visualization.title;
           blocks.push({
             type: "paragraph",
-            data: { visualization },
-            children: [{ type: "text", value: visualization.title }],
+            data: { answerBlock },
+            children: [{ type: "text", value: title }],
           });
         }
         consumedLine = number;
