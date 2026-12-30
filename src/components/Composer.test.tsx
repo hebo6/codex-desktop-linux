@@ -1056,7 +1056,7 @@ describe("Composer", () => {
     expect(items[3]).toHaveTextContent("选择并立即发送");
     expect(items[4]).toHaveTextContent("在当前服务器无沙箱执行");
 
-    await user.click(items[2]);
+    await user.click(within(menu).getByRole("menuitem", { name: /技能/u }));
     expect(editor).toHaveValue("$");
     await waitFor(() => expect(editor).toHaveFocus());
     expect(onLoadSkills).toHaveBeenCalledWith(false);
