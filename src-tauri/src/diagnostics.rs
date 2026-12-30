@@ -679,9 +679,18 @@ mod tests {
         let archive_2 = directory.join(format!("{LOG_FILE_NAME}.2"));
         let archive_3 = directory.join(format!("{LOG_FILE_NAME}.3"));
 
-        assert_eq!(fs::read_to_string(&active).unwrap(), "cccccccccccccccccccccccccc\n");
-        assert_eq!(fs::read_to_string(&archive_1).unwrap(), "bbbbbbbbbbbbbbbbbbbbbbbbbb\n");
-        assert_eq!(fs::read_to_string(&archive_2).unwrap(), "aaaaaaaaaaaaaaaaaaaaaaaaaa\n");
+        assert_eq!(
+            fs::read_to_string(&active).unwrap(),
+            "cccccccccccccccccccccccccc\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&archive_1).unwrap(),
+            "bbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&archive_2).unwrap(),
+            "aaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+        );
         assert!(!archive_3.exists());
 
         let file_mode = fs::metadata(&active).unwrap().permissions().mode() & 0o777;

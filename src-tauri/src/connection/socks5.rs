@@ -425,9 +425,10 @@ fn map_socks5_failure(connection_id: &str, error: Socks5ConnectFailure) -> Comma
         ),
         Socks5ConnectFailure::LocalDns => ("local_dns", socks5_error::local_dns_failed()),
         Socks5ConnectFailure::ProxyNetwork => ("proxy_network", socks5_error::network_failed()),
-        Socks5ConnectFailure::Authentication => {
-            ("authentication_failed", socks5_error::authentication_failed())
-        }
+        Socks5ConnectFailure::Authentication => (
+            "authentication_failed",
+            socks5_error::authentication_failed(),
+        ),
         Socks5ConnectFailure::Protocol => ("protocol", socks5_error::protocol_failed()),
         Socks5ConnectFailure::Reply(ReplyError::Succeeded) => {
             ("protocol", socks5_error::protocol_failed())
@@ -439,10 +440,9 @@ fn map_socks5_failure(connection_id: &str, error: Socks5ConnectFailure) -> Comma
             "connection_not_allowed",
             socks5_error::connection_not_allowed(),
         ),
-        Socks5ConnectFailure::Reply(ReplyError::NetworkUnreachable) => (
-            "network_unreachable",
-            socks5_error::network_unreachable(),
-        ),
+        Socks5ConnectFailure::Reply(ReplyError::NetworkUnreachable) => {
+            ("network_unreachable", socks5_error::network_unreachable())
+        }
         Socks5ConnectFailure::Reply(ReplyError::HostUnreachable) => {
             ("host_unreachable", socks5_error::host_unreachable())
         }

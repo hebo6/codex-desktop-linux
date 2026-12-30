@@ -1031,12 +1031,9 @@ async fn start_shared_physical_connection(
                         Box::pin(connector) as ConfiguredProxyConnector,
                     )
                 }
-                Some(proxy) => configured_proxy_connector(
-                    physical_id_text,
-                    target,
-                    proxy.into(),
-                    progress,
-                )?,
+                Some(proxy) => {
+                    configured_proxy_connector(physical_id_text, target, proxy.into(), progress)?
+                }
             };
             remote_manager
                 .connect_prepared(
@@ -1476,8 +1473,13 @@ fn configured_proxy_connector(
             Ok((
                 ConfiguredConnectionPath::SshDirectTcpip,
                 Box::pin(async move {
-                    open_ssh_tunnel_websocket_with_progress(&connection_id, target, tunnel, progress)
-                        .await
+                    open_ssh_tunnel_websocket_with_progress(
+                        &connection_id,
+                        target,
+                        tunnel,
+                        progress,
+                    )
+                    .await
                 }),
             ))
         }

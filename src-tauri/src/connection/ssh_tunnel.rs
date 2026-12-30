@@ -297,13 +297,8 @@ pub(super) async fn open_ssh_tunnel_websocket(
     target: ValidatedTarget,
     tunnel: ValidatedSshTunnel,
 ) -> Result<RemoteWebSocket, CommandError> {
-    open_ssh_tunnel_websocket_with_progress(
-        "test-ssh-tunnel",
-        target,
-        tunnel,
-        Arc::new(|_| {}),
-    )
-    .await
+    open_ssh_tunnel_websocket_with_progress("test-ssh-tunnel", target, tunnel, Arc::new(|_| {}))
+        .await
 }
 
 pub(super) async fn open_ssh_tunnel_websocket_with_progress(
@@ -1252,22 +1247,24 @@ fn map_ssh_failure(connection_id: &str, error: SshConnectFailure) -> CommandErro
                 received,
             }),
         ),
-        SshConnectFailure::AgentUnavailable => ("agent_unavailable", ssh_error::agent_unavailable()),
+        SshConnectFailure::AgentUnavailable => {
+            ("agent_unavailable", ssh_error::agent_unavailable())
+        }
         SshConnectFailure::AgentCommunication => (
             "agent_communication",
             ssh_error::agent_communication_failed(),
         ),
-        SshConnectFailure::AgentNoMatchingKey => (
-            "agent_no_matching_key",
-            ssh_error::agent_no_matching_key(),
-        ),
+        SshConnectFailure::AgentNoMatchingKey => {
+            ("agent_no_matching_key", ssh_error::agent_no_matching_key())
+        }
         SshConnectFailure::AgentSigning => ("agent_signing", ssh_error::agent_signing_failed()),
         SshConnectFailure::PrivateKeyNotFound => {
             ("private_key_not_found", ssh_error::private_key_not_found())
         }
-        SshConnectFailure::PrivateKeyRead => {
-            ("private_key_unreadable", ssh_error::private_key_unreadable())
-        }
+        SshConnectFailure::PrivateKeyRead => (
+            "private_key_unreadable",
+            ssh_error::private_key_unreadable(),
+        ),
         SshConnectFailure::PrivateKeyInvalid => {
             ("private_key_invalid", ssh_error::private_key_invalid())
         }
@@ -1295,7 +1292,9 @@ fn map_ssh_failure(connection_id: &str, error: SshConnectFailure) -> CommandErro
         SshConnectFailure::RsaSha2Unsupported => {
             ("rsa_sha2_unsupported", ssh_error::rsa_sha2_unsupported())
         }
-        SshConnectFailure::TunnelProhibited => ("tunnel_prohibited", ssh_error::tunnel_prohibited()),
+        SshConnectFailure::TunnelProhibited => {
+            ("tunnel_prohibited", ssh_error::tunnel_prohibited())
+        }
         SshConnectFailure::TargetConnectFailed => {
             ("target_connect_failed", ssh_error::target_connect_failed())
         }

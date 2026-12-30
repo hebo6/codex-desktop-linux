@@ -1210,11 +1210,7 @@ pub(super) fn connect_error(
     }
 }
 
-fn log_websocket_connect_error(
-    connection_id: &str,
-    connection_path: &str,
-    error: &WebSocketError,
-) {
+fn log_websocket_connect_error(connection_id: &str, connection_path: &str, error: &WebSocketError) {
     let category = match error {
         WebSocketError::Io(error) => match error.kind() {
             io::ErrorKind::InvalidData => "invalidData",

@@ -135,7 +135,8 @@ pub(crate) fn looks_sensitive_text(text: &str) -> bool {
     }
 
     for token in text.split(|character: char| {
-        character.is_whitespace() || matches!(character, '"' | '\'' | ',' | ';' | '(' | ')' | '{' | '}')
+        character.is_whitespace()
+            || matches!(character, '"' | '\'' | ',' | ';' | '(' | ')' | '{' | '}')
     }) {
         if token.is_empty() {
             continue;
@@ -151,9 +152,7 @@ pub(crate) fn looks_sensitive_text(text: &str) -> bool {
         {
             return true;
         }
-        if let Some((key, value)) = token
-            .split_once('=')
-            .or_else(|| token.split_once(':'))
+        if let Some((key, value)) = token.split_once('=').or_else(|| token.split_once(':'))
             && !value.is_empty()
             && looks_sensitive_payload_field(key)
         {
