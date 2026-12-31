@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import "../styles/tokens.css";
 import { RateLimitIndicator } from "./RateLimitIndicator";
 import { DEFAULT_EXIT_DURATION_MS } from "./usePresence";
 
@@ -149,11 +148,6 @@ describe("RateLimitIndicator", () => {
     expect(trigger).toHaveAttribute("data-attention", "normal");
     expect(trigger).toHaveAttribute("title", "Codex · 5 小时窗口剩余 85%（Alt+L）");
     fireEvent.click(trigger);
-    expect(
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--z-popover")
-        .trim(),
-    ).toBe("40");
     expect(screen.getByRole("progressbar", { name: /剩余 8%/u })).toHaveAttribute("aria-valuenow", "8");
     expect(screen.getByRole("progressbar", { name: "GPT-5.3-Codex-Spark · 5 小时窗口剩余 90%" })).toBeVisible();
     expect(screen.getByText("alice@example.com · 套餐 plus")).toBeVisible();

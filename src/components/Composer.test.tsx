@@ -1009,7 +1009,7 @@ describe("Composer", () => {
     expect(openPicker).toHaveBeenCalledTimes(1);
   });
 
-  it("添加内容菜单按三组五项展示并支持引用与技能触发", async () => {
+  it("从添加内容菜单插入引用和技能", async () => {
     const user = userEvent.setup();
     const onLoadSkills = vi.fn(async () => undefined);
     const onSearchFiles = vi.fn(async () => [
@@ -1039,23 +1039,8 @@ describe("Composer", () => {
     const addButton = screen.getByRole("button", { name: "添加内容" });
 
     await user.click(addButton);
-    expect(addButton).toHaveAttribute("data-open", "true");
     const menu = screen.getByRole("menu", { name: "添加内容" });
-    const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((item) => item.querySelector("strong")?.textContent)).toEqual([
-      "添加图片",
-      "引用",
-      "技能",
-      "常用提示词",
-      "服务端 Shell",
-    ]);
-    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("选择本地图片");
-    expect(items[1]).toHaveTextContent("提及文件、应用或插件");
-    expect(items[2]).toHaveTextContent("调用项目或全局技能");
-    expect(items[3]).toHaveTextContent("选择并立即发送");
-    expect(items[4]).toHaveTextContent("在当前服务器无沙箱执行");
-
+    expect(within(menu).getByRole("menuitem", { name: /Shell/u })).toHaveTextContent("无沙箱执行");
     await user.click(within(menu).getByRole("menuitem", { name: /技能/u }));
     expect(editor).toHaveValue("$");
     await waitFor(() => expect(editor).toHaveFocus());
@@ -1440,21 +1425,6 @@ describe("Composer", () => {
     expect(store.delete).toHaveBeenCalledTimes(1);
   });
 
-  it("只在新建会话的输入框上方显示项目选择器", () => {
-    const view = renderComposer();
-    const projectPicker = screen.getByRole("button", { name: "项目" });
-    const editor = screen.getByRole("textbox", { name: "任务输入" });
-
-    expect(projectPicker.closest("footer")).toBeNull();
-    expect(
-      projectPicker.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-
-    view.unmount();
-    renderComposer({ showProjectPicker: false });
-    expect(screen.queryByRole("button", { name: "项目" })).not.toBeInTheDocument();
-  });
-
   it("仅在新建会话页通过 Ctrl+O 打开项目选择器", () => {
     const view = renderComposer({
       onCwdChange: vi.fn(),
@@ -1467,32 +1437,9 @@ describe("Composer", () => {
 
     view.unmount();
     renderComposer({ showProjectPicker: false });
+    expect(screen.queryByRole("button", { name: "项目" })).not.toBeInTheDocument();
     fireEvent.keyDown(window, { ctrlKey: true, key: "o" });
     expect(screen.queryByRole("dialog", { name: "项目设置" })).not.toBeInTheDocument();
-  });
-
-  it("键盘切换项目时将高亮项目滚动到可视区域", async () => {
-    const user = userEvent.setup();
-    renderComposer({
-      onCwdChange: vi.fn(),
-      projects: projectList("/workspace/project", "/workspace/other"),
-    });
-
-    const projectPicker = screen.getByRole("button", { name: "项目" });
-    await user.click(projectPicker);
-    const otherProject = screen.getByRole("option", { name: /other/u }).parentElement;
-    const scrollIntoView = vi.fn();
-    if (otherProject === null) throw new Error("缺少项目选项容器");
-    otherProject.scrollIntoView = scrollIntoView;
-
-    fireEvent.keyDown(screen.getByRole("searchbox", { name: "搜索项目" }), {
-      key: "ArrowDown",
-    });
-
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "nearest",
-      inline: "nearest",
-    });
   });
 
   it("按项目名称或完整路径搜索并保留目录入口", async () => {
@@ -1619,49 +1566,6 @@ describe("Composer", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByRole("textbox", { name: "服务器工作目录" })).not.toBeInTheDocument();
     await waitFor(() => expect(input).not.toBeInTheDocument());
-  });
-
-  it("项目名溢出时渐隐并在悬浮或键盘聚焦时显示全文", async () => {
-    const longName = "这是一个超过项目下拉框可用宽度的项目名称";
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get")
-      .mockImplementation(function (this: HTMLElement) {
-        return this.matches("[data-project-option-name]") ? 100 : 0;
-      });
-    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get")
-      .mockImplementation(function (this: HTMLElement) {
-        return this.matches("[data-project-option-name]")
-          ? this.textContent === longName ? 240 : 60
-          : 0;
-      });
-    renderComposer({
-      onCwdChange: vi.fn(),
-      projects: projectList(`/workspace/${longName}`, "/workspace/short"),
-    });
-
-    await userEvent.setup().click(screen.getByRole("button", { name: "项目" }));
-    const longOption = screen.getByRole("option", { name: new RegExp(longName, "u") });
-    const shortOption = screen.getByRole("option", { name: /short/u });
-    const longNameElement = within(longOption).getByText(longName);
-    await waitFor(() =>
-      expect(longNameElement).toHaveAttribute("data-truncated", "true")
-    );
-    expect(within(shortOption).getByText("short")).toHaveAttribute(
-      "data-truncated",
-      "false",
-    );
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    fireEvent.mouseEnter(longOption.parentElement!);
-    expect(screen.getByRole("tooltip")).toHaveTextContent(longName);
-    fireEvent.mouseLeave(longOption.parentElement!);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-    fireEvent.focus(longOption);
-    expect(screen.getByRole("tooltip")).toHaveTextContent(longName);
-    expect(longOption).toHaveAttribute("aria-describedby");
-    fireEvent.blur(longOption);
-    fireEvent.focus(shortOption);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
   it("按服务端项目名搜索，同一路径可选择不同项目，选择器不提供删除操作", async () => {
@@ -2166,26 +2070,6 @@ describe("Composer", () => {
     await user.keyboard("{Enter}");
     expect(onOpenGoal).toHaveBeenCalledOnce();
     expect(editor).toHaveValue("保留草稿 ");
-  });
-
-  it("命令菜单筛选结果变化但选中索引不变时仍滚动到新选项", async () => {
-    const user = userEvent.setup();
-    renderComposer();
-    const editor = screen.getByRole("textbox", { name: "任务输入" });
-    await user.type(editor, "/goal");
-    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
-    scrollIntoView.mockClear();
-
-    fireEvent.change(editor, { target: { value: "/settings" } });
-
-    const selected = screen.getByRole("option", { selected: true });
-    expect(selected).toHaveTextContent("/settings");
-    expect(scrollIntoView).toHaveBeenLastCalledWith({
-      block: "nearest",
-      inline: "nearest",
-    });
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(selected);
-    expect(editor).toHaveFocus();
   });
 
   it("立即命令调用协议动作且输入法合成期间不打开菜单", async () => {

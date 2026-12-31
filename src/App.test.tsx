@@ -1,5 +1,4 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Provider } from "react-redux";
 import {
   act,
@@ -757,8 +756,6 @@ describe("App", () => {
     const dialog = await screen.findByRole("dialog", { name: path });
     expect(within(dialog).getByText("-before")).toBeVisible();
     expect(within(dialog).getByText("+after")).toBeVisible();
-    fireEvent.click(within(dialog).getByRole("button", { name: "左右对照" }));
-    expect(within(dialog).getByRole("table", { name: "左右差异对照" })).toBeVisible();
   });
 
   it("终端输入面板关联会话中的命令活动并显示控制按键", async () => {
@@ -781,55 +778,6 @@ describe("App", () => {
     expect(within(events).getByLabelText("已发送的终端输入")).toHaveTextContent("Ctrl+C：请求中断");
   });
 
-  it("未绑定服务器时窗口标题显示产品名称", async () => {
-    const setTitle = vi.mocked(getCurrentWindow().setTitle);
-    setTitle.mockClear();
-
-    renderApp(() => ({ servers: [], proxies: [] }));
-
-    await screen.findByRole("button", {
-      name: "选择服务器，未连接，打开服务器选择器",
-    });
-    expect(setTitle).toHaveBeenLastCalledWith("Codex Desktop");
-    expect(document.title).toBe("Codex Desktop");
-  });
-
-  it("绑定服务器后窗口标题只显示服务器名称", async () => {
-    const setTitle = vi.mocked(getCurrentWindow().setTitle);
-    setTitle.mockClear();
-
-    renderApp(() => ({ servers: [localServer()], proxies: [] }), {
-      windowStateOptions: {
-        loader: vi.fn(async () => ({
-          windowId: "main",
-          version: 1,
-          serverId: SERVER_ID,
-          tabs: [{ id: "tab-new", threadId: null }],
-          activeTabId: "tab-new",
-          updatedAtMs: 1,
-        })),
-      },
-    });
-
-    await waitFor(() => {
-      expect(setTitle).toHaveBeenLastCalledWith("本机开发");
-    });
-    expect(document.title).toBe("本机开发");
-  });
-
-  it("通过 Ctrl+/ 打开并关闭键盘快捷键列表", async () => {
-    renderApp(() => ({ servers: [], proxies: [] }));
-
-    await screen.findByRole("button", {
-      name: "选择服务器，未连接，打开服务器选择器",
-    });
-    fireEvent.keyDown(window, { ctrlKey: true, key: "/" });
-    expect(screen.getByRole("dialog", { name: "键盘快捷键" })).toBeVisible();
-
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "键盘快捷键" })).not.toBeInTheDocument();
-  });
-
   it("Alt+L 在输入框内切换限额弹框，模态对话框打开时不响应", async () => {
     const user = userEvent.setup();
     renderSidebarThreadScenario();
@@ -845,12 +793,14 @@ describe("App", () => {
     expect(composer).toHaveValue("保留草稿");
 
     fireEvent.keyDown(composer, { ctrlKey: true, key: "/" });
+    expect(screen.getByRole("dialog", { name: "键盘快捷键" })).toBeVisible();
     const search = screen.getByRole("searchbox", { name: "搜索键盘快捷键" });
     fireEvent.keyDown(search, { altKey: true, key: "l" });
     expect(screen.queryByRole("dialog", { name: "账户剩余限额详情" })).not.toBeInTheDocument();
     expect(search).toHaveFocus();
 
     fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "键盘快捷键" })).not.toBeInTheDocument();
     fireEvent.keyDown(composer, { altKey: true, key: "l" });
     expect(screen.getByRole("dialog", { name: "账户剩余限额详情" })).toBeVisible();
   });

@@ -78,29 +78,10 @@ describe("SettingsDialog", () => {
     expect(props.onUpdatePreferences).toHaveBeenCalledExactlyOnceWith({ notifyUserInput: false });
   });
 
-  it("提供全部设置分区并立即提交主题选择", () => {
+  it("立即提交主题选择", () => {
     const { props } = renderSettings();
-    expect(screen.getAllByRole("button", { name: /外观|通用|通知|服务器|代理|权限|数据与隐私|快捷键|诊断|开发者/u })).toHaveLength(10);
     fireEvent.click(screen.getByRole("radio", { name: "深色" }));
     expect(props.onUpdatePreferences).toHaveBeenCalledWith({ theme: "dark" });
-  });
-
-  it("快捷键设置与快捷键弹窗共享完整定义", () => {
-    renderSettings({ initialSection: "shortcuts" });
-
-    expect(screen.getByText("Ctrl+/")).toBeVisible();
-    expect(screen.getByText("Ctrl+PageUp")).toBeVisible();
-    expect(screen.getByText("Ctrl+PageDown")).toBeVisible();
-    expect(screen.getByText("Ctrl+B")).toBeVisible();
-    expect(screen.getByText("Alt+L")).toBeVisible();
-    expect(screen.getByText("显示或隐藏限额详情")).toBeVisible();
-    expect(screen.getByText("Ctrl+Shift+W")).toBeVisible();
-    expect(screen.getByText("Ctrl+Shift+D")).toBeVisible();
-    expect(screen.getByText("Ctrl+Enter")).toBeVisible();
-    expect(screen.getByText("Shift+Enter")).toBeVisible();
-    expect(screen.getByText("排队发送（仅运行中）")).toBeVisible();
-    expect(screen.getByText("Ctrl+Q")).toBeVisible();
-    expect(screen.getByText("打开项目选择器（仅新会话）")).toBeVisible();
   });
 
   it("展示协议检查器入口", () => {

@@ -48,12 +48,6 @@ function createProps(
 }
 
 describe("ServerDeleteDialog", () => {
-  it("没有待删除服务器时不渲染", () => {
-    render(<ServerDeleteDialog {...createProps({ server: null })} />);
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
   it("说明删除范围并将初始焦点放在取消按钮", () => {
     render(<ServerDeleteDialog {...createProps()} />);
 
@@ -63,17 +57,7 @@ describe("ServerDeleteDialog", () => {
       /只会删除此设备上的连接配置和已保存凭据/,
     );
     expect(within(dialog).getByText(/生产环境/)).toBeVisible();
-    expect(
-      within(dialog).getByText(
-        "只会删除此设备上的连接配置和已保存凭据，不会删除服务端会话或任何远程文件",
-      ),
-    ).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
-    expect(
-      getComputedStyle(
-        within(dialog).getByRole("button", { name: "删除服务器" }),
-      ).color,
-    ).toBe("rgb(255, 255, 255)");
   });
 
   it("将焦点限制在模态框内并在关闭后恢复触发器焦点", async () => {

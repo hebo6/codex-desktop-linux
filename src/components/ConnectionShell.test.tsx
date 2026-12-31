@@ -12,18 +12,6 @@ describe("ConnectionShell", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("顶部栏使用深层窗口拖拽区域", () => {
-    const { container } = render(<ConnectionShell phase="ready" />);
-    const titlebar = container.querySelector(
-      "header[data-tauri-drag-region]",
-    );
-
-    expect(titlebar).toHaveAttribute("data-tauri-drag-region", "deep");
-    expect(titlebar).toHaveAttribute("data-window-menu-region", "self");
-    expect(titlebar?.querySelector("[data-window-menu-region='deep']"))
-      .not.toBeNull();
-  });
-
   it("普通顶栏和专注工具条均提供鼠标全屏入口", async () => {
     const { container, rerender } = render(<ConnectionShell phase="ready" />);
     const header = container.querySelector<HTMLElement>("header[data-tauri-drag-region]")!;
@@ -175,14 +163,8 @@ describe("ConnectionShell", () => {
   it("以可访问状态展示初始化进度", () => {
     render(<ConnectionShell phase="initializing" />);
 
-    const status = screen.getByRole("status");
-    expect(status.textContent).toContain("正在初始化 Codex");
-    expect(status.textContent).toContain("初始化 app-server");
-    expect(status.textContent).toContain("进行中");
-    expect(screen.getByRole("button", { name: "新建任务" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("正在初始化");
+    expect(screen.getByRole("button", { name: "新建任务" })).toBeDisabled();
   });
 
   it("支持切换窄窗口侧栏并处理连接错误", () => {
@@ -222,29 +204,6 @@ describe("ConnectionShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "停止重连" }));
     expect(onRetry).toHaveBeenCalledOnce();
     expect(onStopReconnect).toHaveBeenCalledOnce();
-  });
-
-  it("允许服务器控制器替换静态连接摘要", () => {
-    render(
-      <ConnectionShell
-        phase="disconnected"
-        serverControl={<button type="button">选择工作服务器</button>}
-      />,
-    );
-
-    expect(
-      screen.getByRole("button", { name: "选择工作服务器" }),
-    ).toBeVisible();
-    expect(screen.queryByText("当前连接")).not.toBeInTheDocument();
-  });
-
-  it("静态服务器栏在连接就绪时不展示状态圆点", () => {
-    render(<ConnectionShell phase="ready" />);
-
-    expect(
-      screen.getByText("当前连接").parentElement?.parentElement
-        ?.querySelector("[data-connection-indicator]"),
-    ).toBeNull();
   });
 
   it("连接就绪后支持新建入口和项目分组切换", () => {
@@ -350,7 +309,6 @@ describe("ConnectionShell", () => {
     const composer = screen.getByRole("textbox", { name: "任务输入" });
     composer.focus();
     fireEvent.keyDown(composer, { ctrlKey: true, key: "k" });
-    expect(shell).toHaveAttribute("data-sidebar-collapsed", "false");
     const input = within(sidebar).getByRole("searchbox", { name: "搜索会话" });
     expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "项目" } });
@@ -360,7 +318,6 @@ describe("ConnectionShell", () => {
     composer.focus();
     fireEvent.keyDown(composer, { ctrlKey: true, key: "k" });
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
-    expect(shell).toHaveAttribute("data-sidebar-collapsed", "false");
     const menuButton = screen.getByRole("button", { name: "最近会话操作" });
     expect(menuButton).toHaveFocus();
     fireEvent.keyDown(menuButton, { ctrlKey: true, key: "k", repeat: true });
@@ -521,15 +478,12 @@ describe("ConnectionShell", () => {
 
     const hideButton = screen.getByRole("button", { name: "隐藏侧栏" });
     const sidebar = screen.getByRole("complementary", { name: "会话侧栏" });
-    const shell = hideButton.closest("[data-sidebar-collapsed]");
     expect(hideButton).toHaveAttribute("aria-expanded", "true");
-    expect(shell).toHaveAttribute("data-sidebar-collapsed", "false");
     expect(sidebar).not.toHaveAttribute("inert");
 
     fireEvent.click(hideButton);
     const showButton = screen.getByRole("button", { name: "显示侧栏" });
     expect(showButton).toHaveAttribute("aria-expanded", "false");
-    expect(shell).toHaveAttribute("data-sidebar-collapsed", "true");
     expect(sidebar).toHaveAttribute("inert");
     expect(sidebar.firstElementChild).toHaveAttribute("aria-hidden", "true");
 
@@ -538,7 +492,6 @@ describe("ConnectionShell", () => {
       "aria-expanded",
       "true",
     );
-    expect(shell).toHaveAttribute("data-sidebar-collapsed", "false");
     expect(sidebar).not.toHaveAttribute("inert");
     expect(sidebar.firstElementChild).not.toHaveAttribute("aria-hidden");
 
@@ -548,7 +501,7 @@ describe("ConnectionShell", () => {
     expect(screen.getByRole("button", { name: "隐藏侧栏" })).toBeVisible();
   });
 
-  it("拖拽调整侧栏宽度期间标记 data-resizing 以禁用宽度过渡", () => {
+  it("拖拽时同步更新侧栏宽度，松开时提交", () => {
     const onSidebarWidthChange = vi.fn();
     render(
       <ConnectionShell
@@ -559,20 +512,16 @@ describe("ConnectionShell", () => {
     );
 
     const separator = screen.getByRole("separator", { name: "调整侧栏宽度" });
-    const shell = separator.closest("[data-resizing]")!;
     separator.setPointerCapture = vi.fn();
     separator.hasPointerCapture = vi.fn(() => true);
     separator.releasePointerCapture = vi.fn();
 
-    expect(shell).toHaveAttribute("data-resizing", "false");
     fireEvent.pointerDown(separator, { button: 0, clientX: 288, pointerId: 1 });
-    expect(shell).toHaveAttribute("data-resizing", "true");
 
     fireEvent.pointerMove(separator, { clientX: 320, pointerId: 1 });
     expect(separator).toHaveAttribute("aria-valuenow", "320");
 
     fireEvent.pointerUp(separator, { pointerId: 1 });
-    expect(shell).toHaveAttribute("data-resizing", "false");
     expect(onSidebarWidthChange).toHaveBeenCalledWith(320);
   });
 

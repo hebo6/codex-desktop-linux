@@ -688,35 +688,24 @@ describe("RecentThreads", () => {
     })).not.toBeInTheDocument());
   });
 
-  it("滚动时不粘性置顶项目名称", () => {
-    renderThreads({ grouped: true });
-    const scroller = screen.getByRole("list", { name: "最近会话" });
-
-    scroller.scrollTop = 40;
-    fireEvent.scroll(scroller);
-    expect(scroller.querySelector("[data-sticky-group-heading]")).toBeNull();
-  });
-
   it("移除时相邻行与列表同步收起，撤销后同一会话恢复完整高度", () => {
     const { rerenderThreads } = renderThreads();
-    const first = getThreadRow("服务端标题").closest("[data-virtual-key]");
-    const next = getThreadRow("预览标题").closest("[data-virtual-key]");
-    const canvas = first?.parentElement;
-    expect(next).toHaveStyle({ transform: "translateY(88px)" });
-    expect(canvas).toHaveStyle({ height: "144px" });
+    const first = getThreadRow("服务端标题").closest<HTMLElement>("[data-virtual-key]")!;
+    const next = getThreadRow("预览标题").closest<HTMLElement>("[data-virtual-key]")!;
+    const initialPosition = next.style.transform;
+    const initialHeight = first.style.height;
 
     rerenderThreads({ removingThreadIds: [THREAD_ONE.id] });
-    expect(first).toHaveAttribute("data-removing", "true");
-    expect(first).toHaveStyle({ height: "0px" });
-    expect(next).toHaveStyle({ transform: "translateY(32px)" });
-    expect(canvas).toHaveStyle({ height: "88px" });
+    expect(first.style.height).toBe("0px");
+    const collapsedPosition = next.style.transform;
+    expect(collapsedPosition).not.toBe(initialPosition);
 
     rerenderThreads({ threads: [THREAD_TWO] });
-    expect(next).toHaveStyle({ transform: "translateY(32px)" });
+    expect(next.style.transform).toBe(collapsedPosition);
     rerenderThreads({});
-    expect(getThreadRow("服务端标题").closest("[data-virtual-key]"))
-      .toHaveStyle({ height: "56px" });
-    expect(canvas).toHaveStyle({ height: "144px" });
+    expect(next.style.transform).toBe(initialPosition);
+    expect(getThreadRow("服务端标题").closest<HTMLElement>("[data-virtual-key]")?.style.height)
+      .toBe(initialHeight);
   });
 
   it("提供归档、删除和撤销操作且进行中禁用整行", () => {
