@@ -1,11 +1,14 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { isEscapeDismissal } from "./keyboardEvents";
 import { CloseIcon } from "./SidebarIcons";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./ThreadPopover.module.css";
 
 interface ThreadPopoverProps {
+  readonly open?: boolean;
   readonly anchor: RefObject<HTMLElement | null>;
   readonly align?: "start" | "end";
   readonly label: string;
@@ -15,15 +18,25 @@ interface ThreadPopoverProps {
   readonly onClose: () => void;
 }
 
-export function ThreadPopover({ anchor, align = "end", label, heading, section, children, onClose }: ThreadPopoverProps) {
+export function ThreadPopover({ open = true, anchor, align = "end", label, heading, section, children, onClose }: ThreadPopoverProps) {
+  const presence = usePresence(open);
   const panel = useRef<HTMLElement>(null);
   const dismiss = useRef(onClose);
   const content = useRef<HTMLDivElement>(null);
   const lastHeight = useRef(0);
   useLayoutEffect(() => { dismiss.current = onClose; });
+
+  useEffect(() => {
+    if (!presence.mounted) {
+      lastHeight.current = 0;
+    }
+  }, [presence.mounted]);
+
   useLayoutEffect(() => {
-    const root = panel.current!;
-    const trigger = anchor.current!;
+    if (!open) return;
+    const root = panel.current;
+    const trigger = anchor.current;
+    if (root === null || trigger === null) return;
     const place = () => {
       lastHeight.current = root.offsetHeight;
       const rect = trigger.getBoundingClientRect();
@@ -77,12 +90,14 @@ export function ThreadPopover({ anchor, align = "end", label, heading, section, 
       document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", escape);
     };
-  }, [anchor, align]);
+  }, [anchor, align, open]);
 
   // 切换分区时先收起旧内容，等容器到达目标高度后再显示新内容
   useLayoutEffect(() => {
-    const root = panel.current!;
-    const body = content.current!;
+    if (!open) return;
+    const root = panel.current;
+    const body = content.current;
+    if (root === null || body === null) return;
     const from = lastHeight.current;
     const to = root.offsetHeight;
     if (from === to || !from || !to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -93,16 +108,22 @@ export function ThreadPopover({ anchor, align = "end", label, heading, section, 
       duration: 100, delay: 145, fill: "backwards",
     });
     return () => { resize.cancel(); reveal.cancel(); };
-  }, [section]);
+  }, [open, section]);
+
+  if (!presence.mounted) {
+    return null;
+  }
 
   return createPortal(
     <section
       ref={panel}
-      role="dialog"
-      tabIndex={-1}
-      aria-label={label}
+      role={presence.closing ? undefined : "dialog"}
+      tabIndex={presence.closing ? undefined : -1}
+      aria-label={presence.closing ? undefined : label}
       data-align={align}
-      className={styles.popover}
+      className={`${styles.popover} ${overlayMotion.popoverDown}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
       onKeyDown={(event) => {
         if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
           && !event.ctrlKey && !event.altKey && !event.metaKey) event.stopPropagation();

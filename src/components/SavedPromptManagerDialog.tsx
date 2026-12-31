@@ -1,16 +1,18 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type AnimationEvent,
   type FormEvent,
 } from "react";
 
 import type { SavedPrompt, SavedPromptDraft } from "../transport/savedPrompts";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./SavedPromptManagerDialog.module.css";
 
 interface SavedPromptManagerDialogProps {
@@ -34,11 +36,32 @@ type EditorState =
   | { readonly type: "edit"; readonly prompt: SavedPrompt };
 
 export function SavedPromptManagerDialog(props: SavedPromptManagerDialogProps) {
-  if (!props.open) return null;
-  return <SavedPromptManagerDialogContent {...props} />;
+  const presence = usePresence(props.open);
+  const [session, setSession] = useState(() => ({
+    id: props.open ? 1 : 0,
+    open: props.open,
+  }));
+  if (props.open !== session.open) {
+    setSession({
+      id: props.open ? session.id + 1 : session.id,
+      open: props.open,
+    });
+  }
+  if (!presence.mounted) return null;
+  return (
+    <SavedPromptManagerDialogContent
+      {...props}
+      closing={presence.closing}
+      key={session.id}
+      onExitAnimationEnd={presence.onAnimationEnd}
+    />
+  );
 }
 
 function SavedPromptManagerDialogContent({
+  open,
+  closing,
+  onExitAnimationEnd,
   prompts,
   loading,
   saving,
@@ -51,13 +74,16 @@ function SavedPromptManagerDialogContent({
   onReorder,
   onClearError,
   startCreating = false,
-}: SavedPromptManagerDialogProps) {
+}: SavedPromptManagerDialogProps & {
+  readonly closing: boolean;
+  readonly onExitAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+}) {
   const titleId = useId();
   const descriptionId = useId();
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const isTopmostModal = useModalLayer();
+  const isTopmostModal = useModalLayer(open);
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(() =>
     startCreating ? { type: "create" } : null,
@@ -73,7 +99,8 @@ function SavedPromptManagerDialogContent({
       `${prompt.name}\n${prompt.content}`.toLocaleLowerCase().includes(normalizedQuery)),
   [normalizedQuery, prompts]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    if (!open) return;
     const previous = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
@@ -81,13 +108,14 @@ function SavedPromptManagerDialogContent({
     return () => {
       if (previous?.isConnected) previous.focus();
     };
-  }, []);
+  }, [open]);
 
   useEffect(() => {
-    if (editor !== null) nameRef.current?.focus();
-  }, [editor]);
+    if (open && editor !== null) nameRef.current?.focus();
+  }, [editor, open]);
 
   useEffect(() => {
+    if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isTopmostModal()) return;
       if (isEscapeDismissal(event)) {
@@ -123,7 +151,7 @@ function SavedPromptManagerDialogContent({
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [editor, isTopmostModal, onClearError, onClose, saving]);
+  }, [editor, isTopmostModal, onClearError, onClose, open, saving]);
 
   const close = () => {
     if (!saving) onClose();
@@ -172,18 +200,24 @@ function SavedPromptManagerDialogContent({
   };
 
   return (
-    <div className={styles.backdrop} onClick={(event) => {
-      if (event.target === event.currentTarget) close();
-    }}>
+    <div
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(closing)}
+      onAnimationEnd={onExitAnimationEnd}
+      onClick={(event) => {
+        if (!closing && event.target === event.currentTarget) close();
+      }}
+    >
       <section
         aria-busy={saving || loading || undefined}
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={closing ? undefined : descriptionId}
+        aria-labelledby={closing ? undefined : titleId}
+        aria-modal={closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialog}`}
+        data-closing={closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
+        role={closing ? undefined : "dialog"}
+        tabIndex={closing ? undefined : -1}
       >
         <header className={styles.header}>
           <div>

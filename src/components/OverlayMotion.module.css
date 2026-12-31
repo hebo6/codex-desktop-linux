@@ -1,0 +1,244 @@
+.backdrop {
+  animation: overlay-backdrop-in var(--duration-fast) var(--ease-standard);
+}
+
+.backdrop[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-backdrop-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.dialog {
+  animation: overlay-dialog-in 190ms var(--ease-spring);
+}
+
+.dialog[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-dialog-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.dialogCompact {
+  animation: overlay-dialog-compact-in 170ms var(--ease-spring);
+}
+
+.dialogCompact[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-dialog-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.dialogTop {
+  animation: overlay-dialog-top-in 180ms var(--ease-spring);
+}
+
+.dialogTop[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-dialog-top-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.popoverDown {
+  animation: overlay-popover-down-in 160ms var(--ease-spring);
+}
+
+.popoverDown[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-popover-down-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.popoverDown[data-side="above"] {
+  animation-name: overlay-popover-up-in;
+}
+
+.popoverDown[data-side="above"][data-closing="true"] {
+  animation-name: overlay-popover-up-out;
+}
+
+.popoverUp {
+  animation: overlay-popover-up-in 160ms var(--ease-spring);
+}
+
+.popoverUp[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-popover-up-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.contextMenu {
+  transform-origin: top left;
+  animation: overlay-context-menu-in 150ms var(--ease-spring);
+}
+
+.contextMenu[data-closing="true"] {
+  pointer-events: none;
+  animation: overlay-context-menu-out var(--duration-exit) var(--ease-exit) both;
+}
+
+@keyframes overlay-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes overlay-backdrop-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes overlay-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-dialog-compact-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-dialog-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@keyframes overlay-dialog-top-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-dialog-top-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes overlay-popover-down-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-popover-down-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.975);
+  }
+}
+
+@keyframes overlay-popover-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-popover-up-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@keyframes overlay-context-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-context-menu-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .backdrop[data-closing="true"],
+  .dialog,
+  .dialog[data-closing="true"],
+  .dialogCompact,
+  .dialogCompact[data-closing="true"],
+  .dialogTop,
+  .dialogTop[data-closing="true"],
+  .popoverDown,
+  .popoverDown[data-closing="true"],
+  .popoverDown[data-side="above"],
+  .popoverDown[data-side="above"][data-closing="true"],
+  .popoverUp,
+  .popoverUp[data-closing="true"],
+  .contextMenu,
+  .contextMenu[data-closing="true"] {
+    animation: none;
+  }
+}

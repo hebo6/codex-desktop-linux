@@ -178,7 +178,6 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: top right;
-  animation: shell-popover-in 150ms var(--ease-spring);
 }
 
 .threadActionsMenu button {
@@ -676,18 +675,6 @@
 .menuButton:active,
 .sidebarInnerToggle:active {
   transform: scale(0.95);
-}
-
-@keyframes shell-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.97);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 .connectionStage {

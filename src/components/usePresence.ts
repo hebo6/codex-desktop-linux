@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type AnimationEvent,
 } from "react";
@@ -11,6 +13,25 @@ export interface PresenceState {
   readonly mounted: boolean;
   readonly closing: boolean;
   readonly onAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+}
+
+export interface PresenceValueState<T> extends PresenceState {
+  readonly value: T | null;
+}
+
+export interface ClosingLayerAttributes {
+  readonly "aria-hidden"?: true;
+  readonly "data-closing"?: "true";
+  readonly inert?: boolean;
+}
+
+/**
+ * 退场视觉层共享无障碍与交互解除属性：关闭瞬间即退出辅助技术语义与指针/焦点交互。
+ */
+export function closingLayerProps(closing: boolean): ClosingLayerAttributes {
+  return closing
+    ? { "aria-hidden": true, "data-closing": "true", inert: true }
+    : {};
 }
 
 function prefersReducedMotion(): boolean {
@@ -67,5 +88,30 @@ export function usePresence(
     mounted: open || present,
     closing: !open && present,
     onAnimationEnd,
+  };
+}
+
+/**
+ * 带数据快照的卸载过渡原语：值变为 null 时保留最后一份非空快照，直至退出动画完成再卸载。
+ */
+export function usePresenceValue<T>(
+  value: T | null,
+  exitDurationMs = DEFAULT_EXIT_DURATION_MS,
+): PresenceValueState<T> {
+  const open = value !== null;
+  const presence = usePresence(open, exitDurationMs);
+  const snapshotRef = useRef<T | null>(value);
+
+  useLayoutEffect(() => {
+    if (value !== null) {
+      snapshotRef.current = value;
+    } else if (!presence.mounted) {
+      snapshotRef.current = null;
+    }
+  }, [presence.mounted, value]);
+
+  return {
+    ...presence,
+    value: value ?? (presence.mounted ? snapshotRef.current : null),
   };
 }

@@ -1,8 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { ExtractedLink } from "../content/linkResolver";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./DeleteDialog.module.css";
 
 export function ExternalLinkDialog({
@@ -27,8 +29,10 @@ export function ExternalLinkDialog({
     "idle" | "copying" | "copied" | "error"
   >("idle");
   const isTopmostModal = useModalLayer(link !== null);
+  const presence = usePresenceValue(link);
+  const activeLink = presence.value;
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (link === null) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setTrustDomain(false);
@@ -84,19 +88,32 @@ export function ExternalLinkDialog({
     return () => document.removeEventListener("keydown", handler);
   }, [isTopmostModal, link, onCancel, opening]);
 
-  if (link === null) return null;
+  if (!presence.mounted || activeLink === null) return null;
   return (
-    <div className={styles.backdrop} onClick={(event) => {
-      if (event.target === event.currentTarget && !opening) onCancel();
-    }}>
-      <section aria-describedby={descriptionId} aria-labelledby={titleId} aria-modal="true" className={styles.dialog} ref={dialogRef} role="dialog">
+    <div
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
+      onClick={(event) => {
+        if (!presence.closing && event.target === event.currentTarget && !opening) onCancel();
+      }}
+    >
+      <section
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
+        ref={dialogRef}
+        role={presence.closing ? undefined : "dialog"}
+      >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.icon}>↗</div>
           <div>
             <h2 id={titleId}>在系统浏览器中打开网页？</h2>
             <div id={descriptionId}>
-              <p className={styles.detail}>域名：{link.domain}</p>
-              <p className={styles.url}>{link.url}</p>
+              <p className={styles.detail}>域名：{activeLink.domain}</p>
+              <p className={styles.url}>{activeLink.url}</p>
               <label className={styles.checkbox}><input checked={trustDomain} onChange={(event) => setTrustDomain(event.target.checked)} type="checkbox" />本次运行期间信任此域名</label>
             </div>
           </div>

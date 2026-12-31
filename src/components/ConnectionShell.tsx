@@ -29,6 +29,8 @@ import {
 import { WindowControls } from "./WindowControls";
 import { FullscreenButton } from "./FullscreenButton";
 import { isEscapeDismissal } from "./keyboardEvents";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./ConnectionShell.module.css";
 
 export type { ConnectionPhase } from "../store/connectionSlice";
@@ -232,6 +234,7 @@ export function ConnectionShell({
   const [groupThreads, setGroupThreads] = useState(false);
   const [threadListView, setThreadListView] = useState<ThreadListView>("recent");
   const [threadActionsOpen, setThreadActionsOpen] = useState(false);
+  const threadActionsPresence = usePresence(threadActionsOpen);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebarId = useId();
@@ -551,16 +554,22 @@ export function ConnectionShell({
               >
                 {displayedRefreshingThreads ? <RefreshIcon /> : <MoreIcon />}
               </button>
-              {threadActionsOpen ? (
+              {threadActionsPresence.mounted ? (
                 <div
                   aria-label={
-                    viewingArchivedThreads ? "已归档会话操作" : "最近会话操作"
+                    threadActionsPresence.closing
+                      ? undefined
+                      : viewingArchivedThreads
+                        ? "已归档会话操作"
+                        : "最近会话操作"
                   }
-                  className={styles.threadActionsMenu}
+                  className={`${styles.threadActionsMenu} ${overlayMotion.popoverDown}`}
+                  {...closingLayerProps(threadActionsPresence.closing)}
                   id={threadActionsMenuId}
+                  onAnimationEnd={threadActionsPresence.onAnimationEnd}
                   onKeyDown={handleThreadActionsKeyDown}
                   ref={threadActionsMenuRef}
-                  role="menu"
+                  role={threadActionsPresence.closing ? undefined : "menu"}
                 >
                   <button
                     aria-checked={!viewingArchivedThreads}

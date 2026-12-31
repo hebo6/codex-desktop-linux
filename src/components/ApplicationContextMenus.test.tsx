@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -9,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { ApplicationContextMenus } from "./ApplicationContextMenus";
+import { DEFAULT_EXIT_DURATION_MS } from "./usePresence";
 
 const appWindow = getCurrentWindow();
 const isMaximized = vi.mocked(appWindow.isMaximized);
@@ -100,6 +102,42 @@ describe("ApplicationContextMenus", () => {
     fireEvent.keyDown(minimizeItem, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(returnFocus).toHaveFocus();
+  });
+
+  it("窗口右键菜单关闭时保留退场快照并在退场结束后卸载", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    try {
+      isMaximized.mockResolvedValueOnce(true);
+      render(
+        <>
+          <ApplicationContextMenus />
+          <span data-window-menu-region="self">拖拽区</span>
+        </>,
+      );
+
+      fireEvent.contextMenu(screen.getByText("拖拽区"));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const restore = screen.getByRole("menuitem", { name: "还原" });
+      fireEvent.keyDown(restore, { key: "Escape" });
+
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      const closingMenu = document.querySelector('[data-closing="true"][aria-hidden="true"]');
+      expect(closingMenu).not.toBeNull();
+      expect(closingMenu).toHaveAttribute("inert");
+      expect(closingMenu).toHaveTextContent("还原");
+
+      act(() => vi.advanceTimersByTime(DEFAULT_EXIT_DURATION_MS));
+      expect(document.querySelector('[data-closing="true"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });
 

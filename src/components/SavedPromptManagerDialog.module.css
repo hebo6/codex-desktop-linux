@@ -6,6 +6,7 @@
   padding: var(--space-5);
   place-items: center;
   background: var(--color-backdrop);
+  backdrop-filter: blur(var(--glass-blur));
   pointer-events: auto;
 }
 

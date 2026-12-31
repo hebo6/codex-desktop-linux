@@ -101,7 +101,6 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: bottom center;
-  animation: plusMenuSlideIn 160ms var(--ease-spring);
 }
 
 .suggestion {
@@ -705,7 +704,6 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: bottom left;
-  animation: plusMenuSlideIn 160ms var(--ease-spring);
 }
 
 .projectMenu {
@@ -1071,7 +1069,6 @@
   border: 1px solid var(--color-divider-subtle);
   border-radius: 16px;
   box-shadow: var(--shadow-popover);
-  animation: plusMenuSlideIn 160ms var(--ease-spring);
   transform-origin: bottom left;
 }
 
@@ -1247,7 +1244,6 @@
   color: var(--color-text-primary);
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
-  animation: plusMenuSlideIn 160ms var(--ease-spring);
   transform-origin: bottom left;
 }
 
@@ -1537,17 +1533,6 @@
   background: var(--color-fill-hover);
 }
 
-@keyframes plusMenuSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .addButton,
   .addButton svg,
@@ -1561,12 +1546,7 @@
     transition: none;
   }
 
-  .suggestionMenu,
-  .projectSpinner,
-  .projectMenu,
-  .permissionMenu,
-  .plusMenu,
-  .savedPromptPicker {
+  .projectSpinner {
     animation: none;
   }
 }

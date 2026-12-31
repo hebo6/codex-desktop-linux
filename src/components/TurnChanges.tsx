@@ -92,7 +92,8 @@ function AnswerChangesButton({ entry, onOpenDiff }: { entry: TurnDiff; onOpenDif
       <Summary summary={summary} stale={entry.stale} />
       <ChevronDownIcon size={12} />
     </button>
-    {open ? <ThreadPopover
+    <ThreadPopover
+      open={open}
       label="本轮变更"
       anchor={anchor}
       align="start"
@@ -100,7 +101,7 @@ function AnswerChangesButton({ entry, onOpenDiff }: { entry: TurnDiff; onOpenDif
       onClose={() => setOpen(false)}
     >
       <Files entry={entry} summary={summary} onOpenDiff={onOpenDiff} />
-    </ThreadPopover> : null}
+    </ThreadPopover>
   </>;
 }
 

@@ -13,6 +13,8 @@ import {
 import { formatTokenCount } from "./formatTokenCount";
 import { isEscapeDismissal } from "./keyboardEvents";
 import { ChevronDownIcon } from "./SidebarIcons";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./RateLimitIndicator.module.css";
 
 export interface RateLimitIndicatorProps {
@@ -45,6 +47,7 @@ export function RateLimitIndicator({
   tokenUsageLoading = false,
 }: RateLimitIndicatorProps) {
   const [open, setOpen] = useState(false);
+  const popoverPresence = usePresence(open);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [pendingReset, setPendingReset] = useState<{
@@ -138,8 +141,14 @@ export function RateLimitIndicator({
         </svg>
         <span>{percent === null ? "—" : percent}</span>
       </button>
-      {open ? (
-        <section aria-label="账户剩余限额详情" className={styles.popover} role="dialog">
+      {popoverPresence.mounted ? (
+        <section
+          aria-label={popoverPresence.closing ? undefined : "账户剩余限额详情"}
+          className={`${styles.popover} ${overlayMotion.popoverDown}`}
+          {...closingLayerProps(popoverPresence.closing)}
+          onAnimationEnd={popoverPresence.onAnimationEnd}
+          role={popoverPresence.closing ? undefined : "dialog"}
+        >
           <header>
             <div><strong>账户剩余限额</strong><small>{accountSummary(accountEmail, data)}</small></div>
             <button disabled={loading || refreshing} onClick={() => void onRefresh()} type="button">{refreshing ? "刷新中" : "刷新"}</button>
@@ -280,21 +289,30 @@ export function RateLimitIndicator({
             </div>
           ) : null}
           {error === null || windows.length === 0 ? null : <p className={styles.stale} role="status">{error}，当前保留上次成功数据</p>}
-          {updatedAt === null ? null : <RateLimitUpdatedAt updatedAt={updatedAt} />}
+          {updatedAt === null ? null : (
+            <RateLimitUpdatedAt active={open} updatedAt={updatedAt} />
+          )}
         </section>
       ) : null}
     </div>
   );
 }
 
-function RateLimitUpdatedAt({ updatedAt }: { readonly updatedAt: number }) {
+function RateLimitUpdatedAt({
+  active,
+  updatedAt,
+}: {
+  readonly active: boolean;
+  readonly updatedAt: number;
+}) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    if (!active) return;
     setNowMs(Date.now());
     const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [updatedAt]);
+  }, [active, updatedAt]);
 
   const updated = new Date(updatedAt);
   return (

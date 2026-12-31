@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./PlaintextCredentialConfirmDialog.module.css";
 
 export interface PlaintextCredentialConfirmDialogProps {
@@ -20,8 +22,9 @@ export function PlaintextCredentialConfirmDialog({
   const dialogRef = useRef<HTMLElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const isTopmostModal = useModalLayer(open);
+  const presence = usePresence(open);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!open) return;
     const previouslyFocused =
       document.activeElement instanceof HTMLElement
@@ -69,23 +72,26 @@ export function PlaintextCredentialConfirmDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isTopmostModal, onCancel, open]);
 
-  if (!open) return null;
+  if (!presence.mounted) return null;
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && isTopmostModal()) onCancel();
+        if (!presence.closing && event.target === event.currentTarget && isTopmostModal()) onCancel();
       }}
     >
       <section
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
         ref={dialogRef}
-        role="alertdialog"
-        tabIndex={-1}
+        role={presence.closing ? undefined : "alertdialog"}
+        tabIndex={presence.closing ? undefined : -1}
       >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.icon}>

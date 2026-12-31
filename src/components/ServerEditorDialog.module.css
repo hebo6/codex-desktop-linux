@@ -7,7 +7,6 @@
   background: var(--color-backdrop);
   backdrop-filter: blur(var(--glass-blur));
   place-items: center;
-  animation: editor-backdrop-in var(--duration-fast) var(--ease-standard);
 }
 
 .dialog {
@@ -21,7 +20,6 @@
   color: var(--color-text-primary);
   background: var(--color-content-bg);
   box-shadow: var(--shadow-dialog);
-  animation: editor-dialog-in 200ms var(--ease-spring);
 }
 
 .header {
@@ -597,35 +595,6 @@
 ):disabled {
   cursor: not-allowed;
   opacity: 0.58;
-}
-
-@keyframes editor-backdrop-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes editor-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .backdrop,
-  .dialog {
-    animation: none;
-  }
 }
 
 @media (max-width: 640px) {

@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type AnimationEvent,
+  type FormEvent,
+} from "react";
 
 import type { ServerId, ServerProfile, TlsCertificatePolicy } from "../configuration";
 import {
@@ -19,6 +26,8 @@ import {
 import type { ServerEditorTestState, SshHostKeyPrompt } from "./serverEditorModel";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import serverStyles from "./ServerEditorDialog.module.css";
 import styles from "./ProxyEditorDialog.module.css";
 
@@ -38,12 +47,35 @@ export interface ProxyEditorDialogProps {
 }
 
 export function ProxyEditorDialog(props: ProxyEditorDialogProps) {
-  if (!props.open) return null;
-  const key = props.mode.type === "create" ? "create" : `${props.mode.profile.proxyId}:${props.mode.profile.version}`;
-  return <ProxyEditorDialogContent key={key} {...props} />;
+  const presence = usePresence(props.open);
+  const [session, setSession] = useState(() => ({
+    id: props.open ? 1 : 0,
+    open: props.open,
+  }));
+  if (props.open !== session.open) {
+    setSession({
+      id: props.open ? session.id + 1 : session.id,
+      open: props.open,
+    });
+  }
+  if (!presence.mounted) return null;
+  const key = props.mode.type === "create"
+    ? `create:${session.id}`
+    : `${props.mode.profile.proxyId}:${props.mode.profile.version}:${session.id}`;
+  return (
+    <ProxyEditorDialogContent
+      closing={presence.closing}
+      key={key}
+      onExitAnimationEnd={presence.onAnimationEnd}
+      {...props}
+    />
+  );
 }
 
 function ProxyEditorDialogContent({
+  open,
+  closing,
+  onExitAnimationEnd,
   mode,
   saving,
   error,
@@ -55,7 +87,10 @@ function ProxyEditorDialogContent({
   onTest,
   onCancelTest,
   onConfirmHostKey,
-}: ProxyEditorDialogProps) {
+}: ProxyEditorDialogProps & {
+  readonly closing: boolean;
+  readonly onExitAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+}) {
   const [draft, setDraft] = useState(() => createProxyEditorDraft(mode));
   const [draftHostKey, setDraftHostKey] = useState<ProxySshHostKeyDraft | undefined>(() => mode.type === "edit"
     ? mode.profile.sshHostKey
@@ -64,12 +99,18 @@ function ProxyEditorDialogContent({
   const [testServerId, setTestServerId] = useState<string>(remoteServers[0]?.serverId ?? "");
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const isTopmostModal = useModalLayer();
+  const isTopmostModal = useModalLayer(open);
   const testing = testState?.type === "testing" || testState?.type === "cancelling" || testState?.type === "cancelFailed";
 
   useEffect(() => {
+    if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panelRef.current?.querySelector<HTMLElement>("input")?.focus();
+    return () => previous?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const keydown = (event: KeyboardEvent) => {
       if (!isTopmostModal()) return;
       if (isEscapeDismissal(event) && !saving && !testing) {
@@ -93,9 +134,8 @@ function ProxyEditorDialogContent({
     window.addEventListener("keydown", keydown);
     return () => {
       window.removeEventListener("keydown", keydown);
-      previous?.focus();
     };
-  }, [isTopmostModal, onCancel, saving, testing]);
+  }, [isTopmostModal, onCancel, open, saving, testing]);
 
   useEffect(() => {
     if (draftHostKey === undefined || mode.type === "edit" && mode.profile.sshHostKey !== undefined) return;
@@ -144,8 +184,19 @@ function ProxyEditorDialogContent({
   const savedCredential = mode.type === "edit" ? existingProxyCredentialType(mode.profile) : undefined;
 
   return (
-    <div className={serverStyles.backdrop}>
-      <div aria-labelledby={titleId} aria-modal="true" className={serverStyles.dialog} ref={panelRef} role="dialog">
+    <div
+      className={`${serverStyles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(closing)}
+      onAnimationEnd={onExitAnimationEnd}
+    >
+      <div
+        aria-labelledby={closing ? undefined : titleId}
+        aria-modal={closing ? undefined : "true"}
+        className={`${serverStyles.dialog} ${overlayMotion.dialog}`}
+        data-closing={closing ? "true" : undefined}
+        ref={panelRef}
+        role={closing ? undefined : "dialog"}
+      >
         <header className={serverStyles.header}>
           <div><h2 id={titleId}>{mode.type === "create" ? "新建代理" : "编辑代理"}</h2><p>代理仅用于远程 WebSocket，认证凭据优先保存在 Secret Service</p></div>
           <button aria-label="关闭代理编辑器" className={serverStyles.closeButton} disabled={saving || testing} onClick={onCancel} type="button">×</button>

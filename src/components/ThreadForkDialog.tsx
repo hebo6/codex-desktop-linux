@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./DeleteDialog.module.css";
 
 export function ThreadForkDialog({
@@ -22,8 +24,10 @@ export function ThreadForkDialog({
   const dialogRef = useRef<HTMLElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const isTopmostModal = useModalLayer(turnId !== null);
+  const presence = usePresenceValue(turnId);
+  const activeTurnId = presence.value;
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (turnId === null) {
       return;
     }
@@ -68,25 +72,31 @@ export function ThreadForkDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [forking, isTopmostModal, onCancel, turnId]);
 
-  if (turnId === null) {
+  if (!presence.mounted || activeTurnId === null) {
     return null;
   }
 
   return (
-    <div className={styles.backdrop} onClick={(event) => {
-      if (event.target === event.currentTarget && !forking) {
-        onCancel();
-      }
-    }}>
+    <div
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
+      onClick={(event) => {
+        if (!presence.closing && event.target === event.currentTarget && !forking) {
+          onCancel();
+        }
+      }}
+    >
       <section
         aria-busy={forking || undefined}
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
+        role={presence.closing ? undefined : "dialog"}
+        tabIndex={presence.closing ? undefined : -1}
       >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.icon}>↗</div>
@@ -101,7 +111,7 @@ export function ThreadForkDialog({
         {error === null ? null : <div className={styles.error} role="alert">{error}</div>}
         <div className={styles.actions}>
           <button disabled={forking} onClick={onCancel} ref={cancelRef} type="button">取消</button>
-          <button className={styles.primaryButton} disabled={forking} onClick={() => onConfirm(turnId)} type="button">
+          <button className={styles.primaryButton} disabled={forking} onClick={() => onConfirm(activeTurnId)} type="button">
             {forking ? "正在创建" : "创建分支"}
           </button>
         </div>

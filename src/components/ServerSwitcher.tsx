@@ -4,6 +4,8 @@ import type { ServerId, ServerProfile } from "../configuration";
 import type { ConnectionPhase } from "../store/connectionSlice";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
 import { overflowTitleProps } from "./overflowTitle";
+import { closingLayerProps, usePresence, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./ServerSwitcher.module.css";
 
 export interface ServerSwitcherProps {
@@ -145,9 +147,11 @@ export function ServerSwitcher({
   onOpenInNewWindow,
 }: ServerSwitcherProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const panelPresence = usePresence(isOpen);
   const [openMenuServerId, setOpenMenuServerId] = useState<ServerId | null>(
     null,
   );
+  const rowMenuPresence = usePresenceValue(openMenuServerId);
   const [connectionRequestServerId, setConnectionRequestServerId] =
     useState<ServerId | null>(null);
   const [startedConnection, setStartedConnection] =
@@ -490,15 +494,17 @@ export function ServerSwitcher({
 
   return (
     <div className={styles.root} ref={rootRef}>
-      {isOpen ? (
+      {panelPresence.mounted ? (
         <section
           aria-busy={isLoading || undefined}
-          aria-labelledby={titleId}
-          className={styles.panel}
+          aria-labelledby={panelPresence.closing ? undefined : titleId}
+          className={`${styles.panel} ${overlayMotion.popoverUp}`}
+          {...closingLayerProps(panelPresence.closing)}
           id={panelId}
+          onAnimationEnd={panelPresence.onAnimationEnd}
           ref={panelRef}
-          role="dialog"
-          tabIndex={-1}
+          role={panelPresence.closing ? undefined : "dialog"}
+          tabIndex={panelPresence.closing ? undefined : -1}
         >
           <header className={styles.panelHeader}>
             <h2 id={titleId}>服务器</h2>
@@ -709,14 +715,21 @@ export function ServerSwitcher({
                         >
                           <MoreIcon />
                         </button>
-                        {openMenuServerId === server.serverId ? (
+                        {rowMenuPresence.mounted &&
+                        rowMenuPresence.value === server.serverId ? (
                           <div
-                            aria-label={`${server.name} 管理菜单`}
-                            className={styles.menu}
+                            aria-label={
+                              rowMenuPresence.closing
+                                ? undefined
+                                : `${server.name} 管理菜单`
+                            }
+                            className={`${styles.menu} ${overlayMotion.popoverUp}`}
+                            {...closingLayerProps(rowMenuPresence.closing)}
                             id={`${panelId}-menu-${server.serverId}`}
+                            onAnimationEnd={rowMenuPresence.onAnimationEnd}
                             onKeyDown={handleMenuKeyDown}
                             ref={menuRef}
-                            role="menu"
+                            role={rowMenuPresence.closing ? undefined : "menu"}
                           >
                             <button
                               className={styles.menuItem}

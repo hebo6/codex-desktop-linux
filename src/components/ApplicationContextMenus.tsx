@@ -8,6 +8,8 @@ import { createPortal } from "react-dom";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 
 import styles from "./ApplicationContextMenus.module.css";
 
@@ -27,6 +29,7 @@ export function ApplicationContextMenus() {
   const openRequestRef = useRef(0);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState<WindowMenuState | null>(null);
+  const menuPresence = usePresenceValue(menu);
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
 
   useEffect(() => {
@@ -150,21 +153,24 @@ export function ApplicationContextMenus() {
     }
   };
 
-  if (menu === null) {
+  const activeMenu = menuPresence.value;
+  if (!menuPresence.mounted || activeMenu === null) {
     return null;
   }
 
   const appWindow = getCurrentWindow();
   return createPortal(
     <div
-      aria-label="窗口操作"
-      className={styles.windowMenu}
+      aria-label={menuPresence.closing ? undefined : "窗口操作"}
+      className={`${styles.windowMenu} ${overlayMotion.contextMenu}`}
+      {...closingLayerProps(menuPresence.closing)}
+      onAnimationEnd={menuPresence.onAnimationEnd}
       onKeyDown={handleKeyDown}
       ref={menuRef}
-      role="menu"
+      role={menuPresence.closing ? undefined : "menu"}
       style={{
-        left: menuPosition?.left ?? menu.x,
-        top: menuPosition?.top ?? menu.y,
+        left: menuPosition?.left ?? activeMenu.x,
+        top: menuPosition?.top ?? activeMenu.y,
         visibility: menuPosition === null ? "hidden" : "visible",
       }}
     >
@@ -173,7 +179,7 @@ export function ApplicationContextMenus() {
         role="menuitem"
         type="button"
       >
-        {menu.maximized ? "还原" : "最大化"}
+        {activeMenu.maximized ? "还原" : "最大化"}
       </button>
       <button
         onClick={() => closeAndRun(() => appWindow.minimize())}

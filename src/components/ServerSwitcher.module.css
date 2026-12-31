@@ -155,7 +155,6 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: bottom left;
-  animation: switcher-panel-in 160ms var(--ease-spring);
 }
 
 .panelHeader {
@@ -478,6 +477,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
+  transform-origin: bottom right;
 }
 
 .menuItem {
@@ -548,24 +548,11 @@
   }
 }
 
-@keyframes switcher-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.97);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .expandIcon {
     transition: none;
   }
 
-  .panel,
   .loadingIndicator {
     animation: none;
   }

@@ -890,7 +890,10 @@ describe("App", () => {
     expect(lowerLayer).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
-    expect(lowerLayer).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole(layer === "服务器选择器" ? "dialog" : "menu"),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(lowerLayer).not.toBeInTheDocument());
   });
 
   it("长按 Esc 关闭上层弹窗后不继续关闭下层设置", async () => {
@@ -907,7 +910,8 @@ describe("App", () => {
 
     expect(settings).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    expect(settings).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "设置" })).not.toBeInTheDocument();
+    await waitFor(() => expect(settings).not.toBeInTheDocument());
   });
 
   it("专注模式保留对话与草稿，临时输入可以收起并在成功发送后自动收起", async () => {

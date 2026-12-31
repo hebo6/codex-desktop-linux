@@ -17,8 +17,9 @@ import type {
   ThreadSummary,
   ServerThreadsPhase,
 } from "../app/useServerThreads";
-import { usePresence } from "./usePresence";
+import { closingLayerProps, usePresence, usePresenceValue } from "./usePresence";
 import { useVirtualRows } from "./useVirtualRows";
+import overlayMotion from "./OverlayMotion.module.css";
 import {
   ArchiveIcon,
   DeleteIcon,
@@ -227,6 +228,7 @@ export function RecentThreads({
     ReadonlySet<string>
   >(() => new Set());
   const [contextMenu, setContextMenu] = useState<ThreadContextMenuState | null>(null);
+  const contextMenuPresence = usePresenceValue(contextMenu);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const groups = useMemo(
     () => groupThreads(threads, pinnedThreads, grouped),
@@ -822,21 +824,30 @@ export function RecentThreads({
         pendingThreadIds={pendingThreadIds}
         readOnly={readOnly}
       />
-      {contextMenu === null
+      {!contextMenuPresence.mounted || contextMenuPresence.value === null
         ? null
         : createPortal(
             <div
-              aria-label={`会话“${contextMenu.title}”操作`}
-              className={styles.contextMenu}
-              data-thread-context-menu
-              role="menu"
-              style={contextMenuPosition(contextMenu.x, contextMenu.y)}
+              aria-label={
+                contextMenuPresence.closing
+                  ? undefined
+                  : `会话“${contextMenuPresence.value.title}”操作`
+              }
+              className={`${styles.contextMenu} ${overlayMotion.contextMenu}`}
+              {...closingLayerProps(contextMenuPresence.closing)}
+              data-thread-context-menu={contextMenuPresence.closing ? undefined : ""}
+              onAnimationEnd={contextMenuPresence.onAnimationEnd}
+              role={contextMenuPresence.closing ? undefined : "menu"}
+              style={contextMenuPosition(
+                contextMenuPresence.value.x,
+                contextMenuPresence.value.y,
+              )}
             >
               {onOpenThreadInNewTab === undefined ? null : (
                 <button
-                  autoFocus
+                  autoFocus={!contextMenuPresence.closing}
                   onClick={() => {
-                    onOpenThreadInNewTab(contextMenu.threadId);
+                    onOpenThreadInNewTab(contextMenuPresence.value!.threadId);
                     setContextMenu(null);
                   }}
                   role="menuitem"
@@ -847,18 +858,21 @@ export function RecentThreads({
               )}
               {onSetThreadPinned === undefined ? null : (
                 <button
-                  autoFocus={onOpenThreadInNewTab === undefined}
+                  autoFocus={!contextMenuPresence.closing && onOpenThreadInNewTab === undefined}
                   disabled={
-                    readOnly || pendingThreadIds.includes(contextMenu.threadId)
+                    readOnly || pendingThreadIds.includes(contextMenuPresence.value.threadId)
                   }
                   onClick={() => {
-                    onSetThreadPinned(contextMenu.threadId, !contextMenu.pinned);
+                    onSetThreadPinned(
+                      contextMenuPresence.value!.threadId,
+                      !contextMenuPresence.value!.pinned,
+                    );
                     setContextMenu(null);
                   }}
                   role="menuitem"
                   type="button"
                 >
-                  {contextMenu.pinned ? "取消置顶" : "置顶会话"}
+                  {contextMenuPresence.value.pinned ? "取消置顶" : "置顶会话"}
                 </button>
               )}
             </div>,

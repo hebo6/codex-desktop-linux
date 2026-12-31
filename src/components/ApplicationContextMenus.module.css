@@ -26,10 +26,19 @@
   font: inherit;
   font-size: 12px;
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .windowMenu button:hover,
 .windowMenu button:focus-visible {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .windowMenu button {
+    transition: none;
+  }
 }

@@ -15,11 +15,11 @@
   font-size: 13px;
   line-height: 1.5;
   transform-origin: top right;
-  animation: reveal 160ms var(--ease-spring);
 }
 
 .popover[data-align="start"] { transform-origin: top left; }
-.popover[data-side="above"] { transform-origin: bottom left; }
+.popover[data-side="above"] { transform-origin: bottom right; }
+.popover[data-align="start"][data-side="above"] { transform-origin: bottom left; }
 
 .header {
   display: flex;
@@ -59,14 +59,10 @@
   animation: enter 160ms var(--ease-standard);
 }
 
-@keyframes reveal {
-  from { opacity: 0; transform: scale(0.97); }
-}
-
 @keyframes enter {
   from { opacity: 0; transform: translateY(3px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .popover, .body { animation: none; }
+  .body { animation: none; }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { isEscapeDismissal } from "./keyboardEvents";
 
@@ -7,6 +7,7 @@ import styles from "./ConversationWorkspace.module.css";
 export function ConversationWorkspace({
   children,
   composer,
+  contentTransitionKey = null,
   focusMode = false,
   composerExpanded = false,
   onShowComposer,
@@ -14,6 +15,7 @@ export function ConversationWorkspace({
 }: {
   readonly children: ReactNode;
   readonly composer: ReactNode;
+  readonly contentTransitionKey?: string | null;
   readonly focusMode?: boolean;
   readonly composerExpanded?: boolean;
   readonly onShowComposer?: () => void;
@@ -21,6 +23,23 @@ export function ConversationWorkspace({
 }) {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const previousLayout = useRef({ focusMode, composerExpanded });
+  const [transitionState, setTransitionState] = useState<{
+    readonly key: string | null;
+    readonly phase: "a" | "b" | null;
+  }>({ key: contentTransitionKey, phase: null });
+
+  if (transitionState.key !== contentTransitionKey) {
+    const shouldAnimate =
+      transitionState.key !== null && contentTransitionKey !== null;
+    setTransitionState({
+      key: contentTransitionKey,
+      phase: shouldAnimate
+        ? transitionState.phase === "a"
+          ? "b"
+          : "a"
+        : transitionState.phase,
+    });
+  }
 
   useLayoutEffect(() => {
     const previous = previousLayout.current;
@@ -87,7 +106,12 @@ export function ConversationWorkspace({
 
   return (
     <div className={styles.workspace} data-conversation-workspace data-focus-mode={focusMode} ref={workspaceRef} tabIndex={-1}>
-      <div className={styles.content}>{children}</div>
+      <div
+        className={styles.content}
+        data-transition-phase={transitionState.phase ?? undefined}
+      >
+        {children}
+      </div>
       <div
         aria-label={focusMode && composerExpanded ? "临时输入" : undefined}
         className={styles.composerArea}

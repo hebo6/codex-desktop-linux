@@ -8,6 +8,7 @@ import { RealtimeStatus, ThreadEvents, visibleEvent, type RequestFailure } from 
 import { GOAL_STATUS_LABELS, ThreadGoalPanel } from "./ThreadGoalPanel";
 import { ThreadPopover } from "./ThreadPopover";
 import { ThreadChanges, threadDiffs } from "./TurnChanges";
+import { usePresenceValue } from "./usePresence";
 import styles from "./ThreadTools.module.css";
 
 export interface ThreadToolsHandle {
@@ -64,6 +65,8 @@ function ThreadActions({
   const realtime = snapshot?.realtimeByThread[threadId];
   const hasRealtime = realtime && (realtime.status !== "completed" || realtime.transcripts.length > 0 || realtime.chunks.length > 0);
   const active = pane === "realtime" && !hasRealtime ? null : pane;
+  const activePresence = usePresenceValue(active);
+  const displayedPane = activePresence.value;
   const showFlag = !!goal && goal.status !== "complete";
   const flagOpen = showFlag && selection === "flag";
   const unread = active === "events" ? 0 : attention.filter((event) => !seen.has(event)).length;
@@ -127,16 +130,17 @@ function ThreadActions({
         </button>
       </div>
     ) : null}
-    {active !== null ? <ThreadPopover
+    {displayedPane !== null ? <ThreadPopover
+      open={active !== null}
       anchor={anchor}
       label="会话工具"
-      section={PANES[active][1]}
+      section={PANES[displayedPane][1]}
       onClose={() => setPane(null)}
       heading={<div className={styles.sections}>
         {(Object.keys(PANES) as Pane[]).map((key) => key === "realtime" && !hasRealtime ? null : (
           <button
             key={key}
-            aria-pressed={key === active}
+            aria-pressed={key === displayedPane}
             aria-label={PANES[key][1]}
             onClick={() => setPane(key)}
             type="button"
@@ -147,12 +151,12 @@ function ThreadActions({
         ))}
       </div>}
     >
-      {active === "events" ? <ThreadEvents records={records} failures={requests} turns={turns} /> : null}
-      {active === "changes" ? <ThreadChanges entries={entries} turns={turns} activeTurnId={activeTurnId} onOpenDiff={onOpenDiff} /> : null}
-      {active === "goal" ? <div className={styles.goal}>
+      {displayedPane === "events" ? <ThreadEvents records={records} failures={requests} turns={turns} /> : null}
+      {displayedPane === "changes" ? <ThreadChanges entries={entries} turns={turns} activeTurnId={activeTurnId} onOpenDiff={onOpenDiff} /> : null}
+      {displayedPane === "goal" ? <div className={styles.goal}>
         <ThreadGoalPanel client={client ?? null} store={store} threadId={threadId} />
       </div> : null}
-      {active === "realtime" && realtime ? <RealtimeStatus realtime={realtime} /> : null}
+      {displayedPane === "realtime" && realtime ? <RealtimeStatus realtime={realtime} /> : null}
     </ThreadPopover> : null}
   </div>;
 }

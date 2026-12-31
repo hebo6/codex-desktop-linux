@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type AnimationEvent,
+} from "react";
 
 import {
   KEYBOARD_SHORTCUT_GROUPS,
@@ -7,6 +14,8 @@ import {
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
 import { CloseIcon, SearchIcon } from "./SidebarIcons";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./KeyboardShortcutsDialog.module.css";
 
 interface KeyboardShortcutsDialogProps {
@@ -17,32 +26,62 @@ interface KeyboardShortcutsDialogProps {
 export function KeyboardShortcutsDialog(
   props: KeyboardShortcutsDialogProps,
 ) {
-  if (!props.open) {
+  const presence = usePresence(props.open);
+  const [session, setSession] = useState(() => ({
+    id: props.open ? 1 : 0,
+    open: props.open,
+  }));
+  if (props.open !== session.open) {
+    setSession({
+      id: props.open ? session.id + 1 : session.id,
+      open: props.open,
+    });
+  }
+  if (!presence.mounted) {
     return null;
   }
-  return <KeyboardShortcutsDialogContent {...props} />;
+  return (
+    <KeyboardShortcutsDialogContent
+      {...props}
+      closing={presence.closing}
+      key={session.id}
+      onExitAnimationEnd={presence.onAnimationEnd}
+    />
+  );
 }
 
 function KeyboardShortcutsDialogContent({
+  closing,
   onClose,
-}: KeyboardShortcutsDialogProps) {
+  onExitAnimationEnd,
+  open,
+}: KeyboardShortcutsDialogProps & {
+  readonly closing: boolean;
+  readonly onExitAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+}) {
   const [query, setQuery] = useState("");
   const dialogRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
-  const isTopmostModal = useModalLayer();
+  const isTopmostModal = useModalLayer(open);
   const groups = useMemo(() => filterShortcutGroups(query), [query]);
 
   useEffect(() => {
+    if (!open) {
+      return;
+    }
     const previous =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
     searchRef.current?.focus();
     return () => previous?.focus();
-  }, []);
+  }, [open]);
 
   useEffect(() => {
+    if (!open) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isTopmostModal()) {
         return;
@@ -75,23 +114,26 @@ function KeyboardShortcutsDialogContent({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isTopmostModal, onClose]);
+  }, [isTopmostModal, onClose, open]);
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(closing)}
+      onAnimationEnd={onExitAnimationEnd}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!closing && event.target === event.currentTarget) {
           onClose();
         }
       }}
     >
       <section
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-labelledby={closing ? undefined : titleId}
+        aria-modal={closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogTop}`}
+        data-closing={closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
+        role={closing ? undefined : "dialog"}
       >
         <header>
           <h2 id={titleId}>键盘快捷键</h2>

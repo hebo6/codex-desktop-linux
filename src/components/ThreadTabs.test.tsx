@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -8,6 +9,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { ThreadTabs, type ThreadTabView } from "./ThreadTabs";
+import { DEFAULT_EXIT_DURATION_MS } from "./usePresence";
 
 const TAB = {
   id: "tab-1",
@@ -187,5 +189,44 @@ describe("ThreadTabs", () => {
       .toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "关闭右侧标签页" }))
       .toBeDisabled();
+  });
+
+  it("仅新建标签触发入场标记，右键菜单关闭时立即剥离语义并完成退场", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    try {
+      const { rerenderTabs } = renderTabs([TAB]);
+      const initialTab = screen.getByRole("tab", { name: /修复测试失败/u }).parentElement!;
+      expect(initialTab).not.toHaveAttribute("data-entering");
+
+      rerenderTabs([
+        TAB,
+        { ...TAB, id: "tab-2", title: "新打开的标签" },
+      ]);
+      const addedTab = screen.getByRole("tab", { name: /新打开的标签/u }).parentElement!;
+      expect(initialTab).not.toHaveAttribute("data-entering");
+      expect(addedTab).toHaveAttribute("data-entering", "true");
+
+      fireEvent.contextMenu(screen.getByRole("tab", { name: /新打开的标签/u }), {
+        clientX: 120,
+        clientY: 60,
+      });
+      const closeItem = screen.getByRole("menuitem", { name: /关闭标签/u });
+      fireEvent.keyDown(closeItem, { key: "Escape" });
+
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      const closingMenu = document.querySelector('[data-closing="true"][aria-hidden="true"]');
+      expect(closingMenu).not.toBeNull();
+      expect(closingMenu).toHaveAttribute("inert");
+
+      act(() => vi.advanceTimersByTime(DEFAULT_EXIT_DURATION_MS));
+      expect(document.querySelector('[data-closing="true"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

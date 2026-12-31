@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./DeleteDialog.module.css";
 
 export interface TabCloseConfirmation {
@@ -26,8 +28,10 @@ export function TabCloseDialog({
   const dialogRef = useRef<HTMLElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const isTopmostModal = useModalLayer(confirmation !== null);
+  const presence = usePresenceValue(confirmation);
+  const activeConfirmation = presence.value;
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (confirmation === null) {
       return;
     }
@@ -90,11 +94,11 @@ export function TabCloseDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [closing, confirmation, isTopmostModal, onCancel]);
 
-  if (confirmation === null) {
+  if (!presence.mounted || activeConfirmation === null) {
     return null;
   }
 
-  const target = confirmation.kind === "others" ? "其他" : "右侧";
+  const target = activeConfirmation.kind === "others" ? "其他" : "右侧";
   const cancel = () => {
     if (!closing) {
       onCancel();
@@ -103,31 +107,34 @@ export function TabCloseDialog({
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!presence.closing && event.target === event.currentTarget) {
           cancel();
         }
       }}
     >
       <section
         aria-busy={closing || undefined}
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
+        role={presence.closing ? undefined : "dialog"}
+        tabIndex={presence.closing ? undefined : -1}
       >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.icon}>!</div>
           <div>
             <h2 id={titleId}>关闭多个标签页？</h2>
             <div id={descriptionId}>
-              <p>确定要关闭{target} {confirmation.tabCount} 个标签页吗？</p>
+              <p>确定要关闭{target} {activeConfirmation.tabCount} 个标签页吗？</p>
               <p className={styles.warning}>
-                其中 {confirmation.draftCount} 个新任务包含未发送内容，关闭后无法恢复
+                其中 {activeConfirmation.draftCount} 个新任务包含未发送内容，关闭后无法恢复
               </p>
             </div>
           </div>

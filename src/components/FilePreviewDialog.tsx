@@ -42,6 +42,8 @@ import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { MarkdownFileContext } from "./MarkdownFileContext";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import syntaxTokenStyles from "./SyntaxToken.module.css";
 import styles from "./FilePreviewDialog.module.css";
 
@@ -146,12 +148,15 @@ export function FilePreviewDialog({
     readonly lines: HighlightedLines;
     readonly source: string;
   } | null>(null);
-  const fileRequest = request !== null && "path" in request ? request : null;
-  const dataImageRequest = request?.type === "dataImage" ? request : null;
-  const blobImageRequest = request?.type === "blobImage" ? request : null;
+  const open = request !== null;
+  const presence = usePresenceValue(request);
+  const activeRequest = presence.value;
+  const fileRequest = activeRequest !== null && "path" in activeRequest ? activeRequest : null;
+  const dataImageRequest = activeRequest?.type === "dataImage" ? activeRequest : null;
+  const blobImageRequest = activeRequest?.type === "blobImage" ? activeRequest : null;
   const previewPath = blobImageRequest?.name ?? dataImageRequest?.name ?? fileRequest?.path ?? null;
   const diff = fileRequest?.diff ?? null;
-  const isTopmostModal = useModalLayer(request !== null);
+  const isTopmostModal = useModalLayer(open);
 
   useEffect(() => {
     setLoaded(null);
@@ -174,7 +179,7 @@ export function FilePreviewDialog({
     setOpeningHtml(false);
     setBrowserStatus(null);
     setSaveStatus(null);
-    if (request === null || blobImageRequest !== null) {
+    if (activeRequest === null || blobImageRequest !== null) {
       setLoading(false);
       return;
     }
@@ -233,10 +238,10 @@ export function FilePreviewDialog({
     return () => {
       disposed = true;
     };
-  }, [attempt, blobImageRequest, client, dataImageRequest, defaultWrap, diff, fileRequest, request]);
+  }, [activeRequest, attempt, blobImageRequest, client, dataImageRequest, defaultWrap, diff, fileRequest]);
 
   useEffect(() => {
-    if (request === null) return;
+    if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -272,7 +277,7 @@ export function FilePreviewDialog({
       document.removeEventListener("keydown", handleKeyDown);
       if (previous?.isConnected) previous.focus();
     };
-  }, [isTopmostModal, onClose, request]);
+  }, [isTopmostModal, onClose, open]);
 
   const decoded = useMemo<DecodedPreview | null>(
     () => blobImageRequest !== null
@@ -290,7 +295,7 @@ export function FilePreviewDialog({
   const availableViews = fileRequest === null
     ? (["preview"] as const)
     : fileViewsForPath(fileRequest.path);
-  const selectedView = viewSelection.request === request
+  const selectedView = viewSelection.request === activeRequest
     ? viewSelection.mode
     : defaultFileView(fileRequest);
   const activeView = availableViews.includes(selectedView)
@@ -448,7 +453,7 @@ export function FilePreviewDialog({
     return () => window.removeEventListener("resize", update);
   }, [activeView, decoded?.type, imageFit, imageSize, rotation, zoom]);
 
-  if (request === null) {
+  if (!presence.mounted || activeRequest === null) {
     return null;
   }
   const name = blobImageRequest?.name ?? dataImageRequest?.name ?? fileName(fileRequest?.path ?? "");
@@ -561,8 +566,20 @@ export function FilePreviewDialog({
   };
 
   return (
-    <div className={styles.backdrop}>
-      <section aria-labelledby={titleId} aria-modal="true" className={styles.dialog} ref={dialogRef} role="dialog" tabIndex={-1}>
+    <div
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
+    >
+      <section
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialog}`}
+        data-closing={presence.closing ? "true" : undefined}
+        ref={dialogRef}
+        role={presence.closing ? undefined : "dialog"}
+        tabIndex={presence.closing ? undefined : -1}
+      >
         <header className={styles.header}>
           <div>
             <h2 id={titleId} title={fileRequest?.path}>{diff === null ? name : fileRequest?.path}</h2>
@@ -602,7 +619,7 @@ export function FilePreviewDialog({
                     <button
                       aria-pressed={activeView === mode}
                       key={mode}
-                      onClick={() => setViewSelection({ mode, request })}
+                      onClick={() => setViewSelection({ mode, request: activeRequest })}
                       type="button"
                     >
                       {mode === "preview" ? "预览" : "源码"}

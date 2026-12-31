@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type AnimationEvent,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import type { ProxyId, ProxyProfile, ServerId, ServerProfile } from "../configuration";
 import type { PermissionProfileSummary } from "../protocol/generated/types/PermissionProfileListResponse";
@@ -25,6 +34,8 @@ import type { ServerConnectionView } from "./ServerSwitcher";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
 import { CloseIcon, MonitorIcon, MoonIcon, SunIcon } from "./SidebarIcons";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./SettingsDialog.module.css";
 
 export type SettingsSection = "appearance" | "general" | "notifications" | "servers" | "proxies" | "permissions" | "privacy" | "shortcuts" | "diagnostics" | "developer";
@@ -80,11 +91,32 @@ type CleanupKind = "logs" | "temporary" | "all";
 type CleanupStatus = "confirm" | "clearing" | "cleared" | "error";
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  if (!props.open) return null;
-  return <SettingsDialogContent {...props} />;
+  const presence = usePresence(props.open);
+  const [session, setSession] = useState(() => ({
+    id: props.open ? 1 : 0,
+    open: props.open,
+  }));
+  if (props.open !== session.open) {
+    setSession({
+      id: props.open ? session.id + 1 : session.id,
+      open: props.open,
+    });
+  }
+  if (!presence.mounted) return null;
+  return (
+    <SettingsDialogContent
+      {...props}
+      closing={presence.closing}
+      key={session.id}
+      onExitAnimationEnd={presence.onAnimationEnd}
+    />
+  );
 }
 
 function SettingsDialogContent({
+  open,
+  closing,
+  onExitAnimationEnd,
   preferences,
   preferencesError,
   preferencesLoading,
@@ -115,8 +147,21 @@ function SettingsDialogContent({
   onAllLocalDataCleared,
   onOpenProtocolDebug,
   readProtocolDiagnosticCounts,
-}: SettingsDialogProps) {
+}: SettingsDialogProps & {
+  readonly closing: boolean;
+  readonly onExitAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+}) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [sectionTransition, setSectionTransition] = useState({
+    key: 0,
+    section,
+  });
+  if (sectionTransition.section !== section) {
+    setSectionTransition({
+      key: sectionTransition.key + 1,
+      section,
+    });
+  }
   const [diagnostics, setDiagnostics] = useState<SystemDiagnostics | null>(null);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const [diagnosticsRevision, setDiagnosticsRevision] = useState(0);
@@ -128,12 +173,13 @@ function SettingsDialogContent({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const isTopmostModal = useModalLayer();
+  const isTopmostModal = useModalLayer(open);
   useEffect(() => {
+    if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
     return () => previous?.focus();
-  }, []);
+  }, [open]);
 
   useEffect(() => subscribeDiagnosticEvents(() => {
     setDiagnosticsRevision((revision) => revision + 1);
@@ -157,6 +203,7 @@ function SettingsDialogContent({
   }, [preferencesStore, section]);
 
   useEffect(() => {
+    if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isTopmostModal()) return;
       if (isEscapeDismissal(event)) {
@@ -179,7 +226,7 @@ function SettingsDialogContent({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isTopmostModal, onClose]);
+  }, [isTopmostModal, onClose, open]);
 
   const diagnosticText = useMemo(() => diagnostics === null ? "" : buildDiagnosticReport({
     diagnostics,
@@ -234,8 +281,19 @@ function SettingsDialogContent({
   };
 
   return (
-    <div className={styles.backdrop}>
-      <div aria-labelledby={titleId} aria-modal="true" className={styles.dialog} ref={panelRef} role="dialog">
+    <div
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(closing)}
+      onAnimationEnd={onExitAnimationEnd}
+    >
+      <div
+        aria-labelledby={closing ? undefined : titleId}
+        aria-modal={closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialog}`}
+        data-closing={closing ? "true" : undefined}
+        ref={panelRef}
+        role={closing ? undefined : "dialog"}
+      >
         <aside>
           <h1 id={titleId}>设置</h1>
           <nav aria-label="设置分区">
@@ -245,7 +303,11 @@ function SettingsDialogContent({
         <main>
           <header><div><strong>{SECTIONS.find(({ id }) => id === section)?.label}</strong>{preferencesSaving ? <small>正在保存</small> : null}</div><button aria-label="关闭设置" onClick={onClose} ref={closeRef} type="button"><CloseIcon size={16} /></button></header>
           {preferencesError ? <p className={styles.error} role="status">{preferencesError}</p> : null}
-          <div className={styles.content}>
+          <div
+            className={styles.content}
+            data-transitioning={sectionTransition.key > 0}
+            key={sectionTransition.key}
+          >
             {section === "appearance" ? <AppearanceSection disabled={preferencesLoading} preferences={preferences} update={onUpdatePreferences} /> : null}
             {section === "general" ? <GeneralSection disabled={preferencesLoading} preferences={preferences} update={onUpdatePreferences} /> : null}
             {section === "notifications" ? <NotificationsSection disabled={preferencesLoading} permission={notificationPermission} preferences={preferences} update={onUpdatePreferences} /> : null}
@@ -281,9 +343,19 @@ function AppearanceSection({ disabled, preferences, update }: PreferenceSectionP
     { id: "light", label: "浅色", icon: <SunIcon size={14} /> },
     { id: "dark", label: "深色", icon: <MoonIcon size={14} /> },
   ] as const;
+  const activeIndex = options.findIndex((item) => item.id === preferences.theme);
   return (
     <Section title="主题" description="跟随系统，或为所有窗口固定浅色或深色主题">
-      <div className={styles.segmented}>
+      <div
+        className={styles.segmented}
+        style={{
+          "--segment-count": options.length,
+          "--segment-index": Math.max(0, activeIndex),
+        } as CSSProperties}
+      >
+        {activeIndex >= 0 ? (
+          <span aria-hidden="true" className={styles.segmentedIndicator} />
+        ) : null}
         {options.map((item) => (
           <label key={item.id}>
             <input

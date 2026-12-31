@@ -12,6 +12,41 @@
   min-height: 0;
 }
 
+.content[data-transition-phase="a"] {
+  animation: conversation-view-fade-a var(--duration-fast) var(--ease-standard);
+}
+
+.content[data-transition-phase="b"] {
+  animation: conversation-view-fade-b var(--duration-fast) var(--ease-standard);
+}
+
+@keyframes conversation-view-fade-a {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes conversation-view-fade-b {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-transition-phase="a"],
+  .content[data-transition-phase="b"] {
+    animation: none;
+  }
+}
+
 .composerArea {
   min-width: 0;
 }

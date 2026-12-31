@@ -1407,14 +1407,15 @@ describe("Composer", () => {
     await user.type(screen.getByLabelText("名称"), "代码审查");
     await user.type(screen.getByLabelText("提示词内容"), "审查当前修改");
     await user.click(screen.getByRole("button", { name: "保存" }));
-    expect(await screen.findByRole("dialog", { name: "管理常用提示词" })).toBeVisible();
+    const managerDialog = await screen.findByRole("dialog", { name: "管理常用提示词" });
+    expect(managerDialog).toBeVisible();
 
-    const firstRow = screen.getByText("代码审查").closest("article")!;
+    const firstRow = within(managerDialog).getByText("代码审查").closest("article")!;
     await user.click(within(firstRow).getByRole("button", { name: "编辑" }));
     await user.clear(screen.getByLabelText("名称"));
     await user.type(screen.getByLabelText("名称"), "严格审查");
     await user.click(screen.getByRole("button", { name: "保存" }));
-    expect(await screen.findByText("严格审查")).toBeVisible();
+    expect(await within(managerDialog).findByText("严格审查")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "新建提示词" }));
     await user.type(screen.getByLabelText("名称"), "补充测试");
@@ -1428,14 +1429,14 @@ describe("Composer", () => {
 
     const search = screen.getByRole("searchbox", { name: "搜索常用提示词" });
     await user.type(search, "严格");
-    expect(screen.getByText("严格审查")).toBeVisible();
-    expect(screen.queryByText("补充测试")).not.toBeInTheDocument();
+    expect(within(managerDialog).getByText("严格审查")).toBeVisible();
+    expect(within(managerDialog).queryByText("补充测试")).not.toBeInTheDocument();
     await user.clear(search);
 
-    const deleteRow = screen.getByText("严格审查").closest("article")!;
+    const deleteRow = within(managerDialog).getByText("严格审查").closest("article")!;
     await user.click(within(deleteRow).getByRole("button", { name: "删除" }));
     await user.click(within(deleteRow).getByRole("button", { name: "确认删除" }));
-    await waitFor(() => expect(screen.queryByText("严格审查")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(managerDialog).queryByText("严格审查")).not.toBeInTheDocument());
     expect(store.delete).toHaveBeenCalledTimes(1);
   });
 
@@ -2741,7 +2742,9 @@ describe("Composer", () => {
     await user.type(editor, "$dep");
     await user.click(screen.getByRole("option", { name: /\$deploy/u }));
     fireEvent.keyDown(editor, { key: "Backspace" });
-    expect(screen.getByText("$deploy").parentElement).toHaveAttribute("data-selected", "true");
+    expect(
+      within(screen.getByLabelText("结构化输入")).getByText("$deploy").parentElement,
+    ).toHaveAttribute("data-selected", "true");
     fireEvent.keyDown(editor, { key: "Backspace" });
     expect(screen.queryByLabelText("结构化输入")).not.toBeInTheDocument();
   });

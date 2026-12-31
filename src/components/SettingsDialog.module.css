@@ -7,7 +7,6 @@
   place-items: center;
   background: var(--color-backdrop);
   backdrop-filter: blur(var(--glass-blur));
-  animation: settings-backdrop-in var(--duration-fast) var(--ease-standard);
 }
 
 .dialog {
@@ -21,7 +20,6 @@
   color: var(--color-text-primary);
   background: var(--color-content-bg);
   box-shadow: var(--shadow-dialog);
-  animation: settings-dialog-in 200ms var(--ease-spring);
 }
 
 .dialog > aside {
@@ -129,6 +127,10 @@
   overflow: auto;
 }
 
+.content[data-transitioning="true"] {
+  animation: settings-section-in var(--duration-fast) var(--ease-standard);
+}
+
 .section {
   display: grid;
   gap: var(--space-4);
@@ -157,6 +159,7 @@
 }
 
 .segmented {
+  position: relative;
   display: inline-grid;
   width: fit-content;
   grid-auto-flow: column;
@@ -168,8 +171,28 @@
   background: var(--color-surface-low);
 }
 
+.segmentedIndicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(
+    (100% - 6px - (var(--segment-count, 3) - 1) * 3px) /
+      var(--segment-count, 3)
+  );
+  border-radius: 9px;
+  background: var(--color-surface-elevated);
+  box-shadow:
+    0 1px 2px rgb(20 19 17 / 8%),
+    0 0 0 1px var(--color-divider-subtle);
+  transform: translateX(calc(var(--segment-index, 0) * (100% + 3px)));
+  transition: transform 180ms var(--ease-spring);
+  pointer-events: none;
+}
+
 .segmented label {
   position: relative;
+  z-index: 1;
   cursor: pointer;
 }
 
@@ -197,11 +220,15 @@
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .segmented label:hover span {
   color: var(--color-text-primary);
+}
+
+.segmented label:active span {
+  transform: scale(0.97);
 }
 
 .segmented input:focus-visible + span {
@@ -210,8 +237,6 @@
 
 .segmented input:checked + span {
   color: var(--color-text-primary);
-  background: var(--color-surface-elevated);
-  box-shadow: 0 1px 2px rgb(20 19 17 / 8%), 0 0 0 1px var(--color-divider-subtle);
 }
 
 .toggle {
@@ -457,32 +482,32 @@
   color: var(--color-text-secondary);
 }
 
-@keyframes settings-backdrop-in {
+@keyframes settings-section-in {
   from {
     opacity: 0;
+    transform: translateY(4px);
   }
 
   to {
     opacity: 1;
-  }
-}
-
-@keyframes settings-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .backdrop,
-  .dialog {
+  .content[data-transitioning="true"] {
     animation: none;
+  }
+
+  .segmentedIndicator,
+  .segmented span,
+  .toggle input,
+  .toggle input::after {
+    transition: none;
+  }
+
+  .segmented label:active span {
+    transform: none;
   }
 }
 

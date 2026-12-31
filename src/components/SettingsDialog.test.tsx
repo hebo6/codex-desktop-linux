@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProxyId, ProxyProfile, ServerId, ServerProfile } from "../configuration";
@@ -9,6 +9,7 @@ import {
 } from "../diagnostics/diagnosticEvents";
 import { DEFAULT_APP_PREFERENCES, type PreferencesStore } from "../transport/preferences";
 import { SettingsDialog } from "./SettingsDialog";
+import { DEFAULT_EXIT_DURATION_MS } from "./usePresence";
 
 afterEach(() => {
   clearDiagnosticEvents();
@@ -64,8 +65,8 @@ function renderSettings(overrides: Partial<Parameters<typeof SettingsDialog>[0]>
     onOpenProtocolDebug: vi.fn(),
     ...overrides,
   };
-  render(<SettingsDialog {...props} />);
-  return { props, store };
+  const rendered = render(<SettingsDialog {...props} />);
+  return { props, rendered, store };
 }
 
 describe("SettingsDialog", () => {
@@ -293,5 +294,35 @@ describe("SettingsDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "诊断" }));
     await waitFor(() => expect(store.readDiagnostics).toHaveBeenCalledTimes(2));
     expect(screen.getByText(/近期异常事件（脱敏） 当前进程暂无异常记录/u)).toBeVisible();
+  });
+
+  it("切换分区触发内容切入过渡，关闭时立即释放模态语义并完成退场卸载", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false })),
+    );
+    try {
+      const { props, rendered } = renderSettings();
+      const initialContent = screen.getByRole("heading", { name: "主题" }).closest("[data-transitioning]");
+      expect(initialContent).toHaveAttribute("data-transitioning", "false");
+
+      fireEvent.click(screen.getByRole("button", { name: "通用" }));
+      const switchedContent = screen.getByRole("heading", { name: "编辑器" }).closest("[data-transitioning]");
+      expect(switchedContent).toHaveAttribute("data-transitioning", "true");
+
+      rendered.rerender(<SettingsDialog {...props} open={false} />);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+      const closingBackdrop = document.querySelector('[data-closing="true"][aria-hidden="true"]');
+      expect(closingBackdrop).not.toBeNull();
+      expect(closingBackdrop).toHaveAttribute("inert");
+
+      act(() => vi.advanceTimersByTime(DEFAULT_EXIT_DURATION_MS));
+      expect(document.querySelector('[data-closing="true"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

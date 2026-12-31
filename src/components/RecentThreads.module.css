@@ -317,6 +317,7 @@
   font: inherit;
   font-size: 12px;
   text-align: left;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .contextMenu button:hover,
@@ -715,7 +716,8 @@
   .searchTrack,
   .searchTrack[data-open="true"],
   .search,
-  .search[data-closing="true"] {
+  .search[data-closing="true"],
+  .contextMenu button {
     animation: none;
     transition: none;
   }

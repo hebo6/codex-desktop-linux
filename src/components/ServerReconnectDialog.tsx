@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./ServerReconnectDialog.module.css";
 
 export interface ServerReconnectDialogProps {
@@ -21,8 +23,10 @@ export function ServerReconnectDialog({
   const reconnectButtonRef = useRef<HTMLButtonElement>(null);
   const open = serverName !== null;
   const isTopmostModal = useModalLayer(open);
+  const presence = usePresenceValue(serverName);
+  const activeServerName = presence.value;
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!open) {
       return;
     }
@@ -88,27 +92,30 @@ export function ServerReconnectDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isTopmostModal, onLater, open]);
 
-  if (serverName === null) {
+  if (!presence.mounted || activeServerName === null) {
     return null;
   }
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && isTopmostModal()) {
+        if (!presence.closing && event.target === event.currentTarget && isTopmostModal()) {
           onLater();
         }
       }}
     >
       <section
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
+        role={presence.closing ? undefined : "dialog"}
+        tabIndex={presence.closing ? undefined : -1}
       >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.reconnectIcon}>
@@ -124,7 +131,7 @@ export function ServerReconnectDialog({
             <h2 id={titleId}>立即重连服务器？</h2>
             <div id={descriptionId}>
               <p>
-                服务器 <strong>“{serverName}”</strong>{" "}
+                服务器 <strong>“{activeServerName}”</strong>{" "}
                 的配置已保存，现有连接仍在使用保存前的配置
               </p>
               <p className={styles.consequence}>

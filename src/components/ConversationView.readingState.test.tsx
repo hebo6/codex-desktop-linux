@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import { ConversationView, type ConversationReadingStateStore } from "./ConversationView";
+import { ConversationWorkspace } from "./ConversationWorkspace";
 
 const HISTORY: ThreadTurn = {
   id: "history",
@@ -429,5 +430,39 @@ describe("标签阅读位置恢复", () => {
     await nextFrame();
     const scroller = screen.getByLabelText("会话消息");
     expect(scroller.scrollTop).toBe(scroller.scrollHeight - 600);
+  });
+
+  it("切换会话标签键时交替触发无位移淡入且首帧不闪烁", () => {
+    const { rerender } = render(
+      <ConversationWorkspace
+        composer={<div />}
+        contentTransitionKey="srv:tab-1:thread-1"
+      >
+        <div data-testid="workspace-child">会话一</div>
+      </ConversationWorkspace>,
+    );
+    const content = screen.getByTestId("workspace-child").parentElement!;
+    expect(content).not.toHaveAttribute("data-transition-phase");
+
+    rerender(
+      <ConversationWorkspace
+        composer={<div />}
+        contentTransitionKey="srv:tab-2:thread-2"
+      >
+        <div data-testid="workspace-child">会话二</div>
+      </ConversationWorkspace>,
+    );
+    expect(screen.getByTestId("workspace-child").parentElement).toBe(content);
+    expect(content).toHaveAttribute("data-transition-phase", "a");
+
+    rerender(
+      <ConversationWorkspace
+        composer={<div />}
+        contentTransitionKey="srv:tab-1:thread-1"
+      >
+        <div data-testid="workspace-child">会话一</div>
+      </ConversationWorkspace>,
+    );
+    expect(content).toHaveAttribute("data-transition-phase", "b");
   });
 });

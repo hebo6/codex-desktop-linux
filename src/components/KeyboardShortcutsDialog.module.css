@@ -7,7 +7,6 @@
   place-items: start center;
   background: var(--color-backdrop);
   backdrop-filter: blur(var(--glass-blur));
-  animation: shortcuts-backdrop-in var(--duration-fast) var(--ease-standard);
 }
 
 .dialog {
@@ -21,7 +20,6 @@
   color: var(--color-text-primary);
   background: var(--color-content-bg);
   box-shadow: var(--shadow-dialog);
-  animation: shortcuts-dialog-in 190ms var(--ease-spring);
 }
 
 .dialog > header {
@@ -151,35 +149,6 @@
   font-family: var(--font-mono);
   font-size: 11px;
   white-space: nowrap;
-}
-
-@keyframes shortcuts-backdrop-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes shortcuts-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .backdrop,
-  .dialog {
-    animation: none;
-  }
 }
 
 .empty {

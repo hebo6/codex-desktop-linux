@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type AnimationEvent,
   type CSSProperties,
   type ChangeEvent,
   type ClipboardEvent,
@@ -66,6 +67,8 @@ import {
   type ComposerHistorySnapshot,
   type ComposerSelection,
 } from "./useComposerHistory";
+import { closingLayerProps, usePresence, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./Composer.module.css";
 
 type StructuredInput = Extract<
@@ -332,6 +335,8 @@ export function Composer({
   const normalized = text.trim();
   const shellMode = text.startsWith("!");
   const shellCommand = shellMode ? text.slice(1).trim() : "";
+  const plusMenuPresence = usePresence(!shellMode && menuOpen);
+  const savedPromptPickerPresence = usePresence(!shellMode && savedPromptPickerOpen);
   const catalogDefaultModel = models.find(({ isDefault }) => isDefault) ?? null;
   const defaultModel = defaultModelId === null
     ? catalogDefaultModel
@@ -705,6 +710,13 @@ export function Composer({
     }),
     [activeTurn, canRunImmediateCommands, cwd, fileResults, fileSearchError, fileSearchLoading, mentionReferences, mentionsError, mentionsLoading, onRunImmediateCommand, skills, skillsLoading, trigger],
   );
+  const suggestionSnapshot = useMemo(
+    () => trigger === null
+      ? null
+      : { items: suggestions, menuKind: trigger.kind, selectedIndex },
+    [selectedIndex, suggestions, trigger],
+  );
+  const suggestionPresence = usePresenceValue(suggestionSnapshot);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -1513,15 +1525,17 @@ export function Composer({
         >
           {markdownPreview ? "编辑" : "预览"}
         </button>
-        {trigger === null ? null : (
+        {suggestionPresence.mounted && suggestionPresence.value !== null ? (
           <SuggestionMenu
-            items={suggestions}
-            menuKind={trigger.kind}
+            closing={suggestionPresence.closing}
+            items={suggestionPresence.value.items}
+            menuKind={suggestionPresence.value.menuKind}
             onChoose={(item) => void chooseSuggestion(item, false)}
+            onExitAnimationEnd={suggestionPresence.onAnimationEnd}
             onHover={setSelectedIndex}
-            selectedIndex={selectedIndex}
+            selectedIndex={suggestionPresence.value.selectedIndex}
           />
-        )}
+        ) : null}
         {markdownPreview ? (
           <div
             aria-label="Markdown 预览"
@@ -1773,14 +1787,16 @@ export function Composer({
                   </svg>
                 </button>
               )}
-              {!shellMode && menuOpen && (
+              {plusMenuPresence.mounted && (
                 <div
-                  aria-label="添加内容"
-                  className={styles.plusMenu}
+                  aria-label={plusMenuPresence.closing ? undefined : "添加内容"}
+                  className={`${styles.plusMenu} ${overlayMotion.popoverUp}`}
+                  {...closingLayerProps(plusMenuPresence.closing)}
                   id={plusMenuId}
+                  onAnimationEnd={plusMenuPresence.onAnimationEnd}
                   onKeyDown={handlePlusMenuKeyDown}
                   ref={plusMenuListRef}
-                  role="menu"
+                  role={plusMenuPresence.closing ? undefined : "menu"}
                 >
                   <button
                     onClick={handleUploadClick}
@@ -1882,10 +1898,12 @@ export function Composer({
                   </button>
                 </div>
               )}
-              {!shellMode && savedPromptPickerOpen ? (
+              {savedPromptPickerPresence.mounted ? (
                 <div
-                  aria-label="选择常用提示词"
-                  className={styles.savedPromptPicker}
+                  aria-label={savedPromptPickerPresence.closing ? undefined : "选择常用提示词"}
+                  className={`${styles.savedPromptPicker} ${overlayMotion.popoverUp}`}
+                  {...closingLayerProps(savedPromptPickerPresence.closing)}
+                  onAnimationEnd={savedPromptPickerPresence.onAnimationEnd}
                   onKeyDown={(event) => {
                     if (isEscapeDismissal(event.nativeEvent)) {
                       event.preventDefault();
@@ -1894,7 +1912,7 @@ export function Composer({
                       restoreComposerSelection();
                     }
                   }}
-                  role="dialog"
+                  role={savedPromptPickerPresence.closing ? undefined : "dialog"}
                 >
                   <header>
                     <button
@@ -2169,6 +2187,7 @@ function ProjectPicker({
   const searchRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const menuPresence = usePresence(open);
   const [query, setQuery] = useState("");
   const directories = projects?.entries ?? EMPTY_PROJECTS;
   const selected = directories.find((entry) => entry.projectId === projectId && entry.path === cwd);
@@ -2307,8 +2326,15 @@ function ProjectPicker({
           <span aria-hidden="true" className={styles.projectChevron}><ChevronDownIcon size={13} /></span>
         )}
       </button>
-      {open ? (
-        <div aria-label="项目设置" className={styles.projectMenu} id={menuId} role="dialog">
+      {menuPresence.mounted ? (
+        <div
+          aria-label={menuPresence.closing ? undefined : "项目设置"}
+          className={`${styles.projectMenu} ${overlayMotion.popoverUp}`}
+          {...closingLayerProps(menuPresence.closing)}
+          id={menuId}
+          onAnimationEnd={menuPresence.onAnimationEnd}
+          role={menuPresence.closing ? undefined : "dialog"}
+        >
           <label className={styles.projectSearch}>
             <span aria-hidden="true"><SearchIcon /></span>
             <input
@@ -2506,6 +2532,7 @@ function PermissionPicker({
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const menuPresence = usePresence(open);
   const options = useMemo(
     () => [{
       id: null,
@@ -2577,8 +2604,15 @@ function PermissionPicker({
         <span>{label}</span>
         <span aria-hidden="true" className={styles.pickerChevron}><ChevronDownIcon size={13} /></span>
       </button>
-      {open ? (
-        <div aria-label="选择权限" className={styles.permissionMenu} id={listboxId} role="listbox">
+      {menuPresence.mounted ? (
+        <div
+          aria-label={menuPresence.closing ? undefined : "选择权限"}
+          className={`${styles.permissionMenu} ${overlayMotion.popoverUp}`}
+          {...closingLayerProps(menuPresence.closing)}
+          id={listboxId}
+          onAnimationEnd={menuPresence.onAnimationEnd}
+          role={menuPresence.closing ? undefined : "listbox"}
+        >
           {options.map((option, index) => {
             const presentation = permissionPresentation(option.id, option.description);
             return (
@@ -2667,29 +2701,40 @@ function nextAllowedPermissionIndex(
 }
 
 function SuggestionMenu({
+  closing,
   items,
   menuKind,
   onChoose,
+  onExitAnimationEnd,
   onHover,
   selectedIndex,
 }: {
+  readonly closing: boolean;
   readonly items: readonly Suggestion[];
   readonly menuKind: MenuKind;
   readonly onChoose: (item: Suggestion) => void;
+  readonly onExitAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
   readonly onHover: (index: number) => void;
   readonly selectedIndex: number;
 }) {
   const selectedOptionRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (closing) return;
     selectedOptionRef.current?.scrollIntoView({
       block: "nearest",
       inline: "nearest",
     });
-  }, [items, selectedIndex]);
+  }, [closing, items, selectedIndex]);
 
   return (
-    <div aria-label="输入建议" className={styles.suggestionMenu} role="listbox">
+    <div
+      aria-label={closing ? undefined : "输入建议"}
+      className={`${styles.suggestionMenu} ${overlayMotion.popoverUp}`}
+      {...closingLayerProps(closing)}
+      onAnimationEnd={onExitAnimationEnd}
+      role={closing ? undefined : "listbox"}
+    >
       {items.length === 0 ? <div className={styles.emptySuggestion}>没有匹配结果</div> : items.map((item, index) => {
         const group = menuKind === "@" ? mentionSuggestionGroup(item) : null;
         const previousGroup = index === 0 || menuKind !== "@"

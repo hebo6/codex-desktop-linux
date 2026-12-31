@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type AnimationEvent,
   type FormEvent,
 } from "react";
 
@@ -17,6 +18,8 @@ import { ServerEditorLocalFields } from "./ServerEditorLocalFields";
 import { ServerEditorRemoteFields } from "./ServerEditorRemoteFields";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import {
   buildServerEditorSubmission,
   createServerEditorDraft,
@@ -62,7 +65,8 @@ function credentialLabel(type: "sensitiveEnvironment" | "bearerToken"): string {
 }
 
 export function ServerEditorDialog(props: ServerEditorDialogProps) {
-  if (!props.open) {
+  const presence = usePresence(props.open);
+  if (!presence.mounted) {
     return null;
   }
   const targetKey =
@@ -72,13 +76,18 @@ export function ServerEditorDialog(props: ServerEditorDialogProps) {
       : props.mode.profile.serverId;
   return (
     <ServerEditorDialogContent
+      closing={presence.closing}
       key={JSON.stringify([props.editorSessionId, targetKey])}
+      onExitAnimationEnd={presence.onAnimationEnd}
       {...props}
     />
   );
 }
 
 function ServerEditorDialogContent({
+  open,
+  closing,
+  onExitAnimationEnd,
   mode,
   proxies,
   saving,
@@ -89,12 +98,15 @@ function ServerEditorDialogContent({
   onTest,
   onCancelTest,
   onCreateProxy,
-}: ServerEditorDialogProps) {
+}: ServerEditorDialogProps & {
+  readonly closing: boolean;
+  readonly onExitAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+}) {
   const titleId = useId();
   const descriptionId = useId();
   const fieldIdPrefix = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const isTopmostModal = useModalLayer();
+  const isTopmostModal = useModalLayer(open);
   const typeRefs = useRef<Partial<Record<ServerType, HTMLInputElement>>>({});
   const fieldRefs = useRef<Partial<Record<ServerEditorFieldName, HTMLElement>>>(
     {},
@@ -176,13 +188,16 @@ function ServerEditorDialogContent({
   );
 
   useEffect(() => {
+    if (!open) {
+      return;
+    }
     const previouslyFocused =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : undefined;
     typeRefs.current[draft.serverType]?.focus();
     return () => previouslyFocused?.focus();
-  }, []);
+  }, [open]);
 
   useEffect(() => {
     if (pendingFocus === undefined) {
@@ -205,6 +220,9 @@ function ServerEditorDialogContent({
   }, [draft.serverType, fieldErrors, pendingFocus]);
 
   useEffect(() => {
+    if (!open) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isTopmostModal()) {
         return;
@@ -247,7 +265,7 @@ function ServerEditorDialogContent({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cancelFailed, isTopmostModal, onCancel, saving]);
+  }, [cancelFailed, isTopmostModal, onCancel, open, saving]);
 
   const updateLocal = (patch: Partial<LocalDraft>) => {
     updateDraft((current) => ({
@@ -346,20 +364,23 @@ function ServerEditorDialogContent({
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(closing)}
+      onAnimationEnd={onExitAnimationEnd}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving && !cancelFailed) {
+        if (!closing && event.target === event.currentTarget && !saving && !cancelFailed) {
           onCancel();
         }
       }}
     >
       <div
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={closing ? undefined : descriptionId}
+        aria-labelledby={closing ? undefined : titleId}
+        aria-modal={closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialog}`}
+        data-closing={closing ? "true" : undefined}
         ref={panelRef}
-        role="dialog"
+        role={closing ? undefined : "dialog"}
       >
         <header className={styles.header}>
           <div>

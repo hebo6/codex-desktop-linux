@@ -99,7 +99,6 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: top right;
-  animation: rate-limit-popover-in 160ms var(--ease-spring);
 }
 
 .popover > header,
@@ -355,23 +354,7 @@
   cursor: not-allowed;
 }
 
-@keyframes rate-limit-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.97);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .popover {
-    animation: none;
-  }
-
   .value,
   .progress span {
     transition: none;

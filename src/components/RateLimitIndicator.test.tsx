@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import "../styles/tokens.css";
 import { RateLimitIndicator } from "./RateLimitIndicator";
+import { DEFAULT_EXIT_DURATION_MS } from "./usePresence";
 
 describe("RateLimitIndicator", () => {
   it("Alt+L 与点击共用开关状态，长按不重复切换，关闭后保留可用焦点", () => {
@@ -265,8 +266,10 @@ describe("RateLimitIndicator", () => {
       expect(screen.getByText("1分钟前")).toBeVisible();
 
       fireEvent.click(trigger);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(DEFAULT_EXIT_DURATION_MS));
       expect(vi.getTimerCount()).toBe(0);
-      act(() => vi.advanceTimersByTime(60_000));
+      act(() => vi.advanceTimersByTime(60_000 - DEFAULT_EXIT_DURATION_MS));
       fireEvent.click(trigger);
       expect(screen.getByText("2分钟前")).toBeVisible();
 

@@ -1,8 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import type { ThreadSummary } from "../app/useServerThreads";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./DeleteDialog.module.css";
 
 export interface ThreadDeleteDialogProps {
@@ -27,8 +29,10 @@ export function ThreadDeleteDialog({
   const dialogRef = useRef<HTMLElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const isTopmostModal = useModalLayer(thread !== null);
+  const presence = usePresenceValue(thread);
+  const activeThread = presence.value;
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (thread === null) {
       return;
     }
@@ -77,11 +81,11 @@ export function ThreadDeleteDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [deleting, isTopmostModal, onCancel, thread]);
 
-  if (thread === null) {
+  if (!presence.mounted || activeThread === null) {
     return null;
   }
 
-  const title = threadTitle(thread);
+  const title = threadTitle(activeThread);
   const cancel = () => {
     if (!deleting) {
       onCancel();
@@ -90,22 +94,25 @@ export function ThreadDeleteDialog({
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!presence.closing && event.target === event.currentTarget) {
           cancel();
         }
       }}
     >
       <section
         aria-busy={deleting || undefined}
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
+        role={presence.closing ? undefined : "dialog"}
+        tabIndex={presence.closing ? undefined : -1}
       >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.icon}>!</div>
@@ -124,7 +131,7 @@ export function ThreadDeleteDialog({
           <button
             className={styles.deleteButton}
             disabled={deleting}
-            onClick={() => onConfirm(thread.id)}
+            onClick={() => onConfirm(activeThread.id)}
             type="button"
           >
             {deleting ? "正在删除" : "永久删除"}

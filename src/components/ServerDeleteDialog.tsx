@@ -1,8 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import type { ServerId, ServerProfile } from "../configuration";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./ServerDeleteDialog.module.css";
 
 export interface ServerDeleteDialogProps {
@@ -29,9 +31,11 @@ export function ServerDeleteDialog({
   const dialogRef = useRef<HTMLElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const isTopmostModal = useModalLayer(server !== null);
+  const presence = usePresenceValue(server);
+  const activeServer = presence.value;
   const inUse = affectedWindowCount > 0;
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!server) {
       return;
     }
@@ -48,7 +52,7 @@ export function ServerDeleteDialog({
     };
   }, [server?.serverId]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!server) {
       return;
     }
@@ -117,7 +121,7 @@ export function ServerDeleteDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isTopmostModal, onCancel, saving, server]);
 
-  if (!server) {
+  if (!presence.mounted || !activeServer) {
     return null;
   }
 
@@ -129,28 +133,31 @@ export function ServerDeleteDialog({
 
   const confirm = () => {
     if (!inUse && !checkingWindowReferences && !saving) {
-      onConfirm(server.serverId, server.version);
+      onConfirm(activeServer.serverId, activeServer.version);
     }
   };
 
   return (
     <div
-      className={styles.backdrop}
+      className={`${styles.backdrop} ${overlayMotion.backdrop}`}
+      {...closingLayerProps(presence.closing)}
+      onAnimationEnd={presence.onAnimationEnd}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!presence.closing && event.target === event.currentTarget) {
           cancel();
         }
       }}
     >
       <section
         aria-busy={saving || checkingWindowReferences || undefined}
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={styles.dialog}
+        aria-describedby={presence.closing ? undefined : descriptionId}
+        aria-labelledby={presence.closing ? undefined : titleId}
+        aria-modal={presence.closing ? undefined : "true"}
+        className={`${styles.dialog} ${overlayMotion.dialogCompact}`}
+        data-closing={presence.closing ? "true" : undefined}
         ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
+        role={presence.closing ? undefined : "dialog"}
+        tabIndex={presence.closing ? undefined : -1}
       >
         <div className={styles.content}>
           <div aria-hidden="true" className={styles.dangerIcon}>
@@ -164,7 +171,7 @@ export function ServerDeleteDialog({
             <h2 id={titleId}>删除服务器？</h2>
             <div id={descriptionId}>
               <p>
-                确定要删除服务器 <strong>“{server.name}”</strong> 吗？
+                确定要删除服务器 <strong>“{activeServer.name}”</strong> 吗？
               </p>
               <p className={styles.consequence}>
                 只会删除此设备上的连接配置和已保存凭据，不会删除服务端会话或任何远程文件

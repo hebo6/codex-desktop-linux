@@ -7,6 +7,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
+import { closingLayerProps, usePresenceValue } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 
 import {
   ThreadStatusIndicator,
@@ -60,7 +62,14 @@ export function ThreadTabs({
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(
     null,
   );
+  const contextMenuPresence = usePresenceValue(contextMenu);
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
+  const [initialTabIds, setInitialTabIds] = useState<ReadonlySet<string> | null>(
+    () => (tabs.length > 0 ? new Set(tabs.map(({ id }) => id)) : null),
+  );
+  if (initialTabIds === null && tabs.length > 0) {
+    setInitialTabIds(new Set(tabs.map(({ id }) => id)));
+  }
 
   useEffect(() => {
     activeRef.current?.scrollIntoView?.({
@@ -176,9 +185,10 @@ export function ThreadTabs({
     }
   };
 
-  const contextMenuTabIndex = contextMenu === null
+  const activeContextMenu = contextMenuPresence.value;
+  const contextMenuTabIndex = activeContextMenu === null
     ? -1
-    : tabs.findIndex(({ id }) => id === contextMenu.tabId);
+    : tabs.findIndex(({ id }) => id === activeContextMenu.tabId);
   const closeOthersDisabled = tabs.length <= 1;
   const closeRightDisabled =
     contextMenuTabIndex < 0 || contextMenuTabIndex === tabs.length - 1;
@@ -192,10 +202,12 @@ export function ThreadTabs({
       >
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
+          const entering = initialTabIds !== null && !initialTabIds.has(tab.id);
           return (
             <div
               className={styles.tab}
               data-active={active}
+              data-entering={entering ? "true" : undefined}
               key={tab.id}
               onContextMenu={(event) => {
                 if (disabled) {
@@ -286,19 +298,25 @@ export function ThreadTabs({
           <path d="M8 3v10M3 8h10" />
         </svg>
       </button>
-      {contextMenu === null
+      {!contextMenuPresence.mounted || activeContextMenu === null
         ? null
         : createPortal(
             <div
-              aria-label={`标签“${contextMenu.title}”操作`}
-              className={styles.contextMenu}
+              aria-label={
+                contextMenuPresence.closing
+                  ? undefined
+                  : `标签“${activeContextMenu.title}”操作`
+              }
+              className={`${styles.contextMenu} ${overlayMotion.contextMenu}`}
+              {...closingLayerProps(contextMenuPresence.closing)}
               id={contextMenuId}
+              onAnimationEnd={contextMenuPresence.onAnimationEnd}
               onKeyDown={handleContextMenuKeyDown}
               ref={contextMenuRef}
-              role="menu"
+              role={contextMenuPresence.closing ? undefined : "menu"}
               style={{
-                left: menuPosition?.left ?? contextMenu.x,
-                top: menuPosition?.top ?? contextMenu.y,
+                left: menuPosition?.left ?? activeContextMenu.x,
+                top: menuPosition?.top ?? activeContextMenu.y,
                 visibility: menuPosition === null ? "hidden" : "visible",
               }}
             >

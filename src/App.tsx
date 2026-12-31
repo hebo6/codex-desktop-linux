@@ -102,6 +102,7 @@ import {
   type TabCloseConfirmation,
 } from "./components/TabCloseDialog";
 import { ThreadTabs, type ThreadTabView } from "./components/ThreadTabs";
+import { usePresenceValue } from "./components/usePresence";
 import { WindowResizeHandles } from "./components/WindowResizeHandles";
 import type {
   ServerConnectionStartResult,
@@ -524,9 +525,11 @@ export function App({
   const plaintextCredentialConfirmation =
     usePlaintextCredentialConfirmation(credentialStorageStatusLoader);
   const [editor, setEditor] = useState<ActiveServerEditor | null>(null);
+  const editorPresence = usePresenceValue(editor);
   const [pendingReconnect, setPendingReconnect] =
     useState<PendingServerReconnect | null>(null);
   const [proxyEditor, setProxyEditor] = useState<ActiveProxyEditor | null>(null);
+  const proxyEditorPresence = usePresenceValue(proxyEditor);
   const [deletingProxyId, setDeletingProxyId] = useState<ProxyId | null>(null);
   const [deletingServerId, setDeletingServerId] = useState<ServerId | null>(
     null,
@@ -2218,6 +2221,11 @@ export function App({
         loadingMorePinnedThreads={serverThreads.loadingMorePinnedThreads}
         mainContent={
           <ConversationWorkspace
+            contentTransitionKey={
+              activeTabId === null
+                ? null
+                : `${boundServerId ?? ""}:${activeTabId}:${currentThreadId ?? ""}`
+            }
             focusMode={focusMode}
             composerExpanded={focusComposerOpen}
             onShowComposer={showFocusComposer}
@@ -2720,19 +2728,19 @@ export function App({
         servers={servers}
       />
 
-      {editor === null ? null : (
+      {!editorPresence.mounted || editorPresence.value === null ? null : (
         <ServerEditorDialog
-          {...(editor.createdProfileContinuationId === undefined
+          {...(editorPresence.value.createdProfileContinuationId === undefined
             ? {}
             : {
                 createdProfileContinuationId:
-                  editor.createdProfileContinuationId,
+                  editorPresence.value.createdProfileContinuationId,
               })}
           {...(mutations.saveState.error === null
             ? {}
             : { error: mutations.saveState.error })}
-          editorSessionId={editor.sessionId}
-          mode={editor.mode}
+          editorSessionId={editorPresence.value.sessionId}
+          mode={editorPresence.value.mode}
           onCancel={() => void closeEditor()}
           onCancelTest={() =>
             void connectionTest.cancel().catch(() => undefined)
@@ -2741,8 +2749,10 @@ export function App({
             void prepareCredentialSave({ kind: "server", submission })
           }
           onCreateProxy={() => void openCreateProxyEditor("server")}
-          onTest={(submission) => connectionTest.test(editor.mode, submission)}
-          open
+          onTest={(submission) =>
+            connectionTest.test(editorPresence.value!.mode, submission)
+          }
+          open={editor !== null}
           proxies={proxies}
           saving={
             mutations.saveState.saving ||
@@ -2755,21 +2765,24 @@ export function App({
       )}
 
 
-      {proxyEditor === null ? null : (
+      {!proxyEditorPresence.mounted || proxyEditorPresence.value === null ? null : (
         <ProxyEditorDialog
           error={proxyMutations.saveState.error ?? undefined}
-          mode={proxyEditor.mode}
+          mode={proxyEditorPresence.value.mode}
           onCancel={() => void closeProxyEditor()}
           onCancelTest={() => void connectionTest.cancel().catch(() => undefined)}
           onConfirmHostKey={(prompt) => void confirmProxyHostKey(prompt)}
-          onRemoveHostKey={proxyEditor.mode.type === "edit" && proxyEditor.mode.profile.sshHostKey !== undefined
-            ? () => void removeProxyHostKey()
-            : undefined}
+          onRemoveHostKey={
+            proxyEditorPresence.value.mode.type === "edit" &&
+            proxyEditorPresence.value.mode.profile.sshHostKey !== undefined
+              ? () => void removeProxyHostKey()
+              : undefined
+          }
           onSubmit={(submission) =>
             void prepareCredentialSave({ kind: "proxy", submission })
           }
           onTest={testProxy}
-          open
+          open={proxyEditor !== null}
           remoteServers={servers.filter(({ configuration }) => configuration.type === "remoteWebSocket")}
           saving={
             proxyMutations.saveState.saving ||
