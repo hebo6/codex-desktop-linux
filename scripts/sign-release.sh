@@ -1,37 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-release_directory="${1:-release-artifacts}"
+if [[ $# -ne 2 ]]; then
+  echo "用法：sign-release.sh <AppImage 目录> <发布目录>" >&2
+  exit 2
+fi
 
-if [[ -z "${GPG_KEY_ID:-}" ]]; then
-  echo "缺少 GPG_KEY_ID" >&2
+version=${CODEX_DESKTOP_VERSION:?缺少 CODEX_DESKTOP_VERSION}
+key_id=${GPG_KEY_ID:?缺少 GPG_KEY_ID}
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "发行版本号无效：$version" >&2
   exit 1
 fi
 
-shopt -s nullglob
-release_files=(
-  "$release_directory"/*.AppImage
-  "$release_directory"/*.deb
-  "$release_directory"/*.rpm
-  "$release_directory"/SHA256SUMS
+images=("$1"/*.AppImage)
+if [[ ${#images[@]} -ne 1 || ! -s ${images[0]} || ${images[0]} != *"_${version}_amd64.AppImage" ]]; then
+  echo "必须且只能有一个版本为 $version 的 x86_64 AppImage" >&2
+  exit 1
+fi
+
+name="codex-desktop-linux-$version-x86_64.AppImage"
+mkdir -- "$2"
+cp -- "${images[0]}" "$2/$name"
+cp -- "$(dirname "$0")/../docs/releases/codex-desktop-linux-release-key.asc" "$2/"
+
+(
+  cd -- "$2"
+  sha256sum "$name" > SHA256SUMS
+  for file in "$name" SHA256SUMS; do
+    gpg --armor --batch --detach-sign --local-user "$key_id" \
+      --pinentry-mode loopback --passphrase-fd 0 \
+      "$file" <<< "${GPG_PASSPHRASE:-}"
+  done
 )
-
-if [[ "${#release_files[@]}" -ne 7 ]]; then
-  echo "签名前必须存在六个安装包和 SHA256SUMS" >&2
-  exit 1
-fi
-
-for release_file in "${release_files[@]}"; do
-  gpg \
-    --armor \
-    --batch \
-    --detach-sign \
-    --local-user "$GPG_KEY_ID" \
-    --output "$release_file.asc" \
-    --passphrase "${GPG_PASSPHRASE:-}" \
-    --pinentry-mode loopback \
-    --yes \
-    "$release_file"
-done
-
-echo "已生成 ${#release_files[@]} 个分离签名"
