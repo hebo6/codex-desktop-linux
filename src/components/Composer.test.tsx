@@ -1607,7 +1607,7 @@ describe("Composer", () => {
     expect(onCwdChange).not.toHaveBeenCalled();
   });
 
-  it("自定义工作目录不响应长按 Escape 的重复事件", () => {
+  it("自定义工作目录不响应长按 Escape 的重复事件", async () => {
     renderComposer({ onCwdChange: vi.fn() });
     fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "输入自定义目录…" }));
@@ -1617,7 +1617,8 @@ describe("Composer", () => {
     expect(input).toBeVisible();
 
     fireEvent.keyDown(input, { key: "Escape" });
-    expect(input).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "服务器工作目录" })).not.toBeInTheDocument();
+    await waitFor(() => expect(input).not.toBeInTheDocument());
   });
 
   it("项目名溢出时渐隐并在悬浮或键盘聚焦时显示全文", async () => {

@@ -10,7 +10,16 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.trigger:active:not(:disabled),
+.heading:active:not(:disabled),
+.file:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 :is(.trigger, .file, .heading):is(:hover, :focus-visible),
@@ -36,10 +45,16 @@
   stroke-linecap: round;
 }
 
-.trigger > svg:last-child, .heading > svg, .file > svg {
+.trigger > svg:last-child, .file > svg {
   flex: none;
   color: var(--color-text-tertiary);
   transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.heading > svg {
+  flex: none;
+  color: var(--color-text-tertiary);
+  transition: transform var(--duration-panel) var(--ease-standard);
 }
 
 .trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
@@ -93,8 +108,8 @@
   font-weight: 550;
 }
 
-.files { padding: 6px 8px 8px; animation: fade 160ms var(--ease-standard); }
-.turn .files { padding: 0 0 6px 12px; }
+.files { padding: 6px 8px 8px; animation: fade var(--duration-fast) var(--ease-standard); }
+.turn .files { padding: 0 0 6px 12px; animation: none; }
 .files ul { padding: 0; margin: 0; list-style: none; }
 .files p, .files details { margin: 6px 10px; color: var(--color-text-secondary); font-size: 12px; }
 .files summary { cursor: pointer; }
@@ -133,5 +148,8 @@
 @keyframes fade { from { opacity: 0; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) {
   .files { animation: none; }
-  .heading > svg, .trigger > svg, .file > svg { transition: none; }
+  .trigger, .file, .heading, .heading > svg, .trigger > svg, .file > svg { transition: none; }
+  .trigger:active:not(:disabled),
+  .heading:active:not(:disabled),
+  .file:active:not(:disabled) { transform: none; }
 }

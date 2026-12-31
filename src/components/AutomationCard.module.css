@@ -38,11 +38,17 @@
   background: var(--color-fill-subtle);
   font: inherit;
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .feedback button:is(:hover, :focus-visible) {
   background: var(--color-fill-hover);
+}
+
+.feedback button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .spinner {
@@ -55,9 +61,21 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .spinner { animation: spin 800ms linear infinite; }
-  .details { animation: appear var(--duration-fast) var(--ease-standard); }
+  .details,
+  .feedback,
+  .card header span { animation: appear var(--duration-fast) var(--ease-standard); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes appear { from { opacity: 0; } }
+  @keyframes appear { from { opacity: 0; transform: translateY(2px); } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feedback button {
+    transition: none;
+  }
+
+  .feedback button:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 @media (pointer: coarse) {

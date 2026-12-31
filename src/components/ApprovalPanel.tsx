@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { PendingInteraction } from "../appServer";
 import type { ServerRequest } from "../protocol/generated";
+import {
+  closingLayerProps,
+  DISCLOSURE_EXIT_DURATION_MS,
+  usePresenceValue,
+} from "./usePresence";
+import disclosureMotion from "./DisclosureMotion.module.css";
 import styles from "./ApprovalPanel.module.css";
 
 const LEGACY_DENIAL_RESPONSE = {
@@ -35,37 +41,64 @@ export function ApprovalPanel({
   onRespond,
 }: ApprovalPanelProps) {
   const current = pending[0] ?? null;
+  const panelPresence = usePresenceValue(current);
+  const displayed = panelPresence.value;
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const confirmationPresence = usePresenceValue(
+    confirmation,
+    DISCLOSURE_EXIT_DURATION_MS,
+  );
+  const [transitionState, setTransitionState] = useState<{
+    readonly key: string | null;
+    readonly phase: "a" | "b" | null;
+  }>({ key: current?.key ?? null, phase: null });
+
+  if (transitionState.key !== (current?.key ?? null)) {
+    const shouldAnimate =
+      transitionState.key !== null && current !== null;
+    setTransitionState({
+      key: current?.key ?? null,
+      phase: shouldAnimate
+        ? transitionState.phase === "a"
+          ? "b"
+          : "a"
+        : null,
+    });
+  }
 
   useEffect(() => {
     setAnswers(current === null ? {} : initialAnswers(current.request));
     setConfirmation(null);
   }, [current?.key]);
 
-  if (current === null) return null;
+  if (!panelPresence.mounted || displayed === null) return null;
 
   const respond = (response: unknown) => {
+    if (current === null) return;
     setConfirmation(null);
     onRespond(current.key, response);
   };
   const confirmSession = (label: string, response: unknown) => {
     setConfirmation({ label, response });
   };
+  const interactiveDisabled = displayed.responding || panelPresence.closing;
 
   return (
     <section
-      aria-label="待处理请求"
-      aria-live="assertive"
+      aria-label={panelPresence.closing ? undefined : "待处理请求"}
+      aria-live={panelPresence.closing ? undefined : "assertive"}
       className={styles.panel}
-      data-responding={current.responding}
+      data-responding={displayed.responding}
+      {...closingLayerProps(panelPresence.closing)}
+      onAnimationEnd={panelPresence.onAnimationEnd}
     >
       <header>
         <span className={styles.attention} aria-hidden="true" />
         <div>
-          <strong>{requestTitle(current.request)}</strong>
+          <strong>{requestTitle(displayed.request)}</strong>
           <small>
-            {current.responding
+            {displayed.responding
               ? "正在提交处理结果"
               : pending.length > 1
                 ? `当前请求后还有 ${pending.length - 1} 项`
@@ -78,26 +111,55 @@ export function ApprovalPanel({
         <p className={styles.otherWindow} role="status">有请求已在其他窗口处理</p>
       ) : null}
 
-      <RequestContent
-        answers={answers}
-        disabled={current.responding}
-        onAnswersChange={setAnswers}
-        onConfirmSession={confirmSession}
-        onOpenLink={onOpenLink}
-        onRespond={respond}
-        request={current.request}
-      />
+      <div
+        className={styles.requestBody}
+        data-transition-phase={transitionState.phase ?? undefined}
+      >
+        <RequestContent
+          answers={answers}
+          disabled={interactiveDisabled}
+          onAnswersChange={setAnswers}
+          onConfirmSession={confirmSession}
+          onOpenLink={onOpenLink}
+          onRespond={respond}
+          request={displayed.request}
+        />
+      </div>
 
-      {confirmation === null ? null : (
-        <div className={styles.confirmation} role="alertdialog" aria-label="确认长期授权">
-          <strong>确认扩大授权范围</strong>
-          <p>{confirmation.label}。该决定会影响后续操作，请确认作用域符合预期</p>
-          <div className={styles.actions}>
-            <button disabled={current.responding} onClick={() => setConfirmation(null)} type="button">返回</button>
-            <button className={styles.dangerAction} disabled={current.responding} onClick={() => respond(confirmation.response)} type="button">确认授权</button>
+      <div
+        className={disclosureMotion.size}
+        data-expanded={confirmation !== null}
+        onTransitionEnd={confirmationPresence.onTransitionEnd}
+      >
+        <div className={disclosureMotion.clip}>
+          <div
+            className={disclosureMotion.content}
+            {...closingLayerProps(confirmation === null)}
+          >
+            {confirmationPresence.mounted && confirmationPresence.value !== null ? (
+              <div
+                aria-label={confirmation === null ? undefined : "确认长期授权"}
+                className={styles.confirmation}
+                role={confirmation === null ? undefined : "alertdialog"}
+              >
+                <strong>确认扩大授权范围</strong>
+                <p>{confirmationPresence.value.label}。该决定会影响后续操作，请确认作用域符合预期</p>
+                <div className={styles.actions}>
+                  <button disabled={interactiveDisabled} onClick={() => setConfirmation(null)} type="button">返回</button>
+                  <button
+                    className={styles.dangerAction}
+                    disabled={interactiveDisabled}
+                    onClick={() => respond(confirmationPresence.value!.response)}
+                    type="button"
+                  >
+                    确认授权
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
-      )}
+      </div>
     </section>
   );
 }

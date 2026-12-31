@@ -9,6 +9,12 @@
   color: var(--color-text-secondary);
   background: var(--color-surface-low);
   pointer-events: auto;
+  transform-origin: bottom center;
+  animation: accessory-panel-in var(--duration-fast) var(--ease-spring);
+}
+
+.panel > * {
+  animation: accessory-item-in var(--duration-fast) var(--ease-standard);
 }
 
 .panel > :first-child,
@@ -50,6 +56,9 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .summary:hover,
@@ -97,37 +106,30 @@
   transform: rotate(90deg);
 }
 
-.detailSize {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition:
-    grid-template-rows var(--duration-panel) var(--ease-standard)
-    100ms;
-}
-
-.disclosure[data-expanded="true"] .detailSize {
-  grid-template-rows: 1fr;
-  transition-delay: 0s;
-}
-
-.detailClip {
-  min-height: 0;
-  overflow: clip;
-}
-
 .detail {
   padding: 0 var(--space-3) var(--space-3);
-  opacity: 0;
-  transition:
-    opacity 100ms ease,
-    visibility 0s linear 100ms;
-  visibility: hidden;
 }
 
-.disclosure[data-expanded="true"] .detail {
-  opacity: 1;
-  transition-delay: var(--duration-panel), var(--duration-panel);
-  visibility: visible;
+@keyframes accessory-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes accessory-item-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 720px) {
@@ -144,10 +146,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chevron,
-  .detailSize,
-  .detail {
-    transition-duration: 0s;
-    transition-delay: 0s;
+  .panel,
+  .panel > * {
+    animation: none;
+  }
+
+  .summary,
+  .chevron {
+    transition: none;
   }
 }

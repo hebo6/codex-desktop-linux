@@ -42,7 +42,7 @@
   min-height: 0;
   padding: 0;
   color: var(--color-status-ready);
-  animation: result-ready-in 160ms var(--ease-standard);
+  animation: result-ready-in var(--duration-fast) var(--ease-standard);
 }
 
 .status[data-status="resultReady"][data-dismissing="true"] {
@@ -50,8 +50,8 @@
   transform: scale(0.85);
   animation: none;
   transition:
-    opacity 160ms var(--ease-standard),
-    transform 160ms var(--ease-standard);
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .status[data-status="resultReady"] svg {

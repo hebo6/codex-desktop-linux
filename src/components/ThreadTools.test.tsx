@@ -6,6 +6,7 @@ import type { ThreadTurn } from "../app/useServerThreads";
 import type { ServerNotification } from "../protocol/generated";
 import { ThreadTools } from "./ThreadTools";
 import { AnswerChanges, ConversationActivityProvider } from "./TurnChanges";
+import { DISCLOSURE_EXIT_DURATION_MS } from "./usePresence";
 
 function consume(store: ServerEventStore, notification: ServerNotification) {
   act(() => {
@@ -470,6 +471,7 @@ describe("ThreadTools", () => {
     fireEvent.click(screen.getByRole("button", { name: /回合 earlier/u }));
     push("active", UPDATED_FILE_DIFF + DELETED_FILE_DIFF);
     expect(screen.getByText("old.txt")).toBeVisible();
+    act(() => { vi.advanceTimersByTime(DISCLOSURE_EXIT_DURATION_MS); });
     expect(screen.queryByText("App.tsx")).not.toBeInTheDocument();
   });
 

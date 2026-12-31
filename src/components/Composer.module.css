@@ -14,6 +14,7 @@
   color: var(--color-text-tertiary);
   font-size: 12px;
   pointer-events: auto;
+  animation: composer-banner-in var(--duration-fast) var(--ease-standard);
 }
 
 .collapsedActions {
@@ -33,10 +34,19 @@
   font-size: 12px;
   cursor: pointer;
   pointer-events: auto;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .collapsedActions button:hover:not(:disabled) {
+  color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.collapsedActions button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .composer[data-input-hidden="true"] .error,
@@ -78,6 +88,10 @@
   border-color: var(--color-divider-strong);
 }
 
+.surface[data-shell-mode="true"] {
+  border-color: color-mix(in srgb, var(--color-status-warning) 36%, var(--color-composer-border));
+}
+
 .suggestionMenu {
   --suggestion-row-height: 56px;
   --suggestion-visible-rows: 6;
@@ -117,6 +131,9 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .suggestionEntry {
@@ -220,12 +237,20 @@
   font: inherit;
   font-size: 11px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .markdownModeButton:hover:not(:disabled),
 .markdownModeButton[aria-pressed="true"] {
   color: var(--color-text-secondary);
   background: var(--color-fill-hover);
+}
+
+.markdownModeButton:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .markdownModeButton:disabled {
@@ -253,6 +278,7 @@
   padding: 0 var(--space-5) var(--space-2);
   color: var(--color-text-tertiary);
   font-size: 11px;
+  animation: composer-banner-in var(--duration-fast) var(--ease-standard);
 }
 
 .clipboardStatus[data-error="true"] {
@@ -263,6 +289,7 @@
   padding: 0 var(--space-5) var(--space-2);
   color: var(--color-text-tertiary);
   font-size: 11px;
+  animation: composer-banner-in var(--duration-fast) var(--ease-standard);
 }
 
 .shellCommandStatus[data-error="true"] {
@@ -287,6 +314,8 @@
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
   background: var(--color-fill-subtle);
+  animation: composer-chip-in var(--duration-fast) var(--ease-spring);
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
 .attachmentCard[data-error="true"] {
@@ -358,11 +387,25 @@
 }
 
 .attachmentRemove {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
   border: 0;
+  border-radius: 50%;
   color: var(--color-text-tertiary);
   background: transparent;
   font: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.attachmentRemove:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
 }
 
 .tokens {
@@ -383,6 +426,10 @@
   color: var(--color-text-secondary);
   background: var(--color-fill-subtle);
   font-size: 12px;
+  animation: composer-chip-in var(--duration-fast) var(--ease-spring);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .token[data-selected="true"] {
@@ -406,6 +453,7 @@
   background: transparent;
   font: inherit;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .token button:hover {
@@ -503,6 +551,7 @@
   color: var(--color-status-warning);
   background: color-mix(in srgb, var(--color-status-warning) 12%, var(--color-composer-bg));
   cursor: pointer;
+  animation: composer-chip-in var(--duration-fast) var(--ease-spring);
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
@@ -557,6 +606,7 @@
   border-radius: var(--radius-md);
   background: var(--color-content-bg);
   box-shadow: 0 16px 48px rgb(20 20 18 / 20%);
+  transform-origin: bottom left;
 }
 
 .cwdEditor label {
@@ -646,13 +696,21 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .projectPicker > button:hover:not(:disabled),
-.permissionPicker > button:hover:not(:disabled) {
+.permissionPicker > button:hover:not(:disabled),
+.projectPicker > button[aria-expanded="true"],
+.permissionPicker > button[aria-expanded="true"] {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.projectPicker > button:active:not(:disabled),
+.permissionPicker > button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .projectPicker > button:disabled,
@@ -685,6 +743,12 @@
   align-items: center;
   justify-content: center;
   color: var(--color-text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.projectPicker > button[aria-expanded="true"] .projectChevron,
+.permissionPicker > button[aria-expanded="true"] .pickerChevron {
+  transform: rotate(180deg);
 }
 
 .projectMenu,
@@ -722,6 +786,7 @@
   background: transparent;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .projectSearch {
@@ -882,6 +947,9 @@
   font-size: 11px;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .projectActions > button:hover:not(:disabled) {
@@ -943,6 +1011,7 @@
   color: var(--color-status-warning);
   font-size: 11px;
   pointer-events: auto;
+  animation: composer-banner-in var(--duration-fast) var(--ease-standard);
 }
 
 .actions {
@@ -1091,8 +1160,8 @@
   cursor: pointer;
   color: var(--color-text-primary);
   transition:
-    background-color 120ms var(--ease-standard),
-    color 120ms var(--ease-standard);
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .plusMenu button:hover:not(:disabled) {
@@ -1124,8 +1193,8 @@
   color: var(--color-text-secondary);
   background: var(--color-fill-subtle);
   transition:
-    background-color 120ms var(--ease-standard),
-    color 120ms var(--ease-standard);
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .plusMenu button:hover:not(:disabled) .menuIconBadge,
@@ -1194,8 +1263,8 @@
   font-weight: 500;
   line-height: 1;
   transition:
-    color 120ms var(--ease-standard),
-    border-color 120ms var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .plusMenu button:hover:not(:disabled) .menuShortcut,
@@ -1215,8 +1284,8 @@
   justify-content: center;
   color: var(--color-text-tertiary);
   transition:
-    color 120ms var(--ease-standard),
-    transform 120ms var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .plusMenu button:hover:not(:disabled) .menuChevron,
@@ -1292,8 +1361,13 @@
   font: inherit;
   cursor: pointer;
   transition:
-    background-color 120ms var(--ease-standard),
-    color 120ms var(--ease-standard);
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.savedPromptHeaderButton:active {
+  transform: scale(0.94);
 }
 
 .savedPromptHeaderButton:hover {
@@ -1318,8 +1392,8 @@
   font: inherit;
   font-size: 12px;
   transition:
-    border-color 120ms var(--ease-standard),
-    background-color 120ms var(--ease-standard);
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .savedPromptPicker > input:focus-visible {
@@ -1401,12 +1475,20 @@
   color: var(--color-text-tertiary);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .savedPromptAction:hover,
 .savedPromptAction:focus-visible {
   color: var(--color-text-secondary);
   background: var(--color-fill-hover);
+}
+
+.savedPromptAction:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .savedPromptAction:disabled {
@@ -1441,9 +1523,9 @@
   pointer-events: none;
   transform: translate(-50%, 2px);
   transition:
-    opacity 100ms ease,
-    transform 100ms var(--ease-standard),
-    visibility 0s linear 100ms;
+    opacity var(--duration-content-fade) var(--ease-standard),
+    transform var(--duration-content-fade) var(--ease-standard),
+    visibility 0s linear var(--duration-content-fade);
   visibility: hidden;
   white-space: nowrap;
 }
@@ -1533,21 +1615,82 @@
   background: var(--color-fill-hover);
 }
 
+@keyframes composer-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes composer-chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .surface,
+  .collapsedActions button,
+  .suggestion,
+  .markdownModeButton,
+  .attachmentCard,
+  .attachmentRemove,
+  .token,
+  .token button,
   .addButton,
   .addButton svg,
   .shellExitButton,
+  .projectPicker > button,
+  .permissionPicker > button,
+  .projectChevron,
+  .pickerChevron,
+  .projectOptionSelect,
+  .permissionMenu > button,
+  .projectActions > button,
+  .actions button,
   .plusMenu button,
   .menuIconBadge,
   .menuShortcut,
   .menuChevron,
   .savedPromptHeaderButton,
+  .savedPromptPicker > input,
+  .savedPromptAction,
   .savedPromptActionTooltip {
     transition: none;
   }
 
+  .error,
+  .capabilityError,
+  .clipboardStatus,
+  .shellCommandStatus,
+  .attachmentCard,
+  .token,
+  .shellExitButton,
   .projectSpinner {
     animation: none;
+  }
+
+  .collapsedActions button:active:not(:disabled),
+  .markdownModeButton:active:not(:disabled),
+  .addButton:active:not(:disabled),
+  .shellExitButton:active:not(:disabled),
+  .projectPicker > button:active:not(:disabled),
+  .permissionPicker > button:active:not(:disabled),
+  .actions button:active:not(:disabled),
+  .savedPromptHeaderButton:active,
+  .savedPromptAction:active:not(:disabled) {
+    transform: none;
   }
 }
 

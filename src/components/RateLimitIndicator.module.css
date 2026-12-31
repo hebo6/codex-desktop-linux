@@ -16,7 +16,14 @@
   background: transparent;
   font: inherit;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.trigger:active {
+  transform: scale(0.95);
 }
 
 .trigger:hover,
@@ -45,7 +52,9 @@
 .value {
   stroke: var(--color-text-tertiary);
   stroke-linecap: round;
-  transition: stroke-dasharray 220ms var(--ease-standard), stroke 150ms ease;
+  transition:
+    stroke-dasharray var(--duration-panel) var(--ease-standard),
+    stroke var(--duration-fast) var(--ease-standard);
 }
 
 .trigger[data-attention="warning"],
@@ -179,7 +188,9 @@
   height: 100%;
   border-radius: inherit;
   background: var(--color-text-tertiary);
-  transition: width 220ms var(--ease-standard), background 150ms ease;
+  transition:
+    width var(--duration-panel) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .empty,
@@ -216,7 +227,7 @@
   font-size: 11px;
   text-align: left;
   cursor: pointer;
-  transition: background 150ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .creditsHeader:hover {
@@ -228,7 +239,7 @@
   align-items: center;
   justify-content: center;
   transform: rotate(0deg);
-  transition: transform 150ms var(--ease-standard);
+  transition: transform var(--duration-panel) var(--ease-standard);
 }
 
 .arrowOpen {
@@ -340,7 +351,7 @@
   font: inherit;
   font-size: 10px;
   cursor: pointer;
-  transition: background 150ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .creditsDetails button:hover,
@@ -352,13 +363,6 @@
 .emptyDetails button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .value,
-  .progress span {
-    transition: none;
-  }
 }
 
 .historyContainer {
@@ -382,7 +386,7 @@
   font-size: 11px;
   text-align: left;
   cursor: pointer;
-  transition: background 150ms ease;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .historyHeader:hover {
@@ -428,7 +432,7 @@
 
 .chartBar {
   fill: var(--color-divider-strong);
-  transition: fill 150ms ease;
+  transition: fill var(--duration-fast) var(--ease-standard);
 }
 
 .chartBarActive {
@@ -438,4 +442,22 @@
 .chartLabel {
   font-size: 9px;
   fill: var(--color-text-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .value,
+  .progress span,
+  .creditsHeader,
+  .historyHeader,
+  .arrow,
+  .creditsDetails button,
+  .emptyDetails button,
+  .chartBar {
+    transition: none;
+  }
+
+  .trigger:active {
+    transform: none;
+  }
 }

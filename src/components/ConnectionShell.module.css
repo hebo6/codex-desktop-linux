@@ -106,7 +106,14 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.groupButton:active:not(:disabled),
+.threadActionsButton:active:not(:disabled),
+.newTaskButton:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .taskActions {
@@ -195,6 +202,9 @@
   font-size: 12px;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .threadActionsMenu button:hover:not(:disabled),
@@ -484,12 +494,17 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .settingsButton:hover {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.settingsButton:active {
+  transform: scale(0.95);
 }
 
 .settingsButton svg {
@@ -592,11 +607,19 @@
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .focusToolbarButton:hover:not(:disabled) {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.focusToolbarButton:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .focusToolbarButton:disabled {
@@ -876,6 +899,23 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.primaryButton:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--color-fill-hover);
+}
+
+.primaryButton:active:not(:disabled),
+.secondaryButton:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .primaryButton {
@@ -1078,9 +1118,19 @@
   .desktopSidebarSlot[data-visible="true"],
   .desktopSidebarButton,
   .desktopSidebarSlot[data-visible="true"] .desktopSidebarButton,
+  .menuButton,
+  .sidebarInnerToggle,
+  .newTaskButton,
+  .groupButton,
+  .threadActionsButton,
+  .threadActionsMenu button,
+  .settingsButton,
   .focusToolbar,
+  .focusToolbarButton,
   .focusToolbarReveal:hover .focusToolbar,
   .focusToolbarReveal:focus-within .focusToolbar,
+  .primaryButton,
+  .secondaryButton,
   .backdrop,
   .backdrop[data-visible="true"] {
     transition: none;
@@ -1095,7 +1145,17 @@
   .focusToolbarReveal:hover .focusToolbar,
   .focusToolbarReveal:focus-within .focusToolbar,
   .desktopSidebarButton,
-  .desktopSidebarSlot[data-visible="true"] .desktopSidebarButton {
+  .desktopSidebarSlot[data-visible="true"] .desktopSidebarButton,
+  .desktopSidebarSlot[data-visible="true"] .desktopSidebarButton:active,
+  .menuButton:active,
+  .sidebarInnerToggle:active,
+  .groupButton:active:not(:disabled),
+  .threadActionsButton:active:not(:disabled),
+  .newTaskButton:active:not(:disabled),
+  .settingsButton:active,
+  .focusToolbarButton:active:not(:disabled),
+  .primaryButton:active:not(:disabled),
+  .secondaryButton:active:not(:disabled) {
     transform: none;
   }
 

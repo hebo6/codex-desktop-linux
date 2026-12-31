@@ -572,6 +572,23 @@
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.primaryButton:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--color-fill-hover);
+}
+
+.primaryButton:active:not(:disabled),
+.secondaryButton:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .primaryButton {
@@ -652,5 +669,24 @@
   .keyValueRow > .removeButton {
     grid-column: 2;
     grid-row: 1 / span 4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typeChooser label,
+  .field input,
+  .field textarea,
+  .field select,
+  .fieldGroup input,
+  .fieldGroup textarea,
+  .fieldGroup select,
+  .primaryButton,
+  .secondaryButton {
+    transition: none;
+  }
+
+  .primaryButton:active:not(:disabled),
+  .secondaryButton:active:not(:disabled) {
+    transform: none;
   }
 }

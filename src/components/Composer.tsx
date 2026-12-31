@@ -337,6 +337,7 @@ export function Composer({
   const shellCommand = shellMode ? text.slice(1).trim() : "";
   const plusMenuPresence = usePresence(!shellMode && menuOpen);
   const savedPromptPickerPresence = usePresence(!shellMode && savedPromptPickerOpen);
+  const cwdEditorPresence = usePresence(editingCwd);
   const catalogDefaultModel = models.find(({ isDefault }) => isDefault) ?? null;
   const defaultModel = defaultModelId === null
     ? catalogDefaultModel
@@ -1472,8 +1473,12 @@ export function Composer({
                   }}
                   picking={pickingCwd}
                 />
-                {editingCwd ? (
-                  <div className={styles.cwdEditor}>
+                {cwdEditorPresence.mounted ? (
+                  <div
+                    className={`${styles.cwdEditor} ${overlayMotion.popoverUp}`}
+                    {...closingLayerProps(cwdEditorPresence.closing)}
+                    onAnimationEnd={cwdEditorPresence.onAnimationEnd}
+                  >
                     <label>
                       <span>服务器工作目录</span>
                       <input autoFocus onChange={(event) => setCwdInput(event.target.value)} onKeyDown={(event) => {
@@ -1499,6 +1504,7 @@ export function Composer({
       ) : null}
       <div
         className={styles.surface}
+        data-shell-mode={shellMode}
         onDragOver={(event) => event.preventDefault()}
         onDrop={handleDrop}
       >

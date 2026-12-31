@@ -44,10 +44,13 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
-  transition: background var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .close:is(:hover, :focus-visible) { background: var(--color-fill-hover); }
+.close:active { transform: scale(0.94); }
 
 .body {
   min-height: 0;
@@ -56,7 +59,7 @@
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  animation: enter 160ms var(--ease-standard);
+  animation: enter var(--duration-fast) var(--ease-standard);
 }
 
 @keyframes enter {
@@ -65,4 +68,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .body { animation: none; }
+  .close { transition: none; }
+  .close:active { transform: none; }
 }

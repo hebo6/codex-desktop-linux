@@ -39,7 +39,7 @@
 }
 
 .tab[data-entering="true"] {
-  animation: tab-enter 180ms var(--ease-spring);
+  animation: tab-enter var(--duration-panel) var(--ease-spring);
 }
 
 .tab:hover:not([data-active="true"]) {
@@ -129,7 +129,9 @@
   white-space: nowrap;
   mask-image: linear-gradient(to right, #000 calc(100% - 8px), transparent 100%);
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 8px), transparent 100%);
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .tab[data-active="true"] .projectBadge {

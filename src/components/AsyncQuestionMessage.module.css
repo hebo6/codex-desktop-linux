@@ -7,6 +7,14 @@
   white-space: normal;
 }
 
+.question {
+  gap: 0;
+}
+
+.content {
+  padding-top: var(--space-3);
+}
+
 .questions {
   gap: var(--space-6);
 }
@@ -35,6 +43,10 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .toggle > span:first-child {
@@ -43,16 +55,16 @@
 }
 
 .chevron {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
   color: var(--color-text-tertiary);
+  transition: transform var(--duration-panel) var(--ease-standard);
 }
 
 .toggle[aria-expanded="true"] .chevron {
   transform: rotate(90deg);
-}
-
-.content[hidden] {
-  display: none;
 }
 
 .options {
@@ -77,6 +89,10 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .actions {
@@ -97,6 +113,20 @@
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.toggle:active:not(:disabled),
+.option:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.action:active:not(:disabled),
+.sendAction:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .sendAction {
@@ -153,6 +183,9 @@
   font-size: 13px;
   line-height: 22px;
   resize: vertical;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .customReply textarea:focus-visible {
@@ -178,5 +211,23 @@
   .action,
   .sendAction {
     min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle,
+  .chevron,
+  .option,
+  .action,
+  .sendAction,
+  .customReply textarea {
+    transition: none;
+  }
+
+  .toggle:active:not(:disabled),
+  .option:active:not(:disabled),
+  .action:active:not(:disabled),
+  .sendAction:active:not(:disabled) {
+    transform: none;
   }
 }

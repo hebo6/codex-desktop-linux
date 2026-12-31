@@ -30,6 +30,9 @@
   color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 18px;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .steps li[data-status="inProgress"] {
@@ -53,6 +56,10 @@
   font-size: 9px;
   font-weight: 700;
   line-height: 1;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .steps li[data-status="inProgress"] .statusIcon {
@@ -70,4 +77,11 @@
   color: var(--color-text-tertiary);
   font-size: 11px;
   white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps li,
+  .statusIcon {
+    transition: none;
+  }
 }

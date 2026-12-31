@@ -7,6 +7,12 @@ import { parseTurnDiff } from "../content/turnDiff";
 import { ChevronDownIcon, ChevronRightIcon } from "./SidebarIcons";
 import { ThreadPopover } from "./ThreadPopover";
 import { ToolEventProvider } from "./ToolEvents";
+import {
+  closingLayerProps,
+  DISCLOSURE_EXIT_DURATION_MS,
+  usePresenceValue,
+} from "./usePresence";
+import disclosureMotion from "./DisclosureMotion.module.css";
 import styles from "./TurnChanges.module.css";
 
 type TurnDiff = ServerEventSnapshot["diffsByTurn"][string];
@@ -150,6 +156,10 @@ function TurnChangeRow({ entry, title, expanded, onSelect, onOpenDiff }: {
 }) {
   const summary = useSummary(entry);
   const heading = useRef<HTMLButtonElement>(null);
+  const filesPresence = usePresenceValue(
+    expanded ? { entry, summary } : null,
+    DISCLOSURE_EXIT_DURATION_MS,
+  );
   useLayoutEffect(() => {
     if (expanded && heading.current === document.activeElement) heading.current?.scrollIntoView({ block: "nearest" });
   }, [expanded]);
@@ -160,7 +170,26 @@ function TurnChangeRow({ entry, title, expanded, onSelect, onOpenDiff }: {
       <span className={styles.title}>{title}</span>
       <Summary summary={summary} stale={entry.stale} />
     </button>
-    {expanded ? <Files entry={entry} summary={summary} onOpenDiff={onOpenDiff} /> : null}
+    <div
+      className={disclosureMotion.size}
+      data-expanded={expanded}
+      onTransitionEnd={filesPresence.onTransitionEnd}
+    >
+      <div className={disclosureMotion.clip}>
+        <div
+          className={disclosureMotion.content}
+          {...closingLayerProps(!expanded)}
+        >
+          {filesPresence.mounted && filesPresence.value !== null ? (
+            <Files
+              entry={filesPresence.value.entry}
+              summary={filesPresence.value.summary}
+              onOpenDiff={onOpenDiff}
+            />
+          ) : null}
+        </div>
+      </div>
+    </div>
   </div>;
 }
 

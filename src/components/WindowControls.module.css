@@ -17,12 +17,19 @@
   background: var(--color-fill-subtle);
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .controlButton:hover {
   background: var(--color-fill-hover);
   color: var(--color-text-primary);
+}
+
+.controlButton:active {
+  transform: scale(0.92);
 }
 
 .controlButton svg {
@@ -38,4 +45,14 @@
 .closeButton:hover {
   background: var(--color-status-danger);
   color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controlButton {
+    transition: none;
+  }
+
+  .controlButton:active {
+    transform: none;
+  }
 }

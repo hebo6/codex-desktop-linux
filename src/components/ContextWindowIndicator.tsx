@@ -5,6 +5,8 @@ import { useServerEvents } from "../app/useServerEvents";
 import type { ServerEventStore } from "../appServer/serverEventState";
 import { formatTokenCount } from "./formatTokenCount";
 import { isEscapeDismissal } from "./keyboardEvents";
+import { closingLayerProps, usePresence } from "./usePresence";
+import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./ContextWindowIndicator.module.css";
 
 export interface ContextWindowIndicatorProps {
@@ -22,6 +24,7 @@ export function ContextWindowIndicator({
 }: ContextWindowIndicatorProps) {
   const snapshot = useServerEvents(store);
   const [open, setOpen] = useState(false);
+  const popoverPresence = usePresence(open);
   const [compacting, setCompacting] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -114,8 +117,14 @@ export function ContextWindowIndicator({
           />
         </svg>
       </button>
-      {open ? (
-        <section aria-label="当前上下文详情" className={styles.popover} role="dialog">
+      {popoverPresence.mounted ? (
+        <section
+          aria-label={popoverPresence.closing ? undefined : "当前上下文详情"}
+          className={`${styles.popover} ${overlayMotion.popoverUp}`}
+          {...closingLayerProps(popoverPresence.closing)}
+          onAnimationEnd={popoverPresence.onAnimationEnd}
+          role={popoverPresence.closing ? undefined : "dialog"}
+        >
           <header>
             <strong>当前上下文</strong>
             {onCompact === undefined ? null : (

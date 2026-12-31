@@ -113,13 +113,18 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .dialog > main > header button:hover,
 .dialog > main > header button:focus-visible {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.dialog > main > header button:active {
+  transform: scale(0.94);
 }
 
 .content {
@@ -186,7 +191,7 @@
     0 1px 2px rgb(20 19 17 / 8%),
     0 0 0 1px var(--color-divider-subtle);
   transform: translateX(calc(var(--segment-index, 0) * (100% + 3px)));
-  transition: transform 180ms var(--ease-spring);
+  transition: transform var(--duration-panel) var(--ease-spring);
   pointer-events: none;
 }
 
@@ -323,7 +328,15 @@
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
-    opacity var(--duration-fast) var(--ease-standard);
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.primary:active:not(:disabled),
+.rows article > button:active:not(:disabled),
+.rowActions button:active:not(:disabled),
+.dangerRow button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .rows article > button:hover:not(:disabled),
@@ -499,14 +512,26 @@
     animation: none;
   }
 
+  .dialog nav button,
+  .dialog > main > header button,
   .segmentedIndicator,
   .segmented span,
+  .toggle,
   .toggle input,
-  .toggle input::after {
+  .toggle input::after,
+  .primary,
+  .rows article > button,
+  .rowActions button,
+  .dangerRow button {
     transition: none;
   }
 
-  .segmented label:active span {
+  .dialog > main > header button:active,
+  .segmented label:active span,
+  .primary:active:not(:disabled),
+  .rows article > button:active:not(:disabled),
+  .rowActions button:active:not(:disabled),
+  .dangerRow button:active:not(:disabled) {
     transform: none;
   }
 }

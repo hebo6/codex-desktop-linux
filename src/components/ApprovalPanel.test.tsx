@@ -1,9 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PendingInteraction } from "../appServer";
 import type { ServerRequest } from "../protocol/generated";
 import { ApprovalPanel } from "./ApprovalPanel";
+import {
+  DEFAULT_EXIT_DURATION_MS,
+  DISCLOSURE_EXIT_DURATION_MS,
+} from "./usePresence";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function pending(request: ServerRequest, responding = false): PendingInteraction {
   return { key: "number:1", request, responding, threadId: "thread-1" };
@@ -180,5 +188,47 @@ describe("ApprovalPanel", () => {
     expect(onRespond).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
     expect(onRespond).toHaveBeenCalledWith("number:1", { action: "decline", content: null, _meta: null });
+  });
+
+  it("取消长期授权与清空请求时立即脱离交互树并在退场后卸载", () => {
+    vi.useFakeTimers();
+    const request = {
+      id: 1,
+      method: "item/fileChange/requestApproval",
+      params: {
+        grantRoot: "/workspace/project",
+        itemId: "item-1",
+        startedAtMs: 1,
+        threadId: "thread-1",
+        turnId: "turn-1",
+      },
+    } as ServerRequest;
+    const onRespond = vi.fn(() => true);
+    const { rerender } = render(
+      <ApprovalPanel
+        onRespond={onRespond}
+        pending={[pending(request)]}
+        resolvedElsewhereCount={0}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "本次会话允许" }));
+    expect(screen.getByRole("alertdialog", { name: "确认长期授权" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
+    expect(screen.queryByRole("alertdialog", { name: "确认长期授权" })).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(DISCLOSURE_EXIT_DURATION_MS));
+    expect(screen.queryByText("确认扩大授权范围")).not.toBeInTheDocument();
+
+    rerender(
+      <ApprovalPanel
+        onRespond={onRespond}
+        pending={[]}
+        resolvedElsewhereCount={0}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "待处理请求" })).not.toBeInTheDocument();
+    expect(screen.getByText("文件修改需要审批")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(DEFAULT_EXIT_DURATION_MS));
+    expect(screen.queryByText("文件修改需要审批")).not.toBeInTheDocument();
   });
 });

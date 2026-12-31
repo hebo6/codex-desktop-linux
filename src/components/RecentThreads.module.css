@@ -83,7 +83,7 @@
 }
 
 .virtualCanvas[data-removing="true"] {
-  transition: height 200ms ease;
+  transition: height var(--duration-panel) var(--ease-standard);
 }
 
 .virtualEntry {
@@ -95,9 +95,9 @@
   overflow: hidden;
   opacity: 1;
   transition:
-    height 200ms ease,
-    opacity 120ms ease,
-    transform 200ms ease;
+    height var(--duration-panel) var(--ease-standard),
+    opacity var(--duration-exit) var(--ease-exit),
+    transform var(--duration-panel) var(--ease-standard);
 }
 
 .virtualEntry[data-removing="true"] {
@@ -150,6 +150,14 @@
   cursor: pointer;
   font: inherit;
   font-weight: 600;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.groupNewTask:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .groupToggle {
@@ -200,7 +208,7 @@
   border-top: 4px solid transparent;
   border-bottom: 4px solid transparent;
   border-left: 5px solid currentColor;
-  transition: transform 120ms ease;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .groupToggle[aria-expanded="true"] .groupArrow {
@@ -258,7 +266,7 @@
   right: 4px;
   display: flex;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .threadRowContainer:hover .rowActions,
@@ -286,6 +294,14 @@
   color: var(--color-text-tertiary);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.rowActions button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .rowActions button:hover:not(:disabled),
@@ -374,7 +390,7 @@
   min-width: 0;
   align-items: center;
   gap: var(--space-1);
-  transition: padding-right 120ms ease;
+  transition: padding-right var(--duration-fast) var(--ease-standard);
 }
 
 .titleIndicators,
@@ -491,6 +507,9 @@
   background: transparent;
   cursor: pointer;
   font-size: 12px;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .loadMore:hover:not(:disabled) {
@@ -530,7 +549,7 @@
   background: var(--color-content-bg);
   box-shadow: 0 8px 24px rgb(20 20 18 / 14%);
   font-size: 12px;
-  animation: undo-notice-enter 160ms var(--ease-standard);
+  animation: undo-notice-enter var(--duration-fast) var(--ease-standard);
 }
 
 .undoNotice span {
@@ -694,6 +713,9 @@
   color: var(--color-text-tertiary);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .closeSearch:hover,
@@ -709,7 +731,16 @@
 
   .virtualCanvas[data-removing="true"],
   .virtualEntry,
+  .groupToggle,
+  .groupNewTask,
   .groupArrow,
+  .threadRow,
+  .threadRow::before,
+  .rowActions,
+  .rowActions button,
+  .threadTitleLine,
+  .loadMore,
+  .closeSearch,
   .undoNotice,
   .viewStage,
   .viewStage[data-transitioning="true"],
@@ -720,5 +751,10 @@
   .contextMenu button {
     animation: none;
     transition: none;
+  }
+
+  .groupNewTask:active:not(:disabled),
+  .rowActions button:active:not(:disabled) {
+    transform: none;
   }
 }

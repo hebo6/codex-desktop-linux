@@ -13,7 +13,26 @@
   box-shadow: var(--shadow-popover);
   pointer-events: auto;
   transform-origin: bottom center;
-  animation: approval-panel-in 180ms var(--ease-spring);
+  animation: approval-panel-in var(--duration-panel) var(--ease-spring);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.panel[data-closing="true"] {
+  pointer-events: none;
+  animation: approval-panel-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.requestBody {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.requestBody[data-transition-phase="a"] {
+  animation: approval-request-enter-a var(--duration-fast) var(--ease-standard);
+}
+
+.requestBody[data-transition-phase="b"] {
+  animation: approval-request-enter-b var(--duration-fast) var(--ease-standard);
 }
 
 .panel > header {
@@ -168,9 +187,39 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .panel {
-    animation: none;
+@keyframes approval-panel-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+@keyframes approval-request-enter-a {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes approval-request-enter-b {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -193,6 +242,19 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.actions button:hover:not(:disabled) {
+  background: var(--color-fill-hover);
+}
+
+.actions button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .actions .primaryAction {
@@ -201,9 +263,22 @@
   background: var(--color-button-primary-bg);
 }
 
+.actions .primaryAction:hover:not(:disabled),
+.actions .dangerAction:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.actions .primaryAction:hover:not(:disabled) {
+  background: var(--color-button-primary-bg);
+}
+
 .actions .dangerAction {
   border-color: transparent;
   color: #fff;
+  background: var(--color-status-danger);
+}
+
+.actions .dangerAction:hover:not(:disabled) {
   background: var(--color-status-danger);
 }
 
@@ -234,5 +309,25 @@
   .panel {
     max-height: 52vh;
     padding: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .panel[data-closing="true"],
+  .requestBody[data-transition-phase="a"],
+  .requestBody[data-transition-phase="b"] {
+    animation: none;
+  }
+
+  .panel,
+  .formFields input:is([type="text"], [type="password"], [type="email"], [type="date"], [type="number"]),
+  .formFields select,
+  .actions button {
+    transition: none;
+  }
+
+  .actions button:active:not(:disabled) {
+    transform: none;
   }
 }

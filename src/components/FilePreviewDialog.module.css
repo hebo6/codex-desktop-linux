@@ -40,7 +40,7 @@
 .imageViewport { display: grid; position: absolute; inset: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; place-items: center; touch-action: none; user-select: none; background-image: linear-gradient(45deg, var(--color-fill-subtle) 25%, transparent 25%), linear-gradient(-45deg, var(--color-fill-subtle) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--color-fill-subtle) 75%), linear-gradient(-45deg, transparent 75%, var(--color-fill-subtle) 75%); background-position: 0 0, 0 8px, 8px -8px, -8px 0; background-size: 16px 16px; }
 .imageViewport[data-pannable="true"] { cursor: grab; }
 .imageViewport[data-pannable="true"]:active { cursor: grabbing; }
-.imageViewport img { max-width: none; max-height: none; transform-origin: center; transition: transform 140ms ease; pointer-events: none; }
+.imageViewport img { max-width: none; max-height: none; transform-origin: center; transition: transform var(--duration-fast) var(--ease-standard); pointer-events: none; }
 .imageViewport img[data-fit="true"] { width: 100%; height: 100%; object-fit: contain; }
 
 @media (prefers-reduced-motion: reduce) {

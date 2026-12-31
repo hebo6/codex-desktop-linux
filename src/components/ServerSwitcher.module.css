@@ -30,12 +30,17 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .trigger:hover,
 .trigger[aria-expanded="true"] {
   background: var(--color-fill-hover);
+}
+
+.trigger:active {
+  transform: scale(0.99);
 }
 
 .triggerIcon,
@@ -185,6 +190,18 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+.createButton:active:not(:disabled),
+.connectButton:active:not(:disabled),
+.actionButton:active:not(:disabled),
+.menuButton:active:not(:disabled),
+.emptyCreateButton:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .createButton:hover,
@@ -414,6 +431,10 @@
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .connectButton {
@@ -549,8 +570,24 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .expandIcon {
+  .trigger,
+  .expandIcon,
+  .createButton,
+  .connectButton,
+  .actionButton,
+  .menuButton,
+  .menuItem,
+  .emptyCreateButton {
     transition: none;
+  }
+
+  .trigger:active,
+  .createButton:active:not(:disabled),
+  .connectButton:active:not(:disabled),
+  .actionButton:active:not(:disabled),
+  .menuButton:active:not(:disabled),
+  .emptyCreateButton:active:not(:disabled) {
+    transform: none;
   }
 
   .loadingIndicator {

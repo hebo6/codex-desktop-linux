@@ -18,13 +18,18 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .trigger:hover,
 .trigger[aria-expanded="true"] {
   background: var(--color-fill-hover);
   color: var(--color-text-primary);
+}
+
+.trigger:active {
+  transform: scale(0.94);
 }
 
 .ring {
@@ -46,7 +51,9 @@
 .value {
   stroke: var(--color-text-tertiary);
   stroke-linecap: round;
-  transition: stroke-dasharray 220ms var(--ease-standard), stroke 150ms ease;
+  transition:
+    stroke-dasharray var(--duration-panel) var(--ease-standard),
+    stroke var(--duration-fast) var(--ease-standard);
 }
 
 .trigger[data-attention="warning"] .value,
@@ -81,7 +88,6 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: bottom right;
-  animation: context-popover-in 160ms var(--ease-spring);
 }
 
 .popover > header {
@@ -161,7 +167,9 @@
   height: 100%;
   border-radius: inherit;
   background: var(--color-text-tertiary);
-  transition: width 220ms var(--ease-standard), background 150ms ease;
+  transition:
+    width var(--duration-panel) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
 }
 
 .muted,
@@ -205,25 +213,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes context-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.97);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .popover {
-    animation: none;
-  }
-
+  .trigger,
+  .popover > header button,
   .value,
   .progress span {
     transition: none;
+  }
+
+  .trigger:active {
+    transform: none;
   }
 }

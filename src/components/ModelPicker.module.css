@@ -124,11 +124,11 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: 85% 100%;
-  animation: reveal 170ms var(--ease-spring);
+  animation: reveal var(--duration-panel) var(--ease-spring);
 }
 
 .popup[data-closing="true"] {
-  animation: dismiss 120ms ease-in both;
+  animation: dismiss var(--duration-exit) var(--ease-exit) both;
 }
 
 @keyframes dismiss {

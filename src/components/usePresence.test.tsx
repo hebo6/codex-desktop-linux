@@ -15,6 +15,12 @@ function dispatchAnimationEnd(target: Element) {
   fireEvent(target, new Event(eventType, { bubbles: true }));
 }
 
+function dispatchTransitionEnd(target: Element, propertyName: string) {
+  const event = new Event("transitionend", { bubbles: true });
+  Object.defineProperty(event, "propertyName", { value: propertyName });
+  fireEvent(target, event);
+}
+
 function PresenceHarness({
   open,
   exitDurationMs,
@@ -22,7 +28,10 @@ function PresenceHarness({
   readonly open: boolean;
   readonly exitDurationMs?: number;
 }) {
-  const { mounted, closing, onAnimationEnd } = usePresence(open, exitDurationMs);
+  const { mounted, closing, onAnimationEnd, onTransitionEnd } = usePresence(
+    open,
+    exitDurationMs,
+  );
   if (!mounted) {
     return null;
   }
@@ -31,6 +40,7 @@ function PresenceHarness({
       data-closing={closing}
       data-testid="presence-node"
       onAnimationEnd={onAnimationEnd}
+      onTransitionEnd={onTransitionEnd}
     >
       <span data-testid="presence-child">内容</span>
     </div>
@@ -152,6 +162,25 @@ describe("usePresence", () => {
     expect(screen.getByTestId("presence-node")).toBeInTheDocument();
 
     rerender(<PresenceHarness exitDurationMs={200} open={false} />);
+    expect(screen.queryByTestId("presence-node")).not.toBeInTheDocument();
+  });
+
+  it("grid-template-rows 收缩过渡结束时可提前卸载，且忽略其他属性与子元素冒泡", () => {
+    const { rerender } = render(
+      <PresenceHarness exitDurationMs={310} open={true} />,
+    );
+    const node = screen.getByTestId("presence-node");
+
+    rerender(<PresenceHarness exitDurationMs={310} open={false} />);
+    expect(node).toHaveAttribute("data-closing", "true");
+
+    dispatchTransitionEnd(screen.getByTestId("presence-child"), "grid-template-rows");
+    expect(screen.getByTestId("presence-node")).toBeInTheDocument();
+
+    dispatchTransitionEnd(node, "opacity");
+    expect(screen.getByTestId("presence-node")).toBeInTheDocument();
+
+    dispatchTransitionEnd(node, "grid-template-rows");
     expect(screen.queryByTestId("presence-node")).not.toBeInTheDocument();
   });
 

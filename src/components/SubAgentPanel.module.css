@@ -33,6 +33,10 @@
   line-height: 18px;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .agentButton:hover,
@@ -40,8 +44,16 @@
   background: var(--color-fill-hover);
 }
 
+.agentButton:active {
+  transform: scale(0.99);
+}
+
 .chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--color-text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .agentButton[aria-expanded="true"] .chevron {
@@ -92,6 +104,7 @@
   color: var(--color-text-tertiary);
   font-size: 12px;
   line-height: 18px;
+  animation: subagent-detail-in var(--duration-fast) var(--ease-standard);
 }
 
 .detail p {
@@ -160,6 +173,10 @@
   font: inherit;
   font-size: 11px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .error button:hover,
@@ -170,6 +187,42 @@
   background: var(--color-fill-hover);
 }
 
+.error button:active:not(:disabled),
+.detailHeader button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 .detailHeader button:disabled {
   cursor: default;
+}
+
+@keyframes subagent-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail {
+    animation: none;
+  }
+
+  .agentButton,
+  .chevron,
+  .error button,
+  .detailHeader button {
+    transition: none;
+  }
+
+  .agentButton:active,
+  .error button:active:not(:disabled),
+  .detailHeader button:active:not(:disabled) {
+    transform: none;
+  }
 }

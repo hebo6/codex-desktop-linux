@@ -14,6 +14,7 @@ import { formatTokenCount } from "./formatTokenCount";
 import { isEscapeDismissal } from "./keyboardEvents";
 import { ChevronDownIcon } from "./SidebarIcons";
 import { closingLayerProps, usePresence } from "./usePresence";
+import disclosureMotion from "./DisclosureMotion.module.css";
 import overlayMotion from "./OverlayMotion.module.css";
 import styles from "./RateLimitIndicator.module.css";
 
@@ -49,6 +50,7 @@ export function RateLimitIndicator({
   const [open, setOpen] = useState(false);
   const popoverPresence = usePresence(open);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsMounted, setDetailsMounted] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [pendingReset, setPendingReset] = useState<{
     readonly creditId?: string;
@@ -183,109 +185,128 @@ export function RateLimitIndicator({
               <span>Token 历史消耗</span>
               <span className={`${styles.arrow} ${historyOpen ? styles.arrowOpen : ""}`}><ChevronDownIcon size={13} /></span>
             </button>
-            {historyOpen ? (
-              <div className={styles.historyDetails}>
-                {tokenUsageLoading ? (
-                  <div className={styles.historyMessage}>正在读取用量...</div>
-                ) : tokenUsageError ? (
-                  <div className={styles.historyMessage}>{tokenUsageError}</div>
-                ) : !tokenUsageData?.dailyUsageBuckets || tokenUsageData.dailyUsageBuckets.length === 0 ? (
-                  <div className={styles.historyMessage}>暂无历史用量数据</div>
-                ) : (
-                  <TokenUsageChart buckets={tokenUsageData.dailyUsageBuckets} />
-                )}
+            <div className={disclosureMotion.size} data-expanded={historyOpen}>
+              <div className={disclosureMotion.clip}>
+                <div
+                  aria-hidden={!historyOpen}
+                  className={`${disclosureMotion.content} ${styles.historyDetails}`}
+                  inert={!historyOpen}
+                >
+                  {tokenUsageLoading ? (
+                    <div className={styles.historyMessage}>正在读取用量...</div>
+                  ) : tokenUsageError ? (
+                    <div className={styles.historyMessage}>{tokenUsageError}</div>
+                  ) : !tokenUsageData?.dailyUsageBuckets || tokenUsageData.dailyUsageBuckets.length === 0 ? (
+                    <div className={styles.historyMessage}>暂无历史用量数据</div>
+                  ) : (
+                    <TokenUsageChart buckets={tokenUsageData.dailyUsageBuckets} />
+                  )}
+                </div>
               </div>
-            ) : null}
+            </div>
           </div>
           {data?.rateLimitResetCredits && data.rateLimitResetCredits.availableCount > 0 ? (
             <div className={styles.creditsContainer}>
               <button
                 aria-expanded={detailsOpen}
                 className={styles.creditsHeader}
-                onClick={() => setDetailsOpen((prev) => !prev)}
+                onClick={() => {
+                  if (!detailsOpen) setDetailsMounted(true);
+                  setDetailsOpen((prev) => !prev);
+                }}
                 type="button"
               >
                 <span>可用限额重置次数 {data.rateLimitResetCredits.availableCount}</span>
                 <span className={`${styles.arrow} ${detailsOpen ? styles.arrowOpen : ""}`}><ChevronDownIcon size={13} /></span>
               </button>
-              {detailsOpen ? (
-                <div className={styles.creditsDetails}>
-                  {pendingReset !== null && onConsumeResetCredit ? (
-                    <div className={styles.resetConfirmation} role="alert">
-                      <p>{pendingReset.message}</p>
-                      <div className={styles.resetConfirmationActions}>
-                        <button
-                          disabled={resetting}
-                          onClick={() => setPendingReset(null)}
-                          type="button"
-                        >
-                          取消
-                        </button>
-                        <button
-                          className={styles.resetConfirmPrimary}
-                          disabled={loading || refreshing || resetting}
-                          onClick={() => {
-                            const targetId = pendingReset.creditId;
-                            setPendingReset(null);
-                            if (targetId === undefined) {
-                              void onConsumeResetCredit();
-                            } else {
-                              void onConsumeResetCredit(targetId);
-                            }
-                          }}
-                          type="button"
-                        >
-                          {resetting ? "重置中" : "确认重置"}
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-                  {data.rateLimitResetCredits.credits === null || data.rateLimitResetCredits.credits === undefined ? (
-                    <div className={styles.emptyDetails}>
-                      <span>暂无详细凭证信息</span>
-                      {onConsumeResetCredit ? (
-                        <button
-                          disabled={loading || refreshing || resetting}
-                          onClick={() => setPendingReset({
-                            message: "确定要消耗一次重置次数来重置账户限额吗？",
-                          })}
-                          type="button"
-                        >
-                          {resetting ? "重置中" : "快速重置"}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : data.rateLimitResetCredits.credits.length === 0 ? (
-                    <div className={styles.emptyDetails}>暂无可用重置凭证</div>
-                  ) : (
-                    <div className={styles.creditList}>
-                      {data.rateLimitResetCredits.credits.map((credit) => (
-                        <div className={styles.creditItem} key={credit.id}>
-                          <div className={styles.creditInfo}>
-                            <strong>{credit.title || "限额重置凭证"}</strong>
-                            {credit.description ? <small>{credit.description}</small> : null}
-                            <span className={styles.expiry}>
-                              {credit.expiresAt ? `${new Date(credit.expiresAt * 1000).toLocaleString()} 过期` : "永久有效"}
-                            </span>
+              <div className={disclosureMotion.size} data-expanded={detailsOpen}>
+                <div className={disclosureMotion.clip}>
+                  <div
+                    aria-hidden={!detailsOpen}
+                    className={`${disclosureMotion.content} ${styles.creditsDetails}`}
+                    inert={!detailsOpen}
+                  >
+                    {detailsMounted ? (
+                      <>
+                        {pendingReset !== null && onConsumeResetCredit ? (
+                          <div className={styles.resetConfirmation} role="alert">
+                            <p>{pendingReset.message}</p>
+                            <div className={styles.resetConfirmationActions}>
+                              <button
+                                disabled={resetting}
+                                onClick={() => setPendingReset(null)}
+                                type="button"
+                              >
+                                取消
+                              </button>
+                              <button
+                                className={styles.resetConfirmPrimary}
+                                disabled={loading || refreshing || resetting}
+                                onClick={() => {
+                                  const targetId = pendingReset.creditId;
+                                  setPendingReset(null);
+                                  if (targetId === undefined) {
+                                    void onConsumeResetCredit();
+                                  } else {
+                                    void onConsumeResetCredit(targetId);
+                                  }
+                                }}
+                                type="button"
+                              >
+                                {resetting ? "重置中" : "确认重置"}
+                              </button>
+                            </div>
                           </div>
-                          {onConsumeResetCredit && credit.status === "available" ? (
-                            <button
-                              disabled={loading || refreshing || resetting}
-                              onClick={() => setPendingReset({
-                                creditId: credit.id,
-                                message: `确定要使用凭证“${credit.title || "限额重置凭证"}”重置限额吗？`,
-                              })}
-                              type="button"
-                            >
-                              {resetting ? "重置中" : "使用"}
-                            </button>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        ) : null}
+                        {data.rateLimitResetCredits.credits === null || data.rateLimitResetCredits.credits === undefined ? (
+                          <div className={styles.emptyDetails}>
+                            <span>暂无详细凭证信息</span>
+                            {onConsumeResetCredit ? (
+                              <button
+                                disabled={loading || refreshing || resetting}
+                                onClick={() => setPendingReset({
+                                  message: "确定要消耗一次重置次数来重置账户限额吗？",
+                                })}
+                                type="button"
+                              >
+                                {resetting ? "重置中" : "快速重置"}
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : data.rateLimitResetCredits.credits.length === 0 ? (
+                          <div className={styles.emptyDetails}>暂无可用重置凭证</div>
+                        ) : (
+                          <div className={styles.creditList}>
+                            {data.rateLimitResetCredits.credits.map((credit) => (
+                              <div className={styles.creditItem} key={credit.id}>
+                                <div className={styles.creditInfo}>
+                                  <strong>{credit.title || "限额重置凭证"}</strong>
+                                  {credit.description ? <small>{credit.description}</small> : null}
+                                  <span className={styles.expiry}>
+                                    {credit.expiresAt ? `${new Date(credit.expiresAt * 1000).toLocaleString()} 过期` : "永久有效"}
+                                  </span>
+                                </div>
+                                {onConsumeResetCredit && credit.status === "available" ? (
+                                  <button
+                                    disabled={loading || refreshing || resetting}
+                                    onClick={() => setPendingReset({
+                                      creditId: credit.id,
+                                      message: `确定要使用凭证“${credit.title || "限额重置凭证"}”重置限额吗？`,
+                                    })}
+                                    type="button"
+                                  >
+                                    {resetting ? "重置中" : "使用"}
+                                  </button>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
                 </div>
-              ) : null}
+              </div>
             </div>
           ) : null}
           {error === null || windows.length === 0 ? null : <p className={styles.stale} role="status">{error}，当前保留上次成功数据</p>}

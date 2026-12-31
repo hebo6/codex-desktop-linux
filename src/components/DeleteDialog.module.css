@@ -111,11 +111,16 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    opacity var(--duration-fast) var(--ease-standard);
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .actions button:hover:not(:disabled) {
   background: var(--color-fill-hover);
+}
+
+.actions button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .actions .deleteButton {
@@ -148,5 +153,15 @@
   .content {
     grid-template-columns: 1fr;
     padding: var(--space-5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions button {
+    transition: none;
+  }
+
+  .actions button:active:not(:disabled) {
+    transform: none;
   }
 }

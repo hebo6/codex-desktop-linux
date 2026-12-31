@@ -48,12 +48,17 @@
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
 }
 
 .dialog > header button:hover {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
+}
+
+.dialog > header button:active {
+  transform: scale(0.94);
 }
 
 .search {
@@ -170,5 +175,15 @@
     max-height: none;
     border: 0;
     border-radius: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog > header button {
+    transition: none;
+  }
+
+  .dialog > header button:active {
+    transform: none;
   }
 }

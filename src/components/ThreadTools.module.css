@@ -17,7 +17,14 @@
   background: transparent;
   font: inherit;
   cursor: pointer;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring);
+}
+
+:is(.flag, .trigger, .sections button):active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .flag, .trigger { width: 34px; height: 34px; }
@@ -55,7 +62,7 @@
   font-weight: 650;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
-  animation: appear 180ms var(--ease-spring);
+  animation: appear var(--duration-panel) var(--ease-spring);
 }
 
 .sections { display: flex; gap: 4px; margin-left: -6px; }
@@ -85,7 +92,7 @@
   top: 56px;
   right: 18px;
   max-width: min(360px, calc(100vw - 36px));
-  animation: appear 160ms var(--ease-standard);
+  animation: appear var(--duration-fast) var(--ease-standard);
 }
 
 .notice button {
@@ -108,4 +115,6 @@
 @media (max-width: 360px) { .sections button { min-width: 0; padding: 0 6px; } }
 @media (prefers-reduced-motion: reduce) {
   .notice, .badge { animation: none; }
+  .flag, .trigger, .sections button, .notice button { transition: none; }
+  :is(.flag, .trigger, .sections button):active:not(:disabled) { transform: none; }
 }

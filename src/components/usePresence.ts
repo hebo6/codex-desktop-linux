@@ -5,14 +5,17 @@ import {
   useRef,
   useState,
   type AnimationEvent,
+  type TransitionEvent,
 } from "react";
 
 export const DEFAULT_EXIT_DURATION_MS = 120;
+export const DISCLOSURE_EXIT_DURATION_MS = 310;
 
 export interface PresenceState {
   readonly mounted: boolean;
   readonly closing: boolean;
   readonly onAnimationEnd: (event: AnimationEvent<HTMLElement>) => void;
+  readonly onTransitionEnd: (event: TransitionEvent<HTMLElement>) => void;
 }
 
 export interface PresenceValueState<T> extends PresenceState {
@@ -84,10 +87,24 @@ export function usePresence(
     [open],
   );
 
+  const onTransitionEnd = useCallback(
+    (event: TransitionEvent<HTMLElement>) => {
+      if (
+        !open &&
+        event.target === event.currentTarget &&
+        event.propertyName === "grid-template-rows"
+      ) {
+        setPresent(false);
+      }
+    },
+    [open],
+  );
+
   return {
     mounted: open || present,
     closing: !open && present,
     onAnimationEnd,
+    onTransitionEnd,
   };
 }
 
