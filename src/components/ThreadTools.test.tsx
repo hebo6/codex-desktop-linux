@@ -368,7 +368,9 @@ describe("ThreadTools", () => {
     const details = screen.getByText("查看详情").closest("details")!;
     details.open = true;
     fireEvent(details, new Event("toggle"));
-    expect(screen.getByText(/"category": "review"/u)).toBeVisible();
+    const paramsCard = screen.getByRole("region", { name: "事件参数" });
+    expect(paramsCard).toBeVisible();
+    expect(paramsCard.textContent).toContain("\"category\": \"review\"");
     expect(document.body.textContent).not.toContain("private-value");
     expect(document.body.textContent).not.toContain("Bearer private");
     expect(document.body.textContent).not.toContain("private-password");

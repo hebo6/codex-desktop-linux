@@ -67,6 +67,11 @@
   --color-link: #2b64c8;
   --color-code-highlight-text: #2b64c8;
   --color-code-highlight-surface: rgb(43 100 200 / 15%);
+  --color-json-key: #6b4f3a;
+  --color-json-string: #2c6b4b;
+  --color-json-number: #2c5f8a;
+  --color-json-literal: #7c4d7a;
+  --color-json-punctuation: #8a867e;
   --color-selection-bg: rgb(31 30 28 / 12%);
   --color-backdrop: rgb(20 19 17 / 32%);
   --color-composer-bg: #ffffff;
@@ -113,6 +118,11 @@
     --color-link: #8eb7ff;
     --color-code-highlight-text: #8eb7ff;
     --color-code-highlight-surface: rgb(100 157 255 / 19%);
+    --color-json-key: #d2a684;
+    --color-json-string: #89be9d;
+    --color-json-number: #89b4d8;
+    --color-json-literal: #c49cc3;
+    --color-json-punctuation: #7d7a73;
     --color-selection-bg: rgb(245 243 238 / 16%);
     --color-backdrop: rgb(0 0 0 / 56%);
     --color-composer-bg: #232320;
@@ -158,6 +168,11 @@
   --color-link: #8eb7ff;
   --color-code-highlight-text: #8eb7ff;
   --color-code-highlight-surface: rgb(100 157 255 / 19%);
+  --color-json-key: #d2a684;
+  --color-json-string: #89be9d;
+  --color-json-number: #89b4d8;
+  --color-json-literal: #c49cc3;
+  --color-json-punctuation: #7d7a73;
   --color-selection-bg: rgb(245 243 238 / 16%);
   --color-backdrop: rgb(0 0 0 / 56%);
   --color-composer-bg: #232320;

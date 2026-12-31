@@ -5567,4 +5567,113 @@ describe("ConversationView", () => {
     fireEvent.click(screen.getByRole("button", { name: "返回新建页" }));
     expect(onNewTask).toHaveBeenCalledOnce();
   });
+
+  it("工具载荷与未知活动统一使用结构化卡片展示语义标题、高亮、复制和超长折叠", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const longResult = Object.fromEntries(
+      Array.from({ length: 18 }, (_, index) => [`row_${index + 1}`, index + 1]),
+    );
+    const unknownItem = {
+      id: "future-item",
+      type: "futureProtocolItem",
+      secret: "top-secret",
+      status: "ok",
+    } as unknown as ThreadTurn["items"][number];
+
+    render(
+      <ConversationView
+        restoredThread={{
+          ...RESTORED,
+          turns: [{
+            ...TURN,
+            items: [
+              TURN.items[0]!,
+              {
+                arguments: { query: "codex", token: "mcp-secret" },
+                id: "mcp-rich",
+                result: { content: [], structuredContent: longResult },
+                server: "docs",
+                status: "completed",
+                tool: "search",
+                type: "mcpToolCall",
+              },
+              {
+                arguments: { template: "chart" },
+                id: "dynamic-rich",
+                status: "completed",
+                tool: "render",
+                type: "dynamicToolCall",
+              },
+              {
+                agentsStates: { worker: { message: "完成", status: "completed" } },
+                id: "collab-rich",
+                receiverThreadIds: [],
+                senderThreadId: "thread-1",
+                status: "completed",
+                tool: "wait",
+                type: "collabAgentToolCall",
+              },
+              {
+                id: "fn-text",
+                name: "read_status",
+                output: "运行正常",
+                type: "functionCallOutput",
+              },
+              unknownItem,
+            ],
+          }],
+        }}
+      />,
+    );
+
+    const groupButton = screen.getByRole("button", { name: /完成了 5 项操作/u });
+    fireEvent.click(groupButton);
+
+    const mcpButton = await screen.findByRole("button", { name: "MCP · docs / search · 完成" });
+    fireEvent.click(mcpButton);
+
+    const mcpInputCard = await screen.findByRole("region", { name: "输入参数" });
+    expect(mcpInputCard.textContent).toContain("••••••");
+    expect(mcpInputCard.textContent).not.toContain("mcp-secret");
+    expect(mcpInputCard.querySelector('[data-token="key"]')?.textContent).toBe("\"query\"");
+
+    const mcpResultCard = screen.getByRole("region", { name: "返回结果" });
+    expect(mcpResultCard).toHaveAttribute("data-collapsed", "true");
+    expect(mcpResultCard.textContent).not.toContain("\"row_18\"");
+    const expandButton = within(mcpResultCard).getByRole("button", { name: /展开全部/u });
+    fireEvent.click(expandButton);
+    expect(mcpResultCard).toHaveAttribute("data-collapsed", "false");
+    expect(mcpResultCard.textContent).toContain("\"row_18\"");
+    fireEvent.click(within(mcpResultCard).getByRole("button", { name: "收起" }));
+    expect(mcpResultCard).toHaveAttribute("data-collapsed", "true");
+
+    fireEvent.click(within(mcpInputCard).getByRole("button", { name: "复制输入参数" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect((writeText.mock.calls[0] as unknown as readonly [string])[0]).not.toContain("mcp-secret");
+
+    fireEvent.click(screen.getByRole("button", { name: "工具 · client / render · 完成" }));
+    await waitFor(() => expect(screen.getAllByRole("region", { name: "输入参数" })).toHaveLength(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "协作代理 · wait · 完成" }));
+    expect(await screen.findByRole("region", { name: "代理状态" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "工具结果 · read_status" }));
+    const fnCard = await waitFor(() => {
+      const cards = screen.getAllByRole("region", { name: "返回结果" });
+      const textCard = cards.find((card) => card.textContent?.includes("运行正常"));
+      expect(textCard).toBeDefined();
+      return textCard!;
+    });
+    expect(within(fnCard).getByText("1 行")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "未知活动" }));
+    const unknownCard = await screen.findByRole("region", { name: "原始 JSON" });
+    expect(unknownCard.textContent).not.toContain("top-secret");
+    expect(unknownCard.textContent).toContain("••••••");
+    expect(within(unknownCard).getByRole("button", { name: "复制原始 JSON" })).toBeVisible();
+  });
 });

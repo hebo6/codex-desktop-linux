@@ -6,6 +6,7 @@ import type { ServerEventRecord, ServerEventSnapshot } from "../appServer/server
 import type { ThreadRealtimeAudioChunk } from "../protocol/generated/types/ServerNotification";
 import { commandActivityTitle, commandStatus } from "./commandDisplay";
 import { formatTerminalInput } from "./formatTerminalInput";
+import { StructuredPayloadCard } from "./StructuredPayloadCard";
 import styles from "./ThreadEvents.module.css";
 
 export type RequestFailure = Pick<ServerRequestFailure, "receivedAt" | "key" | "message" | "threadId">;
@@ -54,10 +55,10 @@ export function ThreadEvents({ records, turns, failures }: {
       <header><h4>{record.title}</h4><span>{record.terminalInput === undefined ? STATUS_LABELS[record.status] : "已发送"}</span><ReceivedTime time={record.receivedAt} /></header>
       {record.terminalInput === undefined ? <>
         {record.detail ? <p>{record.detail}</p> : null}
-        {record.text || record.params !== undefined ? <Detail title="查看详情">{() => <>
-          {record.text ? <pre className={styles.output}>{record.text}</pre> : null}
-          {record.params === undefined ? null : <pre className={styles.output}>{formatDetails(record.params)}</pre>}
-        </>}</Detail> : null}
+        {record.text || record.params !== undefined ? <Detail title="查看详情">{() => <div className={styles.detailCards}>
+          {record.text ? <StructuredPayloadCard compact label="事件内容" text={record.text} /> : null}
+          {record.params === undefined ? null : renderEventParams(record.params)}
+        </div>}</Detail> : null}
       </> : <>
         {command === undefined
           ? <p className={styles.muted}>命令记录未加载</p>
@@ -85,20 +86,15 @@ function number(value: number): string {
   return value.toLocaleString("zh-CN");
 }
 
-function formatDetails(value: unknown): string {
+function renderEventParams(value: unknown) {
   if (typeof value === "string") {
-    try { return JSON.stringify(redactSensitive(JSON.parse(value)), null, 2); }
-    catch { return "详情已截断，无法显示完整结构"; }
+    try {
+      return <StructuredPayloadCard compact label="事件参数" value={JSON.parse(value)} />;
+    } catch {
+      return <StructuredPayloadCard compact label="事件参数" text="详情已截断，无法显示完整结构" />;
+    }
   }
-  return JSON.stringify(redactSensitive(value), null, 2) ?? "";
-}
-
-function redactSensitive(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactSensitive);
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-    key, /token|password|secret|authorization|cookie|private.?key|api.?key|credential/iu.test(key) ? "••••••" : redactSensitive(item),
-  ]));
+  return <StructuredPayloadCard compact label="事件参数" value={value} />;
 }
 
 export function RealtimeStatus({ realtime }: { readonly realtime: ServerEventSnapshot["realtimeByThread"][string] }) {

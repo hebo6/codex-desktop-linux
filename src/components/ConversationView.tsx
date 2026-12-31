@@ -92,6 +92,7 @@ import {
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
+import { StructuredPayloadCard } from "./StructuredPayloadCard";
 import { AnswerChanges } from "./TurnChanges";
 import type { ThreadWorkflow, WorkflowHistory } from "../appServer/workflowHistory";
 import { TaskPlanDetails } from "./TaskPlanPanel";
@@ -2046,8 +2047,8 @@ function ItemView({
           status="completed"
         >
           {typeof item.output === "string"
-            ? <pre>{item.output}</pre>
-            : <JsonBlock value={item.output} />}
+            ? <StructuredPayloadCard label="返回结果" text={item.output} />
+            : <StructuredPayloadCard label="返回结果" value={item.output} />}
         </ActivityDisclosure>
       );
     case "agentMessage":
@@ -2152,9 +2153,9 @@ function ItemView({
           status={item.status}
         >
           <ToolEvents itemId={item.id} />
-          <JsonBlock value={item.arguments} />
+          <StructuredPayloadCard label="输入参数" value={item.arguments} />
           {item.error === undefined || item.error === null ? null : <p>{item.error.message}</p>}
-          {item.result === undefined || item.result === null ? null : <JsonBlock value={item.result} />}
+          {item.result === undefined || item.result === null ? null : <StructuredPayloadCard label="返回结果" value={item.result} />}
         </ActivityDisclosure>
       );
     case "dynamicToolCall":
@@ -2169,7 +2170,7 @@ function ItemView({
           status={item.status}
         >
           <ToolEvents itemId={item.id} />
-          <JsonBlock value={item.arguments} />
+          <StructuredPayloadCard label="输入参数" value={item.arguments} />
           {item.contentItems?.map((content, index) =>
             content.type === "inputText" ? <p key={index}>{content.text}</p> : <p key={index}>图片结果</p>,
           )}
@@ -2183,7 +2184,7 @@ function ItemView({
           status={item.status}
         >
           {item.prompt === undefined || item.prompt === null ? null : <p>{item.prompt}</p>}
-          <JsonBlock value={item.agentsStates} />
+          <StructuredPayloadCard label="代理状态" value={item.agentsStates} />
         </ActivityDisclosure>
       );
     case "subAgentActivity":
@@ -2315,7 +2316,6 @@ function UserMessage({
         )}
         <CopyButton
           alternateValue={() => markdownToPlainText(markdownSource)}
-          iconOnly
           label="复制用户消息"
           value={markdownSource}
         />
@@ -2887,7 +2887,6 @@ function AgentMessage({
           {changes}
           <CopyButton
             alternateValue={() => markdownToPlainText(item.text, { answer: true })}
-            iconOnly
             label="复制 AI 回答"
             value={item.text}
           />
@@ -3693,7 +3692,7 @@ function ActivityDisclosure({
       ) : (
         <div className={styles.activityRowHeader} tabIndex={command ? -1 : undefined}>{title}</div>
       )}
-      {command && <CopyButton iconOnly label="复制命令" value={command.command} />}
+      {command && <CopyButton label="复制命令" value={command.command} />}
       {hasDetails && transition.contentMounted ? (
         <div className={styles.activityDetailSize}>
           <div className={styles.activityDetailClip}>
@@ -3769,11 +3768,6 @@ function useTurnDuration(turn: ThreadTurn, running: boolean): number | null {
   return null;
 }
 
-function JsonBlock({ value }: { readonly value: unknown }) {
-  const serialized = JSON.stringify(redactSensitive(value), null, 2) ?? "null";
-  return <pre className={styles.json}>{serialized}</pre>;
-}
-
 function TimelineRecord({ label, detail }: { readonly label: string; readonly detail?: string }) {
   return <div className={styles.timeline}><span>{label}</span>{detail ? <p>{detail}</p> : null}</div>;
 }
@@ -3781,15 +3775,17 @@ function TimelineRecord({ label, detail }: { readonly label: string; readonly de
 function UnknownItem({ item }: {
   readonly item: never;
 }) {
-  const serialized = JSON.stringify(item, null, 2);
   return (
     <ActivityDisclosure
       icon={<InfoStepIcon />}
       label="未知活动"
       status="notice"
     >
-      <CopyButton label="复制原始 JSON" value={serialized} />
-      <pre className={styles.json}>{serialized}</pre>
+      <StructuredPayloadCard
+        copyLabel="复制原始 JSON"
+        label="原始 JSON"
+        value={item}
+      />
     </ActivityDisclosure>
   );
 }
@@ -3818,12 +3814,10 @@ function MessageActionButton({
 
 function CopyButton({
   alternateValue,
-  iconOnly = false,
   label,
   value,
 }: {
   readonly alternateValue?: () => string;
-  readonly iconOnly?: boolean;
   readonly label: string;
   readonly value: string;
 }) {
@@ -3831,7 +3825,7 @@ function CopyButton({
   return (
     <button
       aria-label={label}
-      className={iconOnly ? styles.messageActionButton : styles.inlineCopyButton}
+      className={styles.messageActionButton}
       onClick={(event) => {
         void copyText(event.shiftKey && alternateValue !== undefined ? alternateValue() : value).then((success) => {
           if (success) {
@@ -3842,17 +3836,13 @@ function CopyButton({
       }}
       type="button"
     >
-      {iconOnly ? (
-        <>
-          <CopyIcon copied={copied} />
-          <span aria-hidden="true" className={styles.messageActionTooltip}>
-            {copied ? "已复制" : "复制"}
-          </span>
-          <span aria-live="polite" className={styles.visuallyHidden}>
-            {copied ? `${label}成功` : ""}
-          </span>
-        </>
-      ) : copied ? "已复制" : "复制"}
+      <CopyIcon copied={copied} />
+      <span aria-hidden="true" className={styles.messageActionTooltip}>
+        {copied ? "已复制" : "复制"}
+      </span>
+      <span aria-live="polite" className={styles.visuallyHidden}>
+        {copied ? `${label}成功` : ""}
+      </span>
     </button>
   );
 }
@@ -4085,23 +4075,6 @@ function userInputText(input: Extract<ThreadItem, { type: "userMessage" }>["cont
     case "audio": return "[音频]";
     case "localAudio": return `[音频 ${pathName(input.path)}]`;
   }
-}
-
-function redactSensitive(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(redactSensitive);
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value).map(([key, nested]) => [
-      key,
-      /token|password|secret|authorization|cookie|private.?key/iu.test(key)
-        ? "••••••"
-        : redactSensitive(nested),
-    ]),
-  );
 }
 
 function pathName(path: string): string {

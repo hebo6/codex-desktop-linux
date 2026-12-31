@@ -293,17 +293,6 @@ button.userShellHeader:is(:hover, :focus-visible) {
   white-space: pre-wrap;
 }
 
-.inlineCopyButton {
-  min-height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-tertiary);
-  background: transparent;
-  font-size: 11px;
-  cursor: pointer;
-}
-
 .messageActionButton {
   position: relative;
   display: grid;
@@ -1070,8 +1059,7 @@ button.activityRowHeader:is([aria-expanded="true"], :hover, :focus-visible) .act
 
 .activityDetail > code,
 .activityDetail > samp,
-.activityDetail > pre,
-.json {
+.activityDetail > pre {
   overflow: auto;
   max-height: 320px;
   padding: 0;
