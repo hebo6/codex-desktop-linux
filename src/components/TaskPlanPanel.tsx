@@ -37,29 +37,37 @@ export function TaskPlanPanel({
       onExpandedChange={setExpanded}
       summary={summary}
     >
-      <div className={styles.content}>
-        {plan.explanation === null ? null : (
-          <p className={styles.explanation}>{plan.explanation}</p>
-        )}
-        <ol className={styles.steps}>
-          {plan.steps.map((step, index) => (
-            <li data-status={step.status} key={`${index}:${step.step}`}>
-              <span aria-hidden="true" className={styles.statusIcon}>
-                {step.status === "completed" ? "✓" : ""}
-              </span>
-              <span className={styles.statusLabel}>
-                {step.status === "completed"
-                  ? "已完成"
-                  : step.status === "inProgress"
-                    ? "进行中"
-                    : "待处理"}
-              </span>
-              <span>{step.step}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
+      <TaskPlanDetails plan={plan} />
     </ComposerAccessoryDisclosure>
+  );
+}
+
+export function TaskPlanDetails({ plan }: {
+  readonly plan: Pick<ActiveTurnPlan, "steps" | "explanation">;
+}) {
+  return (
+    <div className={styles.content}>
+      {plan.explanation === null ? null : (
+        <p className={styles.explanation}>{plan.explanation}</p>
+      )}
+      <ol className={styles.steps}>
+        {plan.steps.map((step, index) => (
+          <li data-status={step.status} key={`${index}:${step.step}`}>
+            <span aria-hidden="true" className={styles.statusIcon}>
+              {step.status === "completed" ? "✓" : ""}
+            </span>
+            <span className={styles.statusLabel}>
+              {step.status === "completed"
+                ? "已完成"
+                : step.status === "inProgress"
+                  ? "进行中"
+                  : "待处理"}
+            </span>
+            <span>{step.step}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

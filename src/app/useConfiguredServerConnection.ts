@@ -22,6 +22,7 @@ import type { ConnectionViewState } from "../store/connectionSlice";
 import type { ConnectConfiguredServerRequest } from "../transport/configuredServer";
 import type { LocalProcessTermination } from "../transport";
 import type { ServerEventStore } from "../appServer/serverEventState";
+import { WorkflowHistory } from "../appServer/workflowHistory";
 import { ServerEventSync } from "../appServer/serverEventSync";
 
 const CONNECTION_ID_PATTERN = /^(?=.{1,64}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
@@ -100,6 +101,7 @@ export interface ConfiguredServerSessionHandle {
 }
 
 export interface ConfiguredServerSessionFactoryOptions {
+  readonly workflow: WorkflowHistory;
   readonly request: ConnectConfiguredServerRequest;
   readonly onStateChange: (state: AppServerSessionState) => void;
   readonly onDiagnostic?: (diagnostic: AppServerSessionDiagnostic) => void;
@@ -138,6 +140,7 @@ export interface ConfiguredServerConnectionSnapshot {
 }
 
 export interface ConfiguredServerConnectionControls extends ConfiguredServerConnectionSnapshot {
+  readonly workflow: WorkflowHistory;
   readonly refreshProjects: () => void;
   readonly readDiagnosticCounts: () => RpcDiagnosticCounts | null;
   readonly connect: (serverId: ServerId) => Promise<void>;
@@ -177,6 +180,8 @@ export class ConfiguredServerConnectionController {
     reconnect: null,
     view: DISCONNECTED_VIEW,
   });
+  private history = new WorkflowHistory();
+  get workflow() { return this.history; }
   private currentTarget: ConnectionTarget | null = null;
   private activeAttempt: ActiveAttempt | null = null;
   private closeBarrier: Promise<void> = Promise.resolve();
@@ -326,6 +331,7 @@ export class ConfiguredServerConnectionController {
     }
 
     const generation = ++this.generation;
+    if (this.currentTarget?.serverId !== target.serverId) this.history = new WorkflowHistory();
     this.currentTarget = target;
     this.connectionStage = null;
     const previousSession = this.detachActiveSession();
@@ -368,6 +374,7 @@ export class ConfiguredServerConnectionController {
     let session: ConfiguredServerSessionHandle;
     try {
       session = this.sessionFactory({
+        workflow: this.workflow,
         request,
         onStateChange: (state) => {
           this.handleSessionState(attempt, state);
@@ -430,6 +437,7 @@ export class ConfiguredServerConnectionController {
       return;
     }
     if (state.phase === "error") {
+      attempt.session?.interactionClient?.dispose();
       if (this.recordLocalProcessExit(termination)) {
         this.reconnectStopped = true;
         this.clearReconnectTimer();
@@ -668,6 +676,7 @@ export function useConfiguredServerConnection(
   return useMemo(
     () => ({
       ...snapshot,
+      workflow: snapshot.interactionClient?.workflow ?? controller.workflow,
       connect: controller.connect,
       refreshProjects: controller.refreshProjects,
       readDiagnosticCounts: controller.readDiagnosticCounts,
@@ -714,15 +723,16 @@ export function connectionStageDetail(stage: AppServerConnectionStage): string {
 function defaultConfiguredServerSessionFactory(
   options: ConfiguredServerSessionFactoryOptions,
 ): ConfiguredServerSessionHandle {
+  const { workflow, ...sessionOptions } = options;
   const session = createConfiguredServerAppServerSession({
-    ...options,
+    ...sessionOptions,
     onDiagnostic: (diagnostic) => {
       recordAppServerSessionDiagnostic(diagnostic);
       options.onDiagnostic?.(diagnostic);
     },
   });
   const eventSync = new ServerEventSync(session, session.events);
-  const interactionClient = new AppServerInteractionClient(session);
+  const interactionClient = new AppServerInteractionClient(session, workflow);
   return {
     serverEvents: session.events,
     refreshProjects: () => eventSync.refreshProjects(),

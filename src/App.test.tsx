@@ -468,6 +468,59 @@ async function openSidebarComposer(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("App", () => {
+  it("工作流同步提问复用唯一表单，提交后仍可展开回答和当时的计划", async () => {
+    const user = userEvent.setup();
+    const { emitNotification, emitRequest, requests } = renderSidebarThreadScenario();
+    await openSidebarComposer(user);
+    screen.getByRole("region", { name: "会话消息" }).style.paddingBottom = "0px";
+    const turn = {
+      id: "turn-workflow", itemsView: "notLoaded", status: "inProgress", items: [],
+    } satisfies ThreadTurn;
+    const route = { threadId: SIDEBAR_THREAD.id, turnId: turn.id };
+    act(() => {
+      emitNotification({ method: "turn/started", params: { threadId: route.threadId, turn } });
+      emitNotification({ method: "item/completed", params: {
+        ...route, completedAtMs: 1,
+        item: { type: "userMessage", id: "prompt", content: [{ type: "text", text: "改进记录" }] },
+      } });
+      emitNotification({ method: "turn/plan/updated", params: {
+        ...route, plan: [{ status: "inProgress", step: "选择展示方式" }],
+      } });
+      emitRequest({ id: "q", method: "item/tool/requestUserInput", params: {
+        ...route, itemId: "question", isBlocking: true,
+        questions: [{ id: "mode", question: "如何显示？", header: "方式",
+          options: [{ label: "精简", description: "只显示必要信息" }, { label: "完整", description: "显示全部" }] }],
+      } });
+    });
+    const messages = within(screen.getByRole("region", { name: "会话消息" }));
+    fireEvent.click(await messages.findByRole("button", { name: /等待你回答 1 个问题/u }));
+    const row = await messages.findByRole("button", { name: /等待你回答 1 个问题/u, expanded: false });
+    fireEvent.click(row);
+    await waitFor(() => expect(messages.getByText("如何显示？")).toBeVisible());
+    expect(messages.queryByRole("radio")).toBeNull();
+    const panel = within(screen.getByRole("region", { name: "待处理请求" }));
+    await user.click(panel.getByRole("radio", { name: /精简/u }));
+    await user.click(panel.getByRole("button", { name: "提交回答" }));
+    act(() => {
+      emitNotification({ method: "serverRequest/resolved", params: { threadId: route.threadId, requestId: "q" } });
+      emitNotification({ method: "turn/completed", params: {
+        threadId: route.threadId, turn: {
+          ...turn, status: "completed", itemsView: "summary",
+          items: [{ type: "agentMessage", id: "answer", phase: "final_answer", text: "已完成" }],
+        },
+      } });
+    });
+    const completed = await messages.findByRole("button", { name: /询问了你 1 个问题.*已提交/u });
+    expect(completed).toBe(row);
+    expect(completed).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(messages.getByText("精简")).toBeVisible());
+    fireEvent.click(await messages.findByRole("button", { name: "查看其他选项" }));
+    expect(messages.getByRole("button", { name: "收起选项" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(messages.getByRole("button", { name: /制定了任务计划.*0\/1/u }));
+    await waitFor(() => expect(messages.getByText("选择展示方式")).toBeVisible());
+    expect(requests.some(({ method }) => method === "turn/start" || method === "turn/steer")).toBe(false);
+  });
+
   it("回答内嵌图片点击后打开统一预览器", async () => {
     const dataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
     vi.stubGlobal("URL", class extends URL {

@@ -1,10 +1,12 @@
 import { createContext, memo, useContext, useMemo, type ReactNode } from "react";
 import type { ServerEventRecord } from "../appServer/serverEventState";
 import { formatTerminalInput } from "./formatTerminalInput";
+import type { ApprovalIndex } from "./workflowSteps";
 import styles from "./ToolEvents.module.css";
 
 type ToolEventIndex = ReadonlyMap<string, readonly ServerEventRecord[]>;
 const EMPTY_INDEX: ToolEventIndex = new Map();
+export const ApprovalContext = createContext<ApprovalIndex>(new Map());
 const ToolEventContext = createContext<ToolEventIndex>(EMPTY_INDEX);
 
 /** 瞬时信息只附在已加载的工具详情里，不写入回合历史 */
@@ -30,15 +32,26 @@ export function ToolEventProvider({ children, records, threadId }: {
 }
 
 export function useHasToolEvents(itemId: string) {
-  return useContext(ToolEventContext).has(itemId);
+  const approvals = useContext(ApprovalContext);
+  return useContext(ToolEventContext).has(itemId) || approvals.has(itemId);
 }
 
 export function ToolEvents({ itemId }: { readonly itemId: string }) {
   const events = useContext(ToolEventContext).get(itemId);
-  if (!events) return null;
+  const approvals = useContext(ApprovalContext).get(itemId);
+  if (!events && !approvals) return null;
   return (
     <div className={styles.events}>
-      {events.map((event) => <ToolEvent event={event} key={event.id} />)}
+      {approvals?.map(approval => (
+        <div className={styles.event} key={approval.id}>
+          <div className={styles.heading}>
+            {approval.title}
+            <span>{approval.decision ?? "等待确认"}</span>
+          </div>
+          {approval.reason && <div className={styles.detail}>{approval.reason}</div>}
+        </div>
+      ))}
+      {events?.map((event) => <ToolEvent event={event} key={event.id} />)}
     </div>
   );
 }

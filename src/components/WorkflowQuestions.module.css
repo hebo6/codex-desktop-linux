@@ -1,0 +1,93 @@
+.questions {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.questions dt,
+.answer {
+  white-space: pre-wrap;
+}
+
+.questions dt span {
+  display: block;
+  color: var(--color-text-tertiary);
+  font-size: 11.5px;
+}
+
+.questions dd {
+  margin: 0;
+}
+
+.answer {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 3px;
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.answer svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-text-tertiary);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.questions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  font: inherit;
+  padding: 3px 0;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  font-size: 12px;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.questions button:is(:hover, :focus-visible) {
+  color: var(--color-text-primary);
+}
+
+.questions button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.questions ul {
+  display: grid;
+  gap: 5px;
+  margin: 2px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.questions li span {
+  display: block;
+  color: var(--color-text-tertiary);
+  font-weight: 400;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .questions button svg {
+    transition: transform var(--duration-panel) var(--ease-standard);
+  }
+
+  .answer {
+    animation: appear var(--duration-fast) var(--ease-standard);
+  }
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(-2px); }
+}

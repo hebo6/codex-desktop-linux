@@ -1,8 +1,8 @@
 import { isAsyncQuestionMessage } from "../app/asyncQuestions";
 import type { ThreadTurn } from "../app/useServerThreads";
 import { commandStatus, semanticAction } from "./commandDisplay";
+import { isPendingStep, planTitle, questionTitle, type WorkflowItem as Item } from "./workflowSteps";
 
-type Item = ThreadTurn["items"][number];
 type Command = Extract<Item, { type: "commandExecution" }>;
 type FileChange = Extract<Item, { type: "fileChange" }>;
 type FileUpdateChange = FileChange["changes"][number];
@@ -348,6 +348,10 @@ export function formatCompactDuration(
 
 export function activeProcessItemTitle(item: Item): string {
   switch (item.type) {
+    case "workflowQuestion":
+      return questionTitle(item);
+    case "workflowApproval":
+      return "等待你确认";
     case "reasoning":
       return "正在思考";
     case "commandExecution": {
@@ -433,6 +437,9 @@ type CategoryKey =
   | "imageView"
   | "other"
   | "plan"
+  | "taskPlan"
+  | "questions"
+  | "approvals"
   | "read"
   | "search"
   | "tool"
@@ -471,6 +478,12 @@ export function summarizeProcessBlock({
   let webSearches = 0;
   let collabs = 0;
   let plans = 0;
+  let taskPlans = 0;
+  let taskPlanTitle = "";
+  let questionCalls = 0;
+  let questions = 0;
+  let approvals = 0;
+  let awaitingInput: Item | undefined;
   let other = 0;
   let reasoningCount = 0;
   const order: CategoryKey[] = [];
@@ -543,6 +556,22 @@ export function summarizeProcessBlock({
         collabs += 1;
         touch("collab");
         break;
+      case "workflowQuestion":
+        if (isPendingStep(item)) awaitingInput = item;
+        questionCalls++;
+        questions += item.questions.length;
+        touch("questions");
+        break;
+      case "workflowPlan":
+        taskPlans++;
+        taskPlanTitle = planTitle(item);
+        touch("taskPlan");
+        break;
+      case "workflowApproval":
+        if (isPendingStep(item)) awaitingInput = item;
+        approvals++;
+        touch("approvals");
+        break;
       case "plan":
         plans += 1;
         touch("plan");
@@ -607,6 +636,15 @@ export function summarizeProcessBlock({
           categoryPhrases.push({ count: collabs, text: `执行了 ${collabs} 次协作` });
         }
         break;
+      case "questions":
+        categoryPhrases.push({ count: questionCalls, text: `询问了你 ${questions} 个问题` });
+        break;
+      case "taskPlan":
+        categoryPhrases.push({ count: taskPlans, text: taskPlans === 1 ? taskPlanTitle : `更新了 ${taskPlans} 次任务计划` });
+        break;
+      case "approvals":
+        categoryPhrases.push({ count: approvals, text: `发起了 ${approvals} 次确认` });
+        break;
       case "plan":
         if (plans > 0) {
           categoryPhrases.push({ count: plans, text: plans === 1 ? "制定了计划" : `制定了 ${plans} 份计划` });
@@ -643,7 +681,7 @@ export function summarizeProcessBlock({
   // 2. 运行中的过程块
   if (workRunning) {
     const durationText = durationMs === null ? null : formatCompactDuration(durationMs, "seconds");
-    if (runningCommandCount > 1) {
+    if (runningCommandCount > 1 && !awaitingInput) {
       return {
         additions,
         deletions,
@@ -654,9 +692,7 @@ export function summarizeProcessBlock({
         label: `${runningCommandCount} 个命令正在运行`,
       };
     }
-    const activeItem = items.findLast(
-      (item) => "status" in item && item.status === "inProgress",
-    );
+    const activeItem = awaitingInput ?? items.findLast(isPendingStep);
     if (activeItem !== undefined) {
       return {
         additions,

@@ -15,6 +15,7 @@ import {
 } from "../app/threadImageLoader";
 import type { RestoredThread, ThreadTurn } from "../app/useServerThreads";
 import type { TurnItemPageState } from "../app/useThreadSession";
+import { WorkflowHistory } from "../appServer/workflowHistory";
 import { ServerEventStore } from "../appServer/serverEventState";
 import { ConversationPlaceholder, ConversationView } from "./ConversationView";
 import { ConversationWorkspace } from "./ConversationWorkspace";
@@ -1322,6 +1323,28 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.getByText("文件内容")).toBeVisible());
     expect(screen.getByText("ls src")).toBeVisible();
     expect(screen.queryByText("/workspace")).not.toBeInTheDocument();
+  });
+
+  it("无输出命令的审批只展示在对应回合的命令详情，不重复命令与目录", async () => {
+    const workflow = new WorkflowHistory();
+    const command = {
+      id: "same", type: "commandExecution", command: "pnpm build", commandActions: [],
+      status: "completed", cwd: "/workspace/project",
+    } satisfies Command;
+    const turns = ["t1", "t2"].map(id => ({ ...TURN, id, items: [command] }));
+    workflow.begin({
+      id: 1, method: "item/commandExecution/requestApproval",
+      params: { threadId: RESTORED.metadata.id, turnId: "t2", itemId: "same", startedAtMs: 1, reason: "写入构建产物" },
+    })!("resolved", { decision: "accept" });
+    render(<ConversationView restoredThread={{ ...RESTORED, turns }} workflow={workflow} />);
+    for (const block of screen.getAllByRole("button", { name: /运行了 1 条命令/u })) fireEvent.click(block);
+    const header = await screen.findByRole("button", { name: "运行了 pnpm build" });
+    expect(header.closest("[data-turn-id]")).toHaveAttribute("data-turn-id", "t2");
+    fireEvent.click(header);
+    await waitFor(() => expect(screen.getByText("写入构建产物")).toBeVisible());
+    expect(screen.getByText("已允许")).toBeVisible();
+    expect(screen.queryByText(command.command)).not.toBeInTheDocument();
+    expect(screen.queryByText(command.cwd)).not.toBeInTheDocument();
   });
 
   it("后续回合的终端输入只在对应命令详情内出现，不按进程号或跨会话关联", async () => {

@@ -36,6 +36,7 @@ describe("AppServerInteractionClient", () => {
     expect(client.respond(key, { decision: "accept" })).toBe(true);
     await expect(result).resolves.toEqual({ decision: "accept" });
     expect(client.getSnapshot().pending[0]?.responding).toBe(true);
+    expect(client.workflow.read("thread-1").get("turn-1")).toMatchObject([{ decision: "已允许" }]);
 
     session.notificationHandler?.({
       method: "serverRequest/resolved",
@@ -60,6 +61,7 @@ describe("AppServerInteractionClient", () => {
     } as ServerNotification);
     await expect(result).resolves.toEqual({ decision: "decline" });
     expect(client.getSnapshot().resolvedElsewhereCount).toBe(1);
+    expect(client.workflow.read("thread-1").get("turn-1")).toMatchObject([{ decision: "已处理" }]);
   });
 
   it("覆盖全部服务端请求方法", () => {

@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -44,6 +45,7 @@ import type { ThreadImageRef } from "../protocol/generated";
 import { recordConversationFirstCommit } from "../diagnostics/conversationLoadDiagnostics";
 import {
   AlertStepIcon,
+  ApprovalStepIcon,
   CollabStepIcon,
   CommandStepIcon,
   FileEditIcon,
@@ -54,6 +56,7 @@ import {
   ImageStepIcon,
   InfoStepIcon,
   PlanStepIcon,
+  QuestionStepIcon,
   SearchStepIcon,
   ThinkingIcon,
   ToolStepIcon,
@@ -90,13 +93,18 @@ import {
 } from "./conversationReadingState";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { AnswerChanges } from "./TurnChanges";
-import { ToolEvents, useHasToolEvents } from "./ToolEvents";
+import type { ThreadWorkflow, WorkflowHistory } from "../appServer/workflowHistory";
+import { TaskPlanDetails } from "./TaskPlanPanel";
+import { WorkflowQuestions } from "./WorkflowQuestions";
+import { isPendingStep, planTitle, projectWorkflow, questionTitle, type ApprovalIndex, type WorkflowItem } from "./workflowSteps";
+import { ApprovalContext, ToolEvents, useHasToolEvents } from "./ToolEvents";
 import { overflowTitleProps } from "./overflowTitle";
 import { useActivityAnchor } from "./useActivityAnchor";
 import styles from "./ConversationView.module.css";
 
 export type { ConversationReadingStateStore } from "./conversationReadingState";
 
+const noWorkflowSubscription = () => () => undefined;
 const EMPTY_TURN_ITEM_PAGES: ReadonlyMap<string, TurnItemPageState> = new Map();
 
 export interface ItemLocationRequest {
@@ -105,6 +113,7 @@ export interface ItemLocationRequest {
 }
 
 export interface ConversationViewProps {
+  readonly workflow?: WorkflowHistory | null;
   readonly restoredThread: RestoredThread;
   readonly readingState?: ConversationReadingStateStore;
   readonly layoutKey?: unknown;
@@ -340,6 +349,7 @@ type ConversationRow =
       readonly isLastSegmentInTurn: boolean;
       readonly isLatestTurn: boolean;
       readonly processBlockCountInTurn: number;
+      readonly approvals: ApprovalIndex;
       readonly segment: TurnSegment;
       readonly turn: ThreadTurn;
     };
@@ -367,6 +377,7 @@ export function ConversationView({
   layoutKey,
   shellCommandDisabled = false,
   turnItemPages = EMPTY_TURN_ITEM_PAGES,
+  workflow,
 }: ConversationViewProps) {
   const [initialReadingState] = useState(() => readingState?.current ?? null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -427,14 +438,19 @@ export function ConversationView({
     (count, turn) => count + turn.items.length,
     0,
   );
+  const supplements = useSyncExternalStore(
+    workflow?.subscribe ?? noWorkflowSubscription,
+    () => workflow?.read(restoredThread.metadata.id),
+  );
   const rows = useMemo(
     () => conversationRows(
       restoredThread.turns,
       actionError !== null,
       onLoadTurnItemPage !== undefined,
       turnItemPages,
+      supplements,
     ),
-    [actionError, onLoadTurnItemPage, restoredThread.turns, turnItemPages],
+    [actionError, onLoadTurnItemPage, restoredThread.turns, turnItemPages, supplements],
   );
   const historyQuestions = useMemo(
     () => historyQuestionItems(rows),
@@ -1840,7 +1856,9 @@ const ConversationRowView = memo(function ConversationRowView({
       {...(readThreadImage === undefined ? {} : { readThreadImage })}
     />
   );
-  if (row.segment.type !== "item" || row.segment.item.type !== "agentMessage") return content;
+  if (row.segment.type !== "item" || row.segment.item.type !== "agentMessage") {
+    return <ApprovalContext value={row.approvals}>{content}</ApprovalContext>;
+  }
   return (
     <AutomationContext value={{
       turn: row.turn,
@@ -1981,7 +1999,7 @@ function ItemView({
   readonly onReplyToAsyncQuestion?: (text: string) => Promise<boolean>;
   readonly asyncQuestionReplyDisabled?: boolean;
   readonly blobUrlFactory?: BlobUrlFactory;
-  readonly item: ThreadItem;
+  readonly item: WorkflowItem;
   readonly onFork?: () => void;
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenDiff?: (path: string, diff: string) => void;
@@ -2046,6 +2064,49 @@ function ItemView({
           {...(onRunShellCommand === undefined ? {} : { onRunShellCommand })}
           shellCommandDisabled={shellCommandDisabled}
         />
+      );
+    case "workflowQuestion": {
+      const description = {
+        pending: item.blocking ? "" : "待回答",
+        submitted: "已提交",
+        declined: "已拒绝",
+        resolved: "已处理",
+        interrupted: "已中断",
+      }[item.state];
+      return (
+        <ActivityDisclosure
+          icon={<QuestionStepIcon />}
+          label={questionTitle(item)}
+          description={description}
+          status={item.state === "pending" ? "waiting" : "completed"}
+        >
+          <WorkflowQuestions item={item} />
+        </ActivityDisclosure>
+      );
+    }
+    case "workflowPlan": {
+      const done = item.steps.filter(step => step.status === "completed").length;
+      return (
+        <ActivityDisclosure
+          icon={<PlanStepIcon />}
+          label={planTitle(item)}
+          description={item.steps.length ? `${done}/${item.steps.length}` : ""}
+          status="completed"
+        >
+          {item.steps.length || item.explanation ? <TaskPlanDetails plan={item} /> : null}
+        </ActivityDisclosure>
+      );
+    }
+    case "workflowApproval":
+      return (
+        <ActivityDisclosure
+          icon={<ApprovalStepIcon />}
+          label={item.title}
+          description={item.decision ?? "等待确认"}
+          status={item.decision === null ? "waiting" : "completed"}
+        >
+          {item.reason ? <p>{item.reason}</p> : null}
+        </ActivityDisclosure>
       );
     case "plan":
       return (
@@ -2948,7 +3009,7 @@ function ProcessBlock({
   readonly blobUrlFactory: BlobUrlFactory;
   readonly commandLocationRequest: ItemLocationRequest | null;
   readonly detailsPage?: TurnItemPageState;
-  readonly items: readonly ThreadItem[];
+  readonly items: readonly WorkflowItem[];
   readonly onBatchToggleTurn: (turnId: string, expanded: boolean) => void;
   readonly onLoadDetails?: () => Promise<boolean>;
   readonly onOpenDiff?: (path: string, diff: string) => void;
@@ -3021,7 +3082,7 @@ function ProcessBlock({
   const showLoadMore = canLoadDetails && detailsHydrated;
   const commandLocationRequestId = commandLocationRequest?.requestId;
   const activeStepId = items.findLast((item) =>
-    isEmptyReasoning(item) || ("status" in item && item.status === "inProgress"),
+    isEmptyReasoning(item) || isPendingStep(item),
   )?.id;
 
   const summary = useMemo(() => summarizeProcessBlock({
@@ -3836,6 +3897,7 @@ function conversationRows(
   hasActionError: boolean,
   turnDetailsEnabled: boolean,
   turnItemPages: ReadonlyMap<string, TurnItemPageState>,
+  supplements: ThreadWorkflow | undefined,
 ): readonly ConversationRow[] {
   const rows: ConversationRow[] = [];
   if (hasActionError) {
@@ -3846,8 +3908,9 @@ function conversationRows(
     return rows;
   }
   turns.forEach((turn, turnIndex) => {
+    const { items, approvals } = projectWorkflow(turn, supplements?.get(turn.id));
     const segments = [...groupTurnItems(
-      turn.items,
+      items,
       turn.status === "inProgress",
     )];
     const page = turnItemPages.get(turn.id);
@@ -3870,10 +3933,11 @@ function conversationRows(
     const deferredActivitiesIndex = canLoadTurnDetails
       ? firstUserSegment < 0 ? 0 : firstUserSegment + 1
       : -1;
-    let detailsHostIndex = hostsTurnDetails
+    // 实时回合转为分页摘要时保留首个工作流及其内部展开状态
+    let firstProcessIndex = turnDetailsEnabled
       ? segments.findIndex((segment) => segment.type === "activities")
       : -1;
-    if (canLoadTurnDetails && detailsHostIndex < 0) {
+    if (canLoadTurnDetails && firstProcessIndex < 0) {
       const previousSegment = deferredActivitiesIndex > 0
         ? segments[deferredActivitiesIndex - 1]
         : undefined;
@@ -3886,7 +3950,7 @@ function conversationRows(
         items: [],
         workRunning: false,
       });
-      detailsHostIndex = deferredActivitiesIndex;
+      firstProcessIndex = deferredActivitiesIndex;
     }
     const processBlockCountInTurn = segments.filter(
       (segment) => segment.type === "activities",
@@ -3896,7 +3960,7 @@ function conversationRows(
       // 加载历史详情可能在首个过程块前插入进度说明，保持入口和实际标题为同一个节点
       const baseIdentity = segment.type === "item"
         ? segment.item.id
-        : segmentIndex === detailsHostIndex ? "turn-details" : `activities-${segment.anchorId}`;
+        : segmentIndex === firstProcessIndex ? "turn-details" : `activities-${segment.anchorId}`;
       let identity = baseIdentity;
       let suffix = 1;
       while (usedIdentities.has(identity)) {
@@ -3907,10 +3971,11 @@ function conversationRows(
         key: `${turn.id}:segment:${identity}`,
         type: "segment",
         firstInTurn: segmentIndex === 0,
-        hostsTurnDetails: segmentIndex === detailsHostIndex,
+        hostsTurnDetails: hostsTurnDetails && segmentIndex === firstProcessIndex,
         isLastSegmentInTurn: segmentIndex === segments.length - 1,
         isLatestTurn: turnIndex === turns.length - 1,
         processBlockCountInTurn,
+        approvals,
         segment,
         turn,
       });

@@ -1,6 +1,7 @@
 import type { ServerNotification, ServerRequest } from "../protocol/generated";
 import { KNOWN_SERVER_REQUEST_METHODS } from "../protocol/generated";
 import { RpcServerRequestError } from "../protocol/rpc";
+import { WorkflowHistory } from "./workflowHistory";
 import type { AppServerSession } from "./session";
 
 type InteractionSession = Pick<
@@ -33,6 +34,7 @@ export interface ServerRequestFailure {
 interface DeferredInteraction {
   readonly request: UserFacingRequest;
   readonly resolve: (response: unknown) => void;
+  readonly finish: ReturnType<WorkflowHistory["begin"]>;
   responding: boolean;
 }
 
@@ -72,7 +74,7 @@ export class AppServerInteractionClient {
   private resolvedElsewhereCount = 0;
   private failures: readonly ServerRequestFailure[] = Object.freeze([]);
 
-  constructor(session: InteractionSession) {
+  constructor(session: InteractionSession, readonly workflow = new WorkflowHistory()) {
     this.session = session;
     for (const method of KNOWN_SERVER_REQUEST_METHODS) {
       this.releases.push(session.registerServerRequestHandler(method, (request) => this.handleRequest(request)));
@@ -94,6 +96,7 @@ export class AppServerInteractionClient {
     const pending = this.pendingByKey.get(key);
     if (pending === undefined || pending.responding || this.disposed) return false;
     pending.responding = true;
+    pending.finish?.("resolved", response);
     pending.resolve(response);
     this.publish();
     return true;
@@ -104,8 +107,10 @@ export class AppServerInteractionClient {
     this.disposed = true;
     for (const release of this.releases.splice(0)) release();
     for (const pending of this.pendingByKey.values()) {
+      pending.finish?.("interrupted");
       pending.resolve(declineResponse(pending.request));
     }
+    this.workflow.disconnected();
     this.pendingByKey.clear();
     this.failures = Object.freeze([]);
     this.listeners.clear();
@@ -153,21 +158,24 @@ export class AppServerInteractionClient {
     const key = requestKey(request.id);
     const existing = this.pendingByKey.get(key);
     if (existing !== undefined) {
+      existing.finish?.("interrupted");
       existing.resolve(declineResponse(existing.request));
       this.pendingByKey.delete(key);
     }
     return new Promise((resolve) => {
-      this.pendingByKey.set(key, { request, resolve, responding: false });
+      this.pendingByKey.set(key, { request, resolve, responding: false, finish: this.workflow.begin(request) });
       this.publish();
     });
   }
 
   private handleNotification(notification: ServerNotification): void {
+    this.workflow.observe(notification);
     if (notification.method !== "serverRequest/resolved") return;
     const key = requestKey(notification.params.requestId);
     const pending = this.pendingByKey.get(key);
-    if (pending === undefined) return;
+    if (pending === undefined || requestThreadId(pending.request) !== notification.params.threadId) return;
     if (!pending.responding) {
+      pending.finish?.("resolved");
       this.resolvedElsewhereCount += 1;
       pending.resolve(declineResponse(pending.request));
     }

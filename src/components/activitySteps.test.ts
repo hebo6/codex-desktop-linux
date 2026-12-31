@@ -371,3 +371,23 @@ describe("formatCompactDuration & icons", () => {
     expect(activitySteps([READ_CMD("r1", "a.ts", "src/a.ts"), LIST_CMD("l1", "src")], new Set())).toHaveLength(1);
   });
 });
+
+
+it("阻塞提问优先于后台命令，非阻塞提问保留当前执行状态", () => {
+  const summary = (blocking: boolean) => summarizeProcessBlock({
+    deferredPlaceholder: false,
+    durationMs: null,
+    workRunning: true,
+    status: "inProgress",
+    items: [
+      {
+        type: "workflowQuestion", state: "pending", id: "q", itemId: "q", afterId: null,
+        blocking, questions: [{ id: "mode", header: "平台", question: "要支持哪些平台？" }],
+      },
+      READ_CMD("c1", "a.ts", "src/a.ts", "inProgress"),
+      READ_CMD("c2", "b.ts", "src/b.ts", "inProgress"),
+    ],
+  });
+  expect(summary(true).label).toBe("等待你回答 1 个问题");
+  expect(summary(false).label).toBe("2 个命令正在运行");
+});

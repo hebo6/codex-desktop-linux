@@ -287,3 +287,23 @@ export function InfoStepIcon({ size = DEFAULT_SIZE }: IconProps) {
     </svg>
   );
 }
+
+export function QuestionStepIcon({ size = DEFAULT_SIZE }: IconProps) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} fill="none" stroke="currentColor"
+      strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+      <path d="M6 3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H9l-5.5 3 1-3.5A3 3 0 0 1 3 16V6a3 3 0 0 1 3-3Z" />
+      <path d="M9.5 8.7a2.6 2.6 0 1 1 4 2.1c-1 .5-1.5.9-1.5 1.8M12 15.5h.01" />
+    </svg>
+  );
+}
+
+export function ApprovalStepIcon({ size = DEFAULT_SIZE }: IconProps) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} fill="none" stroke="currentColor"
+      strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+      <path d="M12 2 4 5v6c0 5.2 3.4 8.6 8 11 4.6-2.4 8-5.8 8-11V5Z" />
+      <path d="m8.5 11.5 2.5 2.5 4.5-5" />
+    </svg>
+  );
+}

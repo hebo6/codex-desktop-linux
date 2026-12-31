@@ -2437,6 +2437,7 @@ export function App({
                       setPendingForkTurnId(turnId);
                     }
                   } })}
+                  workflow={connection.currentServerId === boundServerId ? connection.workflow : null}
                   restoredThread={displayedRestoredThread}
                   turnItemPages={
                     activeThreadSession?.turnItemPages ?? EMPTY_TURN_ITEM_PAGES

@@ -186,6 +186,7 @@ describe("useConfiguredServerConnection", () => {
     firstClose.resolve();
     await waitFor(() => expect(harness.sessions).toHaveLength(2));
     const secondSession = harness.sessions[1]!;
+    expect(secondSession.options.workflow).not.toBe(firstSession.options.workflow);
     expect(secondSession.options.request).toEqual({
       connectionId: "connection-b",
       serverId: SERVER_B,
@@ -237,6 +238,7 @@ describe("useConfiguredServerConnection", () => {
     await waitFor(() => expect(harness.sessions).toHaveLength(2));
     const retriedSession = harness.sessions[1]!;
     expect(failedSession.closeCalls).toBe(1);
+    expect(retriedSession.options.workflow).toBe(failedSession.options.workflow);
     expect(retriedSession.options.request).toEqual({
       connectionId: "connection-2",
       serverId: SERVER_A,
