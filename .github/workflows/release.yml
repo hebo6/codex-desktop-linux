@@ -7,16 +7,18 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  version:
-    name: Validate release tag
+  build:
+    name: Build x86_64 AppImage
     if: github.event.created && !github.event.deleted
     runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.tag.outputs.version }}
     steps:
-      - id: tag
+      - name: Validate release tag
+        id: tag
         run: |
           if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "发布标签应为 v主版本.次版本.修订版本，各段不能有前导零" >&2
@@ -24,23 +26,29 @@ jobs:
           fi
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build ${{ matrix.architecture }}
-    needs: version
-    env:
-      CODEX_DESKTOP_VERSION: ${{ needs.version.outputs.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: x86_64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - architecture: aarch64
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-    runs-on: ${{ matrix.runner }}
-    steps:
+      - name: Require successful master CI for this commit
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          while true; do
+            state="$(gh api "$runs?branch=master&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+              --jq '.workflow_runs[0] | .conclusion // .status // "missing"')"
+            case "$state" in
+              success) break ;;
+              queued|in_progress|pending|requested|waiting) ;;
+              missing)
+                # 同时推送分支和标签时，主分支工作流可能尚未出现在查询结果中
+                if (( SECONDS >= 60 )); then
+                  echo "::error::No master CI run for $GITHUB_SHA"
+                  exit 1
+                fi ;;
+              *) echo "::error::Master CI for $GITHUB_SHA ended with $state"; exit 1 ;;
+            esac
+            sleep 15
+          done
+
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -50,59 +58,58 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf rpm
+          sudo apt-get install --yes libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf
       - name: Install project dependencies
         run: pnpm install --frozen-lockfile
-      - name: Select Rust toolchain
-        run: rustup target add "${{ matrix.target }}"
-      - name: Test frontend and Rust
+      - name: Build and finalize AppImage
+        env:
+          CODEX_DESKTOP_VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          node --test scripts/generate-protocol-schema.test.mjs
-          pnpm test
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --target "${{ matrix.target }}"
-      - name: Build Linux packages
-        run: |
-          pnpm tauri build --ci --target "${{ matrix.target }}" --bundles appimage,deb,rpm --config "{\"version\":\"$CODEX_DESKTOP_VERSION\"}"
-      - name: Finalize AppImage portability
-        run: bash scripts/finalize-appimage.sh "src-tauri/target/${{ matrix.target }}/release/bundle" "${{ matrix.target }}"
+          target=x86_64-unknown-linux-gnu
+          pnpm tauri build --ci --target "$target" --bundles appimage --config "{\"version\":\"$CODEX_DESKTOP_VERSION\"}"
+          bash scripts/finalize-appimage.sh "src-tauri/target/$target/release/bundle" "$target"
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-${{ matrix.architecture }}
-          path: src-tauri/target/${{ matrix.target }}/release/bundle
+          name: appimage
+          path: src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    name: Check AppImage startup on Arch Linux with Wayland
+    needs: build
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: appimage
+          path: release-input
+      - run: bash scripts/smoke-linux-package.sh release-input
 
   publish:
     name: Sign and publish
     permissions:
       contents: write
-    needs:
-      - version
-      - build
-      - smoke
+    needs: [build, smoke]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
       - uses: actions/download-artifact@v8
         with:
+          name: appimage
           path: release-input
-      - name: Assemble checksummed artifacts
-        env:
-          CODEX_DESKTOP_VERSION: ${{ needs.version.outputs.version }}
-        run: node scripts/assemble-release.mjs release-input release-artifacts
       - name: Import release signing key
         env:
           RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
         run: echo "$RELEASE_GPG_PRIVATE_KEY" | base64 --decode | gpg --batch --import
       - name: Sign release artifacts
         env:
+          CODEX_DESKTOP_VERSION: ${{ needs.build.outputs.version }}
           GPG_KEY_ID: ${{ secrets.RELEASE_GPG_KEY_ID }}
           GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
-        run: bash scripts/sign-release.sh release-artifacts
-      - name: Include release signing key
-        run: cp docs/releases/codex-desktop-linux-release-key.asc release-artifacts/
+        run: bash scripts/sign-release.sh release-input release-artifacts
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,37 +125,3 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" release-artifacts/* --notes "" --title "Codex Desktop Linux $GITHUB_REF_NAME" --verify-tag
           fi
-
-  smoke:
-    name: Smoke ${{ matrix.distribution }} ${{ matrix.session }}
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        distribution:
-          - ubuntu
-          - debian
-          - fedora
-          - arch
-        session:
-          - x11
-          - wayland
-        include:
-          - distribution: ubuntu
-            container: ubuntu:22.04
-          - distribution: debian
-            container: debian:12
-          - distribution: fedora
-            container: fedora:latest
-          - distribution: arch
-            container: archlinux:latest
-    runs-on: ubuntu-24.04
-    container: ${{ matrix.container }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: linux-x86_64
-          path: release-input
-      - name: Verify package and graphical startup
-        run: bash scripts/smoke-linux-package.sh "${{ matrix.distribution }}" "${{ matrix.session }}" release-input

@@ -2,7 +2,7 @@
 
 基于 Tauri 2、React、TypeScript 和 Rust 构建的独立 Linux Codex app-server 协议桌面客户端
 
-[下载最新版](https://github.com/hebo6/codex-desktop-linux/releases/latest) · 提供 x86_64 和 aarch64 的 AppImage、deb 与 rpm 安装包
+[下载 x86_64 AppImage](https://github.com/hebo6/codex-desktop-linux/releases/latest) · aarch64 用户可[从源码构建](#构建-appimage)
 
 ## 截图
 
@@ -88,11 +88,11 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-运行测试
+本地按改动范围运行测试，例如检查会话恢复和诊断记录
 
 ```bash
-pnpm test
-cargo test --locked --manifest-path src-tauri/Cargo.toml
+pnpm exec vitest run src/app/useThreadSession.test.tsx
+cargo test --locked --manifest-path src-tauri/Cargo.toml diagnostics::tests
 ```
 
 ### 构建 AppImage
@@ -105,14 +105,15 @@ pnpm build:appimage
 
 ### 发布正式版
 
-在待发布的提交上创建并推送 `v主版本.次版本.修订版本` 标签，各段不能有前导零
+先将待发布的提交推送到 `master`，再为同一提交创建并推送 `v主版本.次版本.修订版本` 标签，各段不能有前导零
 
 ```bash
-git tag -a v0.2.0 -m "v0.2.0"
-git push origin v0.2.0
+git push origin master
+git tag -a v0.2.1 master -m "v0.2.1"
+git push origin v0.2.1
 ```
 
-GitHub Actions 从新标签读取版本号，测试、打包和签名通过后自动发布到 [GitHub Releases](https://github.com/hebo6/codex-desktop-linux/releases)
+发布流程会等待该提交的主分支 CI 通过，再构建 x86_64 AppImage，在 Arch Linux 的 Wayland 会话中验证启动，最后发布安装包、SHA-256 校验文件、GPG 签名和公钥
 
 ## 许可证
 
