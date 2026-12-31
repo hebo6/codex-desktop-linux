@@ -387,6 +387,24 @@ export function CopyIcon({ size = 14 }: { readonly size?: number }) {
   );
 }
 
+export function MaximizeIcon({ size = 14 }: { readonly size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height={size}
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+      viewBox="0 0 24 24"
+      width={size}
+    >
+      <path d="M14 3h7v7m0-7-7 7M10 21H3v-7m0 7 7-7" />
+    </svg>
+  );
+}
+
 export function WrapTextIcon({ size = 14 }: { readonly size?: number }) {
   return (
     <svg

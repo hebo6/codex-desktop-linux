@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { parseAnsiOutput } from "./ansiOutput";
+import {
+  ansiLinePlainText,
+  parseAnsiOutput,
+  parseAnsiOutputLines,
+  stripAnsiOutput,
+} from "./ansiOutput";
 
 describe("parseAnsiOutput", () => {
   it("保留普通文本并合并相同样式", () => {
@@ -88,6 +93,18 @@ describe("parseAnsiOutput", () => {
       style: defaultStyle(),
       text: "保留",
     }]);
+  });
+
+  it("按行切片时保留跨行 ANSI 样式并可提取纯文本", () => {
+    const lines = parseAnsiOutputLines("\u001b[1;31m第一行\n第二行\u001b[0m\n第三行\n");
+    expect(lines).toHaveLength(3);
+    expect(lines.map(ansiLinePlainText)).toEqual(["第一行", "第二行", "第三行"]);
+    expect(lines[1]![0]!.style).toMatchObject({
+      bold: true,
+      foreground: { index: 1, kind: "basic" },
+    });
+    expect(lines[2]![0]!.style.foreground).toBeNull();
+    expect(stripAnsiOutput("\u001b[32mok\u001b[0m")).toBe("ok");
   });
 });
 

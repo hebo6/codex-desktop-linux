@@ -1,16 +1,22 @@
 import {
+  Fragment,
   forwardRef,
   useMemo,
   type CSSProperties,
+  type ReactNode,
   type UIEventHandler,
 } from "react";
 
 import {
   parseAnsiOutput,
   type AnsiColor,
+  type AnsiOutputLine,
   type AnsiTextStyle,
+  type AnsiTextToken,
 } from "../content/ansiOutput";
 import styles from "./AnsiCommandOutput.module.css";
+
+export const ansiOutputClassName = styles.output;
 
 export interface AnsiCommandOutputProps {
   readonly "aria-label"?: string;
@@ -39,25 +45,107 @@ export const AnsiCommandOutput = forwardRef<
       {...(onScroll === undefined ? {} : { onScroll })}
       ref={ref}
     >
-      {tokens.map((token, index) => {
-        const styled = hasStyle(token.style);
-        return styled ? (
-          <span
-            data-ansi-bold={token.style.bold}
-            data-ansi-dim={token.style.dim}
-            data-ansi-italic={token.style.italic}
-            data-ansi-strikethrough={token.style.strikethrough}
-            data-ansi-underline={token.style.underline}
-            key={index}
-            style={tokenCss(token.style)}
-          >
-            {token.text}
-          </span>
-        ) : token.text;
-      })}
+      {renderAnsiTokens(tokens)}
     </samp>
   );
 });
+
+export function renderAnsiTokens(
+  tokens: readonly AnsiTextToken[],
+  query = "",
+): ReactNode {
+  if (query.length === 0) {
+    return tokens.map((token, index) => {
+      const styled = hasStyle(token.style);
+      return styled ? (
+        <span
+          data-ansi-bold={token.style.bold}
+          data-ansi-dim={token.style.dim}
+          data-ansi-italic={token.style.italic}
+          data-ansi-strikethrough={token.style.strikethrough}
+          data-ansi-underline={token.style.underline}
+          key={index}
+          style={tokenCss(token.style)}
+        >
+          {token.text}
+        </span>
+      ) : (
+        <Fragment key={index}>{token.text}</Fragment>
+      );
+    });
+  }
+
+  const fullText = tokens.map((token) => token.text).join("");
+  const matchStart = fullText.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
+  const matchEnd = matchStart + query.length;
+  let offset = 0;
+  return tokens.map((token, index) => {
+    const tokenStart = offset;
+    offset += token.text.length;
+    const matched =
+      matchStart >= 0 && matchStart < offset && matchEnd > tokenStart;
+    const content = matched
+      ? highlightRange(token.text, tokenStart, matchStart, matchEnd)
+      : token.text;
+    const styled = hasStyle(token.style);
+    return styled ? (
+      <span
+        data-ansi-bold={token.style.bold}
+        data-ansi-dim={token.style.dim}
+        data-ansi-italic={token.style.italic}
+        data-ansi-strikethrough={token.style.strikethrough}
+        data-ansi-underline={token.style.underline}
+        key={index}
+        style={tokenCss(token.style)}
+      >
+        {content}
+      </span>
+    ) : (
+      <Fragment key={index}>{content}</Fragment>
+    );
+  });
+}
+
+export function AnsiLinesOutput({
+  "aria-label": ariaLabel,
+  className,
+  lines,
+}: {
+  readonly "aria-label"?: string | undefined;
+  readonly className?: string | undefined;
+  readonly lines: readonly AnsiOutputLine[];
+}) {
+  return (
+    <samp
+      {...(ariaLabel === undefined ? {} : { "aria-label": ariaLabel })}
+      className={`${styles.output}${className === undefined ? "" : ` ${className}`}`}
+    >
+      {lines.map((line, index) => (
+        <Fragment key={index}>
+          {renderAnsiTokens(line)}
+          {index < lines.length - 1 ? "\n" : null}
+        </Fragment>
+      ))}
+    </samp>
+  );
+}
+
+function highlightRange(
+  content: string,
+  tokenStart: number,
+  matchStart: number,
+  matchEnd: number,
+): ReactNode {
+  const start = Math.max(0, matchStart - tokenStart);
+  const end = Math.min(content.length, matchEnd - tokenStart);
+  return (
+    <>
+      {content.slice(0, start)}
+      <mark>{content.slice(start, end)}</mark>
+      {content.slice(end)}
+    </>
+  );
+}
 
 function hasStyle(style: AnsiTextStyle): boolean {
   return style.background !== null ||

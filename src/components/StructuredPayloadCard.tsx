@@ -5,7 +5,8 @@ import {
   tokenizeJsonLines,
   type JsonTokenLines,
 } from "../content/jsonPayload";
-import { CheckIcon, ChevronDownIcon, CopyIcon } from "./SidebarIcons";
+import type { TextPreviewRequest } from "./FilePreviewDialog";
+import { CheckIcon, ChevronDownIcon, CopyIcon, MaximizeIcon } from "./SidebarIcons";
 import styles from "./StructuredPayloadCard.module.css";
 
 export const DEFAULT_PAYLOAD_COLLAPSED_LINES = 14;
@@ -16,6 +17,7 @@ interface StructuredPayloadCardBaseProps {
   readonly copyLabel?: string;
   readonly maxCollapsedLines?: number;
   readonly compact?: boolean;
+  readonly onOpenPreview?: (request: TextPreviewRequest) => void;
 }
 
 export type StructuredPayloadCardProps =
@@ -38,6 +40,7 @@ export const StructuredPayloadCard = memo(function StructuredPayloadCard(
     copyLabel,
     label,
     maxCollapsedLines = DEFAULT_PAYLOAD_COLLAPSED_LINES,
+    onOpenPreview,
   } = props;
   const isTextMode = "text" in props && props.text !== undefined;
   const textValue = isTextMode ? props.text : undefined;
@@ -109,16 +112,36 @@ export const StructuredPayloadCard = memo(function StructuredPayloadCard(
           <span className={styles.title}>{label}</span>
           <span className={styles.meta}>{payload.lineCount} 行</span>
         </div>
-        <button
-          aria-label={copied ? `已${resolvedCopyLabel}` : resolvedCopyLabel}
-          className={styles.copyButton}
-          data-copied={copied}
-          onClick={handleCopy}
-          type="button"
-        >
-          {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-          <span>{copied ? "已复制" : "复制"}</span>
-        </button>
+        <div className={styles.headerActions}>
+          <button
+            aria-label={copied ? `已${resolvedCopyLabel}` : resolvedCopyLabel}
+            className={styles.copyButton}
+            data-copied={copied}
+            onClick={handleCopy}
+            type="button"
+          >
+            {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+            <span>{copied ? "已复制" : "复制"}</span>
+          </button>
+          {onOpenPreview !== undefined && (collapsible || payload.lineCount > 1) ? (
+            <button
+              aria-label={`放大查看${label}`}
+              className={styles.iconButton}
+              onClick={() =>
+                onOpenPreview({
+                  type: "text",
+                  title: label,
+                  text: payload.copyText,
+                  language: isTextMode ? null : "json",
+                })
+              }
+              title="放大查看"
+              type="button"
+            >
+              <MaximizeIcon size={13} />
+            </button>
+          ) : null}
+        </div>
         <span aria-live="polite" className={styles.visuallyHidden}>
           {copied ? `已${resolvedCopyLabel}` : ""}
         </span>

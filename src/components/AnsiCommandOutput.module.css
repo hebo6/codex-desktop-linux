@@ -22,27 +22,27 @@
   --ansi-foreground-15: #242422;
 }
 
-.output > span[data-ansi-bold="true"] {
+.output span[data-ansi-bold="true"] {
   font-weight: 600;
 }
 
-.output > span[data-ansi-dim="true"] {
+.output span[data-ansi-dim="true"] {
   opacity: 0.68;
 }
 
-.output > span[data-ansi-italic="true"] {
+.output span[data-ansi-italic="true"] {
   font-style: italic;
 }
 
-.output > span[data-ansi-underline="true"] {
+.output span[data-ansi-underline="true"] {
   text-decoration-line: underline;
 }
 
-.output > span[data-ansi-strikethrough="true"] {
+.output span[data-ansi-strikethrough="true"] {
   text-decoration-line: line-through;
 }
 
-.output > span[data-ansi-underline="true"][data-ansi-strikethrough="true"] {
+.output span[data-ansi-underline="true"][data-ansi-strikethrough="true"] {
   text-decoration-line: underline line-through;
 }
 

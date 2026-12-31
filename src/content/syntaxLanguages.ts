@@ -102,6 +102,10 @@ const MARKDOWN_FENCE_ALIASES: Readonly<Record<string, SyntaxLanguage | undefined
   zsh: "bash",
 };
 
+export function sourceLanguageForId(id: SyntaxLanguage): SourceLanguage | null {
+  return LANGUAGES_BY_ID.get(id) ?? null;
+}
+
 export function sourceLanguageForPath(path: string): SourceLanguage | null {
   const name = path.split(/[\\/]/u).at(-1)?.toLocaleLowerCase() ?? "";
   const namedLanguage = LANGUAGES_BY_FILE_NAME[name];

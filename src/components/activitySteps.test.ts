@@ -6,7 +6,9 @@ import {
   commandStepIconKind,
   formatCompactDuration,
   groupTurnItems,
+  partitionProcessSteps,
   summarizeProcessBlock,
+  type Step,
 } from "./activitySteps";
 
 type Item = ThreadTurn["items"][number];
@@ -390,4 +392,66 @@ it("阻塞提问优先于后台命令，非阻塞提问保留当前执行状态"
   });
   expect(summary(true).label).toBe("等待你回答 1 个问题");
   expect(summary(false).label).toBe("2 个命令正在运行");
+});
+
+describe("partitionProcessSteps", () => {
+  const makeStep = (
+    id: string,
+    status: Command["status"] = "completed",
+    exitCode?: number,
+  ): Step => ({
+    commands: [{
+      command: `echo ${id}`,
+      commandActions: [],
+      cwd: "/workspace",
+      ...(exitCode === undefined ? {} : { exitCode }),
+      id,
+      status,
+      type: "commandExecution",
+    }],
+    id,
+    kind: null,
+    type: "commands",
+  });
+
+  it("步骤数不超过 10 时全部直接展开，超过 10 时默认保留前 2 步与后 4 步并折叠中间步骤", () => {
+    const ten = Array.from({ length: 10 }, (_, i) => makeStep(`s${i + 1}`));
+    expect(partitionProcessSteps(ten).every((slot) => slot.type === "step")).toBe(true);
+
+    const twelve = Array.from({ length: 12 }, (_, i) => makeStep(`s${i + 1}`));
+    const slots = partitionProcessSteps(twelve);
+    expect(slots.map((slot) => slot.type === "step" ? slot.step.id : `collapsed:${slot.steps.length}`)).toEqual([
+      "s1",
+      "s2",
+      "collapsed:6",
+      "s9",
+      "s10",
+      "s11",
+      "s12",
+    ]);
+  });
+
+  it("中间段的失败步骤、运行中步骤与定位步骤永不被藏进折叠段", () => {
+    const steps = Array.from({ length: 14 }, (_, i) => {
+      const id = `s${i + 1}`;
+      if (i === 4) return makeStep(id, "completed", 2); // 失败
+      if (i === 8) return makeStep(id, "inProgress"); // 进行中
+      return makeStep(id);
+    });
+    const slots = partitionProcessSteps(steps, { locatedItemId: "s6" });
+    expect(slots.map((slot) => slot.type === "step" ? slot.step.id : `collapsed:${slot.steps.length}`)).toEqual([
+      "s1",
+      "s2",
+      "collapsed:2", // s3, s4
+      "s5", // 失败
+      "s6", // 定位
+      "collapsed:2", // s7, s8
+      "s9", // 进行中
+      "s10", // 单步间隔不折叠
+      "s11",
+      "s12",
+      "s13",
+      "s14",
+    ]);
+  });
 });

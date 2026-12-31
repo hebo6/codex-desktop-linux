@@ -552,4 +552,110 @@ describe("FilePreviewDialog", () => {
     );
     expect(await screen.findByText("无法从当前服务器读取此文件")).toBeVisible();
   });
+
+  it("支持轻量文本与语法高亮大视图预览、搜索、折行、复制全部与 Esc 关闭", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const onClose = vi.fn();
+    const processor: ContentProcessor = {
+      formatJson: vi.fn(async (text) => ({ formatted: false, text })),
+      findMatchingLines: vi.fn(async () => Uint32Array.from([2])),
+    };
+    const highlighter: SyntaxHighlighter = {
+      highlight: vi.fn(async () => [
+        [{ content: "echo", style: { "--shiki-light": "#111" } as React.CSSProperties }, { content: " first", style: {} }],
+        [{ content: "echo", style: { "--shiki-light": "#111" } as React.CSSProperties }, { content: " target", style: {} }],
+      ]),
+    };
+
+    render(
+      <FilePreviewDialog
+        client={null}
+        contentProcessor={processor}
+        onClose={onClose}
+        request={{
+          language: "bash",
+          subtitle: "/workspace",
+          text: "echo first\necho target",
+          title: "运行脚本",
+          type: "text",
+        }}
+        serverName="本地服务器"
+        syntaxHighlighter={highlighter}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "运行脚本" })).toBeVisible();
+    expect(screen.getByText("/workspace")).toBeVisible();
+    expect(screen.getByText("2 行")).toBeVisible();
+    expect(screen.getByText("Shell")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "另存为" })).not.toBeInTheDocument();
+
+    await waitFor(() => expect(highlighter.highlight).toHaveBeenCalledWith("echo first\necho target", "bash"));
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "在文件中查找" }), {
+      target: { value: "target" },
+    });
+    await waitFor(() => expect(screen.getByText("1 行匹配")).toBeVisible());
+    expect(screen.getByText("target").closest("mark")).not.toBeNull();
+
+    const wrapButton = screen.getByRole("button", { name: "折行" });
+    fireEvent.click(wrapButton);
+    expect(screen.getByRole("button", { name: "不折行" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "复制全部" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("echo first\necho target"));
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("支持 ANSI 终端输出大视图，保留色彩、行号、搜索高亮并复制纯文本", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const processor: ContentProcessor = {
+      formatJson: vi.fn(async (text) => ({ formatted: false, text })),
+      findMatchingLines: vi.fn(async () => Uint32Array.from([2])),
+    };
+
+    render(
+      <FilePreviewDialog
+        client={null}
+        contentProcessor={processor}
+        onClose={vi.fn()}
+        request={{
+          ansi: true,
+          subtitle: "/workspace",
+          text: "\u001b[1;31m错误标题\n关键错误位置\u001b[0m",
+          title: "命令输出",
+          type: "text",
+        }}
+        serverName="本地服务器"
+      />,
+    );
+
+    expect(screen.getByText("终端输出")).toBeVisible();
+    expect(screen.getByText("ANSI")).toBeVisible();
+    expect(document.getElementById("preview-line-1")).toHaveTextContent("错误标题");
+    expect(document.getElementById("preview-line-2")).toHaveTextContent("关键错误位置");
+    expect(screen.getByText("关键错误位置")).toHaveStyle({
+      color: "var(--ansi-color-1)",
+      fontWeight: "600",
+    });
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "在文件中查找" }), {
+      target: { value: "关键" },
+    });
+    await waitFor(() => expect(screen.getByText("1 行匹配")).toBeVisible());
+    expect(screen.getByText("关键").closest("mark")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "复制全部" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("错误标题\n关键错误位置"));
+  });
 });

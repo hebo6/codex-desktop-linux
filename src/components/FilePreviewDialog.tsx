@@ -10,6 +10,11 @@ import {
 
 import type { FileClient } from "../appServer";
 import {
+  ansiLinePlainText,
+  parseAnsiOutputLines,
+  type AnsiOutputLine,
+} from "../content/ansiOutput";
+import {
   contentProcessor as sharedContentProcessor,
   type ContentProcessor,
 } from "../content/contentProcessing";
@@ -26,6 +31,7 @@ import {
   type SyntaxHighlighter,
 } from "../content/syntaxHighlighting";
 import {
+  sourceLanguageForId,
   sourceLanguageForPath,
   type SyntaxLanguage,
 } from "../content/syntaxLanguages";
@@ -38,6 +44,7 @@ import {
   openHtmlInBrowser as openHtmlInSystemBrowser,
   saveRemoteFile,
 } from "../transport/systemDialog";
+import { ansiOutputClassName, renderAnsiTokens } from "./AnsiCommandOutput";
 import { useModalLayer } from "./modalStack";
 import { isEscapeDismissal, isFocusTraversal } from "./keyboardEvents";
 import { SafeMarkdown } from "./SafeMarkdown";
@@ -68,10 +75,20 @@ export interface BlobImagePreviewRequest {
   readonly name: string;
 }
 
+export interface TextPreviewRequest {
+  readonly type: "text";
+  readonly title: string;
+  readonly subtitle?: string | null;
+  readonly text: string;
+  readonly ansi?: boolean;
+  readonly language?: SyntaxLanguage | null;
+}
+
 export type FilePreviewRequest =
   | RemoteFilePreviewRequest
   | DataImagePreviewRequest
-  | BlobImagePreviewRequest;
+  | BlobImagePreviewRequest
+  | TextPreviewRequest;
 
 interface LoadedFile {
   readonly dataBase64: string;
@@ -137,6 +154,8 @@ export function FilePreviewDialog({
   const [browserStatus, setBrowserStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [copiedAll, setCopiedAll] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const [formattedText, setFormattedText] = useState<string | null>(null);
   const [formattingJson, setFormattingJson] = useState(false);
   const [matchingLines, setMatchingLines] = useState<ReadonlySet<number>>(
@@ -154,9 +173,16 @@ export function FilePreviewDialog({
   const fileRequest = activeRequest !== null && "path" in activeRequest ? activeRequest : null;
   const dataImageRequest = activeRequest?.type === "dataImage" ? activeRequest : null;
   const blobImageRequest = activeRequest?.type === "blobImage" ? activeRequest : null;
+  const textRequest = activeRequest?.type === "text" ? activeRequest : null;
   const previewPath = blobImageRequest?.name ?? dataImageRequest?.name ?? fileRequest?.path ?? null;
   const diff = fileRequest?.diff ?? null;
   const isTopmostModal = useModalLayer(open);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     setLoaded(null);
@@ -179,7 +205,8 @@ export function FilePreviewDialog({
     setOpeningHtml(false);
     setBrowserStatus(null);
     setSaveStatus(null);
-    if (activeRequest === null || blobImageRequest !== null) {
+    setCopiedAll(false);
+    if (activeRequest === null || blobImageRequest !== null || textRequest !== null) {
       setLoading(false);
       return;
     }
@@ -238,7 +265,7 @@ export function FilePreviewDialog({
     return () => {
       disposed = true;
     };
-  }, [activeRequest, attempt, blobImageRequest, client, dataImageRequest, defaultWrap, diff, fileRequest]);
+  }, [activeRequest, attempt, blobImageRequest, client, dataImageRequest, defaultWrap, diff, fileRequest, textRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -279,22 +306,35 @@ export function FilePreviewDialog({
     };
   }, [isTopmostModal, onClose, open]);
 
+  const textAnsiLines = useMemo<readonly AnsiOutputLine[] | null>(
+    () => textRequest?.ansi ? parseAnsiOutputLines(textRequest.text) : null,
+    [textRequest],
+  );
   const decoded = useMemo<DecodedPreview | null>(
-    () => blobImageRequest !== null
-      ? { type: "image", blob: blobImageRequest.blob }
-      : previewPath === null || loaded === null
-        ? null
-        : decodePreview(previewPath, loaded.dataBase64),
-    [blobImageRequest, loaded, previewPath],
+    () => textRequest !== null
+      ? {
+          type: "text",
+          text: textAnsiLines !== null
+            ? textAnsiLines.map(ansiLinePlainText).join("\n")
+            : textRequest.text,
+        }
+      : blobImageRequest !== null
+        ? { type: "image", blob: blobImageRequest.blob }
+        : previewPath === null || loaded === null
+          ? null
+          : decodePreview(previewPath, loaded.dataBase64),
+    [blobImageRequest, loaded, previewPath, textAnsiLines, textRequest],
   );
   const sourceText = decoded?.type === "text"
     ? decoded.text
     : decoded?.type === "image"
       ? decoded.sourceText ?? null
       : null;
-  const availableViews = fileRequest === null
-    ? (["preview"] as const)
-    : fileViewsForPath(fileRequest.path);
+  const availableViews = textRequest !== null
+    ? (["source"] as const)
+    : fileRequest === null
+      ? (["preview"] as const)
+      : fileViewsForPath(fileRequest.path);
   const selectedView = viewSelection.request === activeRequest
     ? viewSelection.mode
     : defaultFileView(fileRequest);
@@ -342,8 +382,13 @@ export function FilePreviewDialog({
     isJson(fileRequest.path)
       ? formattedText ?? sourceText
       : sourceText;
-  const sourceLanguage =
-    previewPath === null ? null : sourceLanguageForPath(previewPath);
+  const sourceLanguage = textRequest !== null
+    ? (textRequest.ansi || !textRequest.language
+        ? null
+        : sourceLanguageForId(textRequest.language))
+    : previewPath === null
+      ? null
+      : sourceLanguageForPath(previewPath);
 
   useEffect(() => {
     setHighlightedSource(null);
@@ -456,16 +501,22 @@ export function FilePreviewDialog({
   if (!presence.mounted || activeRequest === null) {
     return null;
   }
-  const name = blobImageRequest?.name ?? dataImageRequest?.name ?? fileName(fileRequest?.path ?? "");
-  const relativePath = blobImageRequest !== null
-    ? "输入框中的图片"
-    : dataImageRequest !== null
-      ? "内嵌图片"
-      : relativeRemotePath(fileRequest?.path ?? "", workspacePath);
-  const previewSize = blobImageRequest !== null
-    ? blobImageRequest.blob.size
-    : loaded === null ? null : decodedBase64Size(loaded.dataBase64);
-  const language = languageForPath(previewPath ?? "");
+  const name = textRequest?.title ?? blobImageRequest?.name ?? dataImageRequest?.name ?? fileName(fileRequest?.path ?? "");
+  const relativePath = textRequest !== null
+    ? (textRequest.subtitle ?? serverName)
+    : blobImageRequest !== null
+      ? "输入框中的图片"
+      : dataImageRequest !== null
+        ? "内嵌图片"
+        : relativeRemotePath(fileRequest?.path ?? "", workspacePath);
+  const previewSize = textRequest !== null
+    ? new TextEncoder().encode(sourceText ?? "").byteLength
+    : blobImageRequest !== null
+      ? blobImageRequest.blob.size
+      : loaded === null ? null : decodedBase64Size(loaded.dataBase64);
+  const language = textRequest !== null
+    ? (textRequest.ansi ? "ANSI" : (sourceLanguage?.label ?? "纯文本"))
+    : languageForPath(previewPath ?? "");
   const highlightedLines =
     highlightedSource?.source === displayedText &&
     highlightedSource.language === sourceLanguage?.id
@@ -565,6 +616,20 @@ export function FilePreviewDialog({
     }
   };
 
+  const copyAllText = () => {
+    if (displayedText === null) return;
+    void navigator.clipboard.writeText(displayedText).then(() => {
+      setCopiedAll(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedAll(false);
+        copyTimerRef.current = null;
+      }, 1_500);
+    }, () => {});
+  };
+
   return (
     <div
       className={`${styles.backdrop} ${overlayMotion.backdrop}`}
@@ -582,7 +647,7 @@ export function FilePreviewDialog({
       >
         <header className={styles.header}>
           <div>
-            <h2 id={titleId} title={fileRequest?.path}>{diff === null ? name : fileRequest?.path}</h2>
+            <h2 id={titleId} title={fileRequest?.path ?? textRequest?.title}>{diff === null ? name : fileRequest?.path}</h2>
             <p>{fileRequest !== null ? `${serverName} · ${relativePath}` : relativePath}</p>
           </div>
           <div className={styles.headerActions}>
@@ -591,7 +656,7 @@ export function FilePreviewDialog({
                 {openingHtml ? "正在打开" : "在浏览器中打开"}
               </button>
             ) : null}
-            {diff === null && blobImageRequest === null ? <button disabled={loaded === null || saving} onClick={() => void save()} type="button">{saving ? "正在保存" : "另存为"}</button> : null}
+            {diff === null && blobImageRequest === null && textRequest === null ? <button disabled={loaded === null || saving} onClick={() => void save()} type="button">{saving ? "正在保存" : "另存为"}</button> : null}
             <button aria-label="关闭文件预览" onClick={onClose} type="button">×</button>
           </div>
         </header>
@@ -599,8 +664,9 @@ export function FilePreviewDialog({
         {saveStatus === null ? null : <div className={styles.status} role="status">{saveStatus}</div>}
         <div className={styles.meta}>
           {diff !== null ? <span>文件差异</span> : <>
-            <span>{decoded === null ? "正在识别" : kindLabel(decoded.type)}</span>
+            <span>{textRequest?.ansi ? "终端输出" : decoded === null ? "正在识别" : kindLabel(decoded.type)}</span>
             <span>{previewSize === null ? "大小未知" : formatBytes(previewSize)}</span>
+            {textRequest !== null ? <span>{textLineCount} 行</span> : null}
             {sourceText === null ? null : <><span>{language}</span><span>UTF-8</span><span>{lineEnding(sourceText)}</span></>}
             {loaded !== null && loaded.modifiedAtMs > 0 ? <span>{new Date(loaded.modifiedAtMs).toLocaleString()}</span> : null}
           </>}
@@ -650,9 +716,11 @@ export function FilePreviewDialog({
               ) : null}
             </>
           )}
-          {fileRequest === null
-            ? null
-            : <button onClick={() => void navigator.clipboard.writeText(fileRequest.path)} type="button">复制路径</button>}
+          {fileRequest !== null
+            ? <button onClick={() => void navigator.clipboard.writeText(fileRequest.path)} type="button">复制路径</button>
+            : textRequest !== null
+              ? <button onClick={copyAllText} type="button">{copiedAll ? "已复制" : "复制全部"}</button>
+              : null}
         </div>
         <main className={styles.content}>
           {diff !== null ? (
@@ -676,7 +744,17 @@ export function FilePreviewDialog({
           ) : activeView === "preview" && decoded?.type === "image" ? (
             <div className={styles.placeholder} role="status">正在解码图片</div>
           ) : activeView === "source" && displayedText !== null ? (
-            <TextSource column={activeLine === fileRequest?.line ? fileRequest?.column ?? null : null} endLine={activeEndLine} highlightedLines={highlightedLines} line={activeLine} matchingLines={matchingLines} query={search} text={displayedText} wrap={wrap} />
+            <TextSource
+              ansiLines={textAnsiLines}
+              column={activeLine === fileRequest?.line ? fileRequest?.column ?? null : null}
+              endLine={activeEndLine}
+              highlightedLines={highlightedLines}
+              line={activeLine}
+              matchingLines={matchingLines}
+              query={search}
+              text={displayedText}
+              wrap={wrap}
+            />
           ) : null}
         </main>
       </section>
@@ -706,7 +784,46 @@ function StructuredTextPreview({
   );
 }
 
-function TextSource({ column, endLine, highlightedLines, line, matchingLines, query, text, wrap }: { readonly column: number | null; readonly endLine: number | null; readonly highlightedLines: HighlightedLines | null; readonly line: number | null; readonly matchingLines: ReadonlySet<number>; readonly query: string; readonly text: string; readonly wrap: boolean }) {
+function TextSource({
+  ansiLines,
+  column,
+  endLine,
+  highlightedLines,
+  line,
+  matchingLines,
+  query,
+  text,
+  wrap,
+}: {
+  readonly ansiLines?: readonly AnsiOutputLine[] | null;
+  readonly column: number | null;
+  readonly endLine: number | null;
+  readonly highlightedLines: HighlightedLines | null;
+  readonly line: number | null;
+  readonly matchingLines: ReadonlySet<number>;
+  readonly query: string;
+  readonly text: string;
+  readonly wrap: boolean;
+}) {
+  if (ansiLines !== undefined && ansiLines !== null) {
+    return (
+      <ol
+        className={`${styles.source} ${ansiOutputClassName}`}
+        data-ansi="true"
+        data-wrapped={wrap}
+      >
+        {ansiLines.map((tokens, index) => {
+          const lineNumber = index + 1;
+          const highlighted = line !== null && lineNumber >= line && lineNumber <= (endLine ?? line);
+          return (
+            <li data-highlighted={highlighted} id={`preview-line-${lineNumber}`} key={lineNumber}>
+              <code>{renderAnsiTokens(tokens, matchingLines.has(lineNumber) ? query : "")}</code>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
   return <ol className={styles.source} data-wrapped={wrap}>{text.split(/\r?\n/u).map((value, index) => {
     const lineNumber = index + 1;
     const highlighted = line !== null && lineNumber >= line && lineNumber <= (endLine ?? line);

@@ -1105,8 +1105,9 @@ describe("ConversationView", () => {
       }
     });
     await waitFor(() => expect(screen.getByText("Hook 提示")).toBeVisible());
-    fireEvent.click(screen.getByRole("button", { name: "运行了 pnpm test" }));
-    const commandHeading = screen.getByRole("button", { name: "运行了 pnpm test" });
+    fireEvent.click(await screen.findByRole("button", { name: /展开其余 \d+ 个步骤/u }));
+    const commandHeading = await screen.findByRole("button", { name: "运行了 pnpm test" });
+    fireEvent.click(commandHeading);
     await waitFor(() => {
       expect(getComputedStyle(commandHeading).position).toBe("static");
     });
@@ -1214,8 +1215,11 @@ describe("ConversationView", () => {
     expect(screen.queryByText("/workspace/project")).not.toBeInTheDocument();
     fireEvent.click(rawCommand);
     expect(rawCommand).toHaveAttribute("aria-expanded", "true");
-    expect(rawCommand.closest("section")?.querySelector("[data-activity-detail]")).toBeNull();
-    expect(screen.queryByText("/usr/bin/bash -lc 'pnpm test'")).not.toBeInTheDocument();
+    // 标题因单行截断未能完整呈现，展开后在详情区呈现命令卡片，标题自身仍保持单行截断标记
+    expect(rawCommand.querySelector("[data-activity-title]")).toHaveAttribute("data-truncated", "true");
+    await waitFor(() =>
+      expect(screen.getByText("/usr/bin/bash -lc 'pnpm test'")).toBeVisible(),
+    );
   });
 
   it("完整命令只在标题出现一次，无输出时仍可独立复制，出现输出后可直接展开", async () => {
@@ -1243,7 +1247,7 @@ describe("ConversationView", () => {
     expect(screen.queryByText(command.cwd)).toBeNull();
   });
 
-  it("多行命令可展开标题，部分解析的命令保留原始重定向", async () => {
+  it("多行命令展开后在详情区展示命令卡片，部分解析的命令保留原始重定向", async () => {
     const raw: Command = {
       type: "commandExecution", id: "raw", status: "completed",
       command: "pwd\nls", commandActions: [], cwd: "/unused",
@@ -1257,7 +1261,14 @@ describe("ConversationView", () => {
     const multiline = await screen.findByRole("button", { name: /运行了 pwd\s+ls/u });
     fireEvent.click(multiline);
     expect(multiline).toHaveAttribute("aria-expanded", "true");
-    expect(multiline.closest("section")?.querySelector("[data-activity-detail]")).toBeNull();
+    const multilineDetail = await waitFor(() => {
+      const detail = multiline.closest("section")?.querySelector<HTMLElement>("[data-activity-detail]");
+      expect(detail).not.toBeNull();
+      expect(within(detail!).getByText("2 行")).toBeVisible();
+      return detail!;
+    });
+    fireEvent.click(within(multilineDetail).getByRole("button", { name: "展开" }));
+    expect(multilineDetail.textContent).toContain("pwd\nls");
     fireEvent.click(screen.getByRole("button", { name: "运行了 ls" }));
     await waitFor(() => expect(screen.getByText("ls > files.txt")).toBeVisible());
   });
@@ -1791,10 +1802,16 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.getByText("仅有摘要")).toBeVisible());
     expect(screen.queryByRole("button", { name: "短摘要" })).not.toBeInTheDocument();
     const summaryOnly = await screen.findByRole("button", { name: "仅有摘要" });
+    expect(summaryOnly.querySelector("[data-activity-title-line]")).toHaveAttribute("data-truncated", "true");
     fireEvent.click(summaryOnly);
     expect(summaryOnly).toHaveAttribute("aria-expanded", "true");
-    expect(summaryOnly.closest("section")?.querySelector("[data-activity-detail]"))
-      .not.toBeInTheDocument();
+    // 标题行始终保持单行渐隐，溢出且无正文时在详情区展示完整摘要
+    expect(summaryOnly.querySelector("[data-activity-title-line]")).toHaveAttribute("data-truncated", "true");
+    await waitFor(() => {
+      const detail = summaryOnly.closest("section")?.querySelector<HTMLElement>("[data-activity-detail]");
+      expect(detail).not.toBeNull();
+      expect(detail).toHaveTextContent("仅有摘要");
+    });
     const summarizedReasoning = screen.getByRole("button", { name: "分析 关键路径" });
     expect(within(summarizedReasoning).getByText("分析").tagName).toBe("STRONG");
     expect(within(summarizedReasoning).getByText("关键路径").tagName).toBe("CODE");
@@ -2682,7 +2699,7 @@ describe("ConversationView", () => {
     act(() => contentResize());
     expect(scroller.scrollTop).toBe(800);
     act(() => vi.advanceTimersByTime(270));
-    expect(screen.getByText("运行了 pnpm test")).toBeVisible();
+    expect(screen.getByText("检查关键路径")).toBeVisible();
 
     contentDocumentBottom = 1_060;
     scrollHeight = 1_100;
@@ -2748,6 +2765,8 @@ describe("ConversationView", () => {
     it("嵌套命令按正文行高预览，长输出平滑移入并可被滚轮中断", () => {
       const { scroller, place } = setup();
       fireEvent.click(scroller.querySelectorAll("[data-activity-group-header]")[1]!);
+      finish();
+      fireEvent.click(screen.getByRole("button", { name: /展开其余 \d+ 个步骤/u }));
       finish();
       const command = screen.getByRole("button", { name: "运行了 pnpm test" });
       const { offset } = place(command, 550, 2_000);
@@ -5675,5 +5694,127 @@ describe("ConversationView", () => {
     expect(unknownCard.textContent).not.toContain("top-secret");
     expect(unknownCard.textContent).toContain("••••••");
     expect(within(unknownCard).getByRole("button", { name: "复制原始 JSON" })).toBeVisible();
+  });
+
+  it("长工作流自动折叠中间非失败非运行步骤，展开后可见步骤超 6 步展示底部轻收起按钮", async () => {
+    const items: ThreadTurn["items"] = [
+      TURN.items[0]!,
+      ...Array.from({ length: 12 }, (_, index) => ({
+        aggregatedOutput: `output-${index + 1}`,
+        command: `cmd-${index + 1}`,
+        commandActions: [],
+        cwd: "/workspace",
+        ...(index === 5 ? { exitCode: 1 } : { exitCode: 0 }),
+        id: `step-${index + 1}`,
+        status: index === 7 ? ("inProgress" as const) : ("completed" as const),
+        type: "commandExecution" as const,
+      })),
+    ];
+
+    render(
+      <ConversationView
+        restoredThread={{
+          ...RESTORED,
+          turns: [{ ...TURN, items, status: "inProgress" }],
+        }}
+      />,
+    );
+
+    const groupHeader = document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!;
+    fireEvent.click(groupHeader);
+
+    // 前 2 步、后 4 步、失败第 6 步、运行中第 8 步均直接可见
+    await waitFor(() => expect(screen.getByText("运行了 cmd-1")).toBeVisible());
+    expect(screen.getByText("运行了 cmd-2")).toBeVisible();
+    expect(screen.getByText("运行 cmd-6 · 失败")).toBeVisible();
+    expect(screen.getByText("正在运行 cmd-8", { selector: "[data-activity-title]" })).toBeVisible();
+    expect(screen.getByText("运行了 cmd-12")).toBeVisible();
+    expect(screen.queryByText("运行了 cmd-4")).not.toBeInTheDocument();
+
+    // 2 + 2(固定) + 4 = 8 个直接可见步骤 > 6，底部出现轻收起按钮
+    expect(screen.getByRole("button", { name: "收起处理过程" })).toBeVisible();
+
+    const expandMiddle = screen.getByRole("button", { name: "展开其余 3 个步骤" });
+    fireEvent.click(expandMiddle);
+    await waitFor(() => expect(screen.getByText("运行了 cmd-4")).toBeVisible());
+
+    fireEvent.click(screen.getByRole("button", { name: "收起处理过程" }));
+    expect(groupHeader).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("工作流命令卡片与结构化卡片点击放大查看触发 onOpenTextPreview", async () => {
+    const onOpenTextPreview = vi.fn();
+    const longOutput = Array.from({ length: 30 }, (_, i) => `line-${i + 1}`).join("\n");
+    const longCommand = Array.from({ length: 12 }, (_, i) => `echo step-${i + 1}`).join("\n");
+    const longPayload = Object.fromEntries(
+      Array.from({ length: 16 }, (_, i) => [`key_${i + 1}`, i + 1]),
+    );
+
+    render(
+      <ConversationView
+        onOpenTextPreview={onOpenTextPreview}
+        restoredThread={{
+          ...RESTORED,
+          turns: [{
+            ...TURN,
+            items: [
+              TURN.items[0]!,
+              {
+                aggregatedOutput: longOutput,
+                command: longCommand,
+                commandActions: [],
+                cwd: "/workspace",
+                exitCode: 0,
+                id: "cmd-preview",
+                status: "completed",
+                type: "commandExecution",
+              },
+              {
+                arguments: longPayload,
+                id: "mcp-preview",
+                server: "docs",
+                status: "completed",
+                tool: "query",
+                type: "mcpToolCall",
+              },
+            ],
+          }],
+        }}
+      />,
+    );
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!);
+    const cmdButton = await screen.findByRole("button", { name: /运行了 echo step-1/u });
+    fireEvent.click(cmdButton);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "放大查看命令" })).toBeVisible());
+    fireEvent.click(screen.getByRole("button", { name: "放大查看命令" }));
+    expect(onOpenTextPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        language: "bash",
+        text: longCommand,
+        type: "text",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "放大查看命令输出" }));
+    expect(onOpenTextPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        ansi: true,
+        text: longOutput,
+        type: "text",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "MCP · docs / query · 完成" }));
+    const mcpCard = await screen.findByRole("region", { name: "输入参数" });
+    fireEvent.click(within(mcpCard).getByRole("button", { name: "放大查看输入参数" }));
+    expect(onOpenTextPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        language: "json",
+        title: "输入参数",
+        type: "text",
+      }),
+    );
   });
 });

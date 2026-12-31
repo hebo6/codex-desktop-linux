@@ -738,6 +738,7 @@ button.userShellHeader:focus-visible,
 }
 
 .processSize,
+.processMiddleSize,
 .activityDetailSize,
 .userShellOutputSize {
   display: grid;
@@ -746,6 +747,7 @@ button.userShellHeader:focus-visible,
 }
 
 .processBlock[data-expanded="true"] > .processSize,
+.processMiddleCollapse[data-expanded="true"] > .processMiddleSize,
 .activityDisclosure[data-expanded="true"] > .activityDetailSize,
 .userShell[data-expanded="true"] > .userShellOutputSize {
   grid-template-rows: 1fr;
@@ -787,6 +789,108 @@ button.userShellHeader:focus-visible,
 
 .processStep {
   min-width: 0;
+}
+
+.processMiddleCollapse {
+  display: grid;
+  min-width: 0;
+}
+
+.processMiddleToggle {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.processMiddleToggle:hover,
+.processMiddleToggle:focus-visible {
+  color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
+}
+
+.processMiddleChevron {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+  transition: transform var(--duration-panel) var(--ease-spring);
+}
+
+.processMiddleCollapse[data-expanded="true"] > .processMiddleToggle .processMiddleChevron {
+  transform: rotate(90deg);
+}
+
+.processMiddleClip {
+  min-height: 0;
+  overflow: clip;
+}
+
+.processMiddleContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition:
+    opacity 80ms var(--ease-standard),
+    transform 80ms var(--ease-standard),
+    visibility 0s linear 80ms;
+  visibility: hidden;
+}
+
+.processMiddleContent[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 120ms var(--ease-standard),
+    transform 120ms var(--ease-spring),
+    visibility 0s;
+  visibility: visible;
+}
+
+.processCollapseFooter {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--color-divider-subtle);
+  border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.processCollapseFooter:hover,
+.processCollapseFooter:focus-visible {
+  color: var(--color-text-secondary);
+  background: var(--color-fill-subtle);
 }
 
 .activityStepIcon {
@@ -957,18 +1061,11 @@ button.userShellHeader:active {
   white-space: nowrap;
 }
 
-.activityDisclosure[data-expanded="true"] > .activityRowHeader .activityRowTitle {
-  overflow: visible;
+.activityRowTitle[data-truncated="true"],
+.reasoningTitleLine[data-truncated="true"] {
   text-overflow: clip;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.activityDisclosure[data-expanded="true"] > .activityRowHeader .reasoningTitleLine {
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
 .activityRowChevron {
@@ -1469,12 +1566,21 @@ button.fileChangeRow:hover {
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .activityRowTitle[data-truncated="true"],
+  .reasoningTitleLine[data-truncated="true"] {
+    text-overflow: ellipsis;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
   .processHeader:hover:not(:disabled),
   .processHeader:focus-visible,
   button.activityRowHeader:hover,
   button.activityLine:hover,
   button.fileChangeRow:hover,
-  .activityGroupLoadMore:hover:not(:disabled) {
+  .activityGroupLoadMore:hover:not(:disabled),
+  .processMiddleToggle:hover,
+  .processCollapseFooter:hover {
     background: var(--color-surface-low);
   }
 
@@ -1494,6 +1600,11 @@ button.fileChangeRow:hover {
   .processChevron,
   .processSize,
   .processPanel,
+  .processMiddleToggle,
+  .processMiddleChevron,
+  .processMiddleSize,
+  .processMiddleContent,
+  .processCollapseFooter,
   .activityRowHeader,
   .activityRowChevron,
   .activityDetailSize,

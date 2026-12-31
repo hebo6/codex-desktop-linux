@@ -77,11 +77,15 @@ import {
   isEmptyReasoning,
   isFinalAnswer,
   isUserShellCommand,
+  partitionProcessSteps,
+  PROCESS_BOTTOM_COLLAPSE_THRESHOLD,
   reasoningParts,
   summarizeProcessBlock,
+  type Step,
   type TurnSegment,
 } from "./activitySteps";
 import { commandActivityTitle, commandDisplayText, commandStatus, commandTitleIncludesCommand } from "./commandDisplay";
+import type { TextPreviewRequest } from "./FilePreviewDialog";
 import { MarkdownFileContext } from "./MarkdownFileContext";
 import { MarkdownImage } from "./MarkdownImage";
 import { markdownToPlainText, SafeMarkdown } from "./SafeMarkdown";
@@ -93,6 +97,7 @@ import {
 } from "./conversationReadingState";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { StructuredPayloadCard } from "./StructuredPayloadCard";
+import { WorkflowCodeCard } from "./WorkflowCodeCard";
 import { AnswerChanges } from "./TurnChanges";
 import type { ThreadWorkflow, WorkflowHistory } from "../appServer/workflowHistory";
 import { TaskPlanDetails } from "./TaskPlanPanel";
@@ -133,6 +138,7 @@ export interface ConversationViewProps {
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
   readonly readThreadImage?: ThreadImageReader;
   readonly shellCommandDisabled?: boolean;
@@ -371,6 +377,7 @@ export function ConversationView({
   onOpenLink,
   onOpenDiff,
   onOpenImage,
+  onOpenTextPreview,
   onRunShellCommand,
   readThreadImage,
   restoredThread,
@@ -1657,6 +1664,9 @@ export function ConversationView({
                     {...(onOpenLink === undefined ? {} : { onOpenLink })}
                     {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
                     {...(onOpenImage === undefined ? {} : { onOpenImage })}
+                    {...(onOpenTextPreview === undefined
+                      ? {}
+                      : { onOpenTextPreview })}
                     {...(onRunShellCommand === undefined
                       ? {}
                       : { onRunShellCommand })}
@@ -1766,6 +1776,7 @@ const ConversationRowView = memo(function ConversationRowView({
   onOpenLink,
   onOpenDiff,
   onOpenImage,
+  onOpenTextPreview,
   onRunShellCommand,
   readThreadImage,
   row,
@@ -1785,6 +1796,7 @@ const ConversationRowView = memo(function ConversationRowView({
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
   readonly readThreadImage?: ThreadImageReader;
   readonly row: ConversationRow;
@@ -1821,6 +1833,7 @@ const ConversationRowView = memo(function ConversationRowView({
       {...(onOpenLink === undefined ? {} : { onOpenLink })}
       {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
       {...(onOpenImage === undefined ? {} : { onOpenImage })}
+      {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
       {...(
         onRunShellCommand === undefined || row.turn.status !== "completed"
           ? {}
@@ -1854,6 +1867,7 @@ const ConversationRowView = memo(function ConversationRowView({
       {...(onOpenLink === undefined ? {} : { onOpenLink })}
       {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
       {...(onOpenImage === undefined ? {} : { onOpenImage })}
+      {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
       {...(readThreadImage === undefined ? {} : { readThreadImage })}
     />
   );
@@ -1988,6 +2002,7 @@ function ItemView({
   onOpenLink,
   onOpenDiff,
   onOpenImage,
+  onOpenTextPreview,
   onRunShellCommand,
   readThreadImage,
   shellCommandDisabled = false,
@@ -2005,6 +2020,7 @@ function ItemView({
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
   readonly onRunShellCommand?: (command: string) => Promise<boolean>;
   readonly readThreadImage?: ThreadImageReader;
   readonly shellCommandDisabled?: boolean;
@@ -2047,8 +2063,20 @@ function ItemView({
           status="completed"
         >
           {typeof item.output === "string"
-            ? <StructuredPayloadCard label="返回结果" text={item.output} />
-            : <StructuredPayloadCard label="返回结果" value={item.output} />}
+            ? (
+              <StructuredPayloadCard
+                label="返回结果"
+                text={item.output}
+                {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+              />
+            )
+            : (
+              <StructuredPayloadCard
+                label="返回结果"
+                value={item.output}
+                {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+              />
+            )}
         </ActivityDisclosure>
       );
     case "agentMessage":
@@ -2116,7 +2144,15 @@ function ItemView({
           label="计划"
           status="notice"
         >
-          <pre>{item.text}</pre>
+          <WorkflowCodeCard
+            output={{
+              label: "计划内容",
+              previewMode: "head",
+              text: item.text,
+              title: "计划",
+            }}
+            {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+          />
         </ActivityDisclosure>
       );
     case "reasoning":
@@ -2132,6 +2168,7 @@ function ItemView({
       ) : (
         <CommandActivity
           item={item}
+          {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
         />
       );
     case "fileChange":
@@ -2153,9 +2190,19 @@ function ItemView({
           status={item.status}
         >
           <ToolEvents itemId={item.id} />
-          <StructuredPayloadCard label="输入参数" value={item.arguments} />
+          <StructuredPayloadCard
+            label="输入参数"
+            value={item.arguments}
+            {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+          />
           {item.error === undefined || item.error === null ? null : <p>{item.error.message}</p>}
-          {item.result === undefined || item.result === null ? null : <StructuredPayloadCard label="返回结果" value={item.result} />}
+          {item.result === undefined || item.result === null ? null : (
+            <StructuredPayloadCard
+              label="返回结果"
+              value={item.result}
+              {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+            />
+          )}
         </ActivityDisclosure>
       );
     case "dynamicToolCall":
@@ -2170,7 +2217,11 @@ function ItemView({
           status={item.status}
         >
           <ToolEvents itemId={item.id} />
-          <StructuredPayloadCard label="输入参数" value={item.arguments} />
+          <StructuredPayloadCard
+            label="输入参数"
+            value={item.arguments}
+            {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+          />
           {item.contentItems?.map((content, index) =>
             content.type === "inputText" ? <p key={index}>{content.text}</p> : <p key={index}>图片结果</p>,
           )}
@@ -2184,7 +2235,11 @@ function ItemView({
           status={item.status}
         >
           {item.prompt === undefined || item.prompt === null ? null : <p>{item.prompt}</p>}
-          <StructuredPayloadCard label="代理状态" value={item.agentsStates} />
+          <StructuredPayloadCard
+            label="代理状态"
+            value={item.agentsStates}
+            {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
+          />
         </ActivityDisclosure>
       );
     case "subAgentActivity":
@@ -2262,7 +2317,12 @@ function ItemView({
     case "contextCompaction":
       return <TimelineRecord label="上下文已压缩" />;
     default:
-      return <UnknownItem item={item} />;
+      return (
+        <UnknownItem
+          item={item}
+          {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+        />
+      );
   }
 }
 
@@ -2998,6 +3058,7 @@ function ProcessBlock({
   onOpenDiff,
   onOpenImage,
   onOpenLink,
+  onOpenTextPreview,
   processBlockCountInTurn,
   readThreadImage,
   threadId,
@@ -3014,6 +3075,7 @@ function ProcessBlock({
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onOpenLink?: (link: string) => void;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
   readonly processBlockCountInTurn: number;
   readonly readThreadImage?: ThreadImageReader;
   readonly threadId: string;
@@ -3021,6 +3083,19 @@ function ProcessBlock({
   readonly turnBatchToggle: TurnBatchToggle | null;
   readonly workRunning: boolean;
 }) {
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const [expandedCollapsedSlots, setExpandedCollapsedSlots] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleCollapsedSlotChange = useCallback((slotId: string, expanded: boolean) => {
+    setExpandedCollapsedSlots((previous) => {
+      if (previous.has(slotId) === expanded) return previous;
+      const next = new Set(previous);
+      if (expanded) next.add(slotId);
+      else next.delete(slotId);
+      return next;
+    });
+  }, []);
   const runningCommandCount = items.filter(
     (item) =>
       item.type === "commandExecution" && item.status === "inProgress",
@@ -3083,6 +3158,80 @@ function ProcessBlock({
   const activeStepId = items.findLast((item) =>
     isEmptyReasoning(item) || isPendingStep(item),
   )?.id;
+  const stepSlots = useMemo(
+    () =>
+      partitionProcessSteps(steps, {
+        ...(activeStepId === undefined ? {} : { activeStepId }),
+        locatedItemId: commandLocationRequest?.itemId ?? null,
+      }),
+    [activeStepId, commandLocationRequest?.itemId, steps],
+  );
+  const visibleStepCount = useMemo(
+    () =>
+      stepSlots.reduce(
+        (count, slot) =>
+          count +
+          (slot.type === "step"
+            ? 1
+            : expandedCollapsedSlots.has(slot.id)
+              ? slot.steps.length
+              : 0),
+        0,
+      ),
+    [expandedCollapsedSlots, stepSlots],
+  );
+
+  const renderStep = (step: Step) => (
+    <div
+      className={styles.processStep}
+      data-current={step.id === activeStepId || undefined}
+      key={step.id}
+    >
+      {step.type === "images" ? (
+        <ImageActivity images={step.images} onOpenLink={onOpenLink} />
+      ) : step.type === "commands" ? (
+        step.commands.length === 1 ? (
+          <CommandActivity
+            item={step.commands[0]!}
+            onInspect={keepStandalone}
+            {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+          />
+        ) : (
+          <ActivityDisclosure
+            icon={renderCommandStepIcon(step.commands)}
+            label={commandGroupTitle(step.commands)}
+            status="completed"
+          >
+            {step.commands.map((command) => (
+              <CommandActivity
+                item={command}
+                key={command.id}
+                {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+              />
+            ))}
+          </ActivityDisclosure>
+        )
+      ) : isEmptyReasoning(step.item) ? (
+        <div className={styles.thinkingRow} role="status">
+          <span aria-hidden="true" className={styles.activityStepIcon}>
+            <ThinkingIcon />
+          </span>
+          <span className={styles.processSummaryShimmer}>正在思考</span>
+        </div>
+      ) : (
+        <ItemView
+          blobUrlFactory={blobUrlFactory}
+          item={step.item}
+          threadId={threadId}
+          {...(onOpenLink === undefined ? {} : { onOpenLink })}
+          {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+          {...(onOpenImage === undefined ? {} : { onOpenImage })}
+          {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+          {...(readThreadImage === undefined ? {} : { readThreadImage })}
+        />
+      )}
+    </div>
+  );
 
   const summary = useMemo(() => summarizeProcessBlock({
     deferredPlaceholder: canLoadDetails && !detailsHydrated,
@@ -3160,6 +3309,7 @@ function ProcessBlock({
         data-running={summary.isRunning || undefined}
         disabled={initialDetailsLoading}
         onClick={toggle}
+        ref={headerRef}
         type="button"
       >
         {summary.hasError && !summary.isRunning ? (
@@ -3228,46 +3378,20 @@ function ProcessBlock({
         <div className={styles.processSize}>
           <div className={styles.processClip}>
             <div className={styles.processPanel} data-visible={transition.contentVisible}>
-              {steps.map((step) => (
-                <div
-                  className={styles.processStep}
-                  data-current={step.id === activeStepId || undefined}
-                  key={step.id}
-                >
-                  {step.type === "images" ? (
-                    <ImageActivity images={step.images} onOpenLink={onOpenLink} />
-                  ) : step.type === "commands" ? (
-                    step.commands.length === 1 ? (
-                      <CommandActivity item={step.commands[0]!} onInspect={keepStandalone} />
-                    ) : (
-                      <ActivityDisclosure
-                        icon={renderCommandStepIcon(step.commands)}
-                        label={commandGroupTitle(step.commands)}
-                        status="completed"
-                      >
-                        {step.commands.map((command) => <CommandActivity item={command} key={command.id} />)}
-                      </ActivityDisclosure>
-                    )
-                  ) : isEmptyReasoning(step.item) ? (
-                    <div className={styles.thinkingRow} role="status">
-                      <span aria-hidden="true" className={styles.activityStepIcon}>
-                        <ThinkingIcon />
-                      </span>
-                      <span className={styles.processSummaryShimmer}>正在思考</span>
-                    </div>
-                  ) : (
-                    <ItemView
-                      blobUrlFactory={blobUrlFactory}
-                      item={step.item}
-                      threadId={threadId}
-                      {...(onOpenLink === undefined ? {} : { onOpenLink })}
-                      {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
-                      {...(onOpenImage === undefined ? {} : { onOpenImage })}
-                      {...(readThreadImage === undefined ? {} : { readThreadImage })}
-                    />
-                  )}
-                </div>
-              ))}
+              {stepSlots.map((slot) =>
+                slot.type === "step" ? (
+                  renderStep(slot.step)
+                ) : (
+                  <CollapsedProcessSteps
+                    key={slot.id}
+                    onExpandedChange={(expanded) =>
+                      handleCollapsedSlotChange(slot.id, expanded)
+                    }
+                    renderStep={renderStep}
+                    steps={slot.steps}
+                  />
+                ),
+              )}
               {showLoadMore ? (
                 <button
                   className={styles.activityGroupLoadMore}
@@ -3286,11 +3410,80 @@ function ProcessBlock({
                       : "加载更多活动"}
                 </button>
               ) : null}
+              {visibleStepCount > PROCESS_BOTTOM_COLLAPSE_THRESHOLD ? (
+                <button
+                  className={styles.processCollapseFooter}
+                  onClick={() => {
+                    const header = headerRef.current;
+                    if (header !== null) {
+                      transition.prepareToggle(header);
+                    }
+                    transition.setUserOpen(false);
+                  }}
+                  type="button"
+                >
+                  收起处理过程
+                </button>
+              ) : null}
             </div>
           </div>
         </div>
       ) : null}
     </section>
+  );
+}
+
+function CollapsedProcessSteps({
+  onExpandedChange,
+  renderStep,
+  steps,
+}: {
+  readonly onExpandedChange: (expanded: boolean) => void;
+  readonly renderStep: (step: Step) => ReactNode;
+  readonly steps: readonly Step[];
+}) {
+  const transition = useCollapsibleContent(false);
+  const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const nextExpanded = transition.prepareToggle(event.currentTarget);
+    onExpandedChange(nextExpanded);
+    transition.setUserOpen(nextExpanded);
+  };
+
+  return (
+    <div
+      className={styles.processMiddleCollapse}
+      data-expanded={transition.expanded}
+      data-process-middle-collapse
+      ref={transition.elementRef as RefObject<HTMLDivElement | null>}
+    >
+      <button
+        aria-expanded={transition.targetExpanded}
+        className={styles.processMiddleToggle}
+        onClick={toggle}
+        type="button"
+      >
+        <span aria-hidden="true" className={styles.processMiddleChevron}>
+          <ChevronRightIcon size={12} />
+        </span>
+        <span>
+          {transition.targetExpanded
+            ? `收起中间 ${steps.length} 个步骤`
+            : `展开其余 ${steps.length} 个步骤`}
+        </span>
+      </button>
+      {transition.contentMounted ? (
+        <div className={styles.processMiddleSize}>
+          <div className={styles.processMiddleClip}>
+            <div
+              className={styles.processMiddleContent}
+              data-visible={transition.contentVisible}
+            >
+              {steps.map(renderStep)}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -3344,19 +3537,25 @@ function ImageActivity({
 function CommandActivity({
   item,
   onInspect,
+  onOpenTextPreview,
 }: {
   readonly item: CommandExecutionItem;
   readonly onInspect?: (id: string) => void;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
 }) {
   const status = commandStatus(item);
   const label = commandActivityTitle(item);
   const hasEvents = useHasToolEvents(item.id);
-  const showCommand = !commandTitleIncludesCommand(item) && item.command.trim() !== "";
+  const commandHasNewline = /[\r\n]/u.test(item.command);
+  const alwaysShowCommand =
+    (!commandTitleIncludesCommand(item) || commandHasNewline) &&
+    item.command.trim() !== "";
   const paths = new Set(item.commandActions.flatMap(action =>
     action.type === "read" && action.path && action.path !== item.cwd &&
     !label.includes(action.path) && !item.command.includes(action.path) ? [action.path] : [],
   ));
   const output = item.aggregatedOutput;
+  const hasOutput = Boolean(output?.trim());
   const failure = useMemo(() => {
     if (status !== "failed") return "";
     const firstLine = parseAnsiOutput(output?.slice(0, 512) ?? "")
@@ -3375,19 +3574,50 @@ function CommandActivity({
         ? formatDuration(item.durationMs)
         : failure}
     >
-      {showCommand || paths.size ? (
-        <dl className={styles.commandDetails}>
-          {showCommand ? <><dt>命令</dt><dd><code>{item.command}</code></dd></> : null}
-          {paths.size ? (
-            <>
-              <dt>路径</dt>
-              <dd>{[...paths].map(path => <code key={path}>{path}</code>)}</dd>
-            </>
-          ) : null}
-        </dl>
-      ) : null}
-      {output?.trim() ? <AnsiCommandOutput output={output} /> : null}
-      {hasEvents ? <ToolEvents itemId={item.id} /> : null}
+      {({ titleTruncated }) => {
+        const showCommand =
+          (alwaysShowCommand || titleTruncated) && item.command.trim() !== "";
+        const commandSection = showCommand
+          ? {
+              text: item.command,
+              title: label,
+              subtitle: item.cwd || null,
+            }
+          : null;
+        const outputSection = hasOutput
+          ? {
+              text: output!,
+              ansi: true,
+              previewMode: "tail" as const,
+              label: "命令输出",
+              title: `${label} · 输出`,
+              subtitle: item.cwd || null,
+            }
+          : null;
+        if (!paths.size && commandSection === null && outputSection === null && !hasEvents) {
+          return null;
+        }
+        return (
+          <>
+            {paths.size ? (
+              <dl className={styles.commandDetails}>
+                <dt>路径</dt>
+                <dd>{[...paths].map(path => <code key={path}>{path}</code>)}</dd>
+              </dl>
+            ) : null}
+            {commandSection !== null || outputSection !== null ? (
+              <WorkflowCodeCard
+                command={commandSection}
+                output={outputSection}
+                {...(onOpenTextPreview === undefined
+                  ? {}
+                  : { onOpenPreview: onOpenTextPreview })}
+              />
+            ) : null}
+            {hasEvents ? <ToolEvents itemId={item.id} /> : null}
+          </>
+        );
+      }}
     </ActivityDisclosure>
   );
 }
@@ -3469,15 +3699,27 @@ function ReasoningActivity({
       label={summary.length === 0 ? "思考内容" : <ReasoningTitle parts={summary} />}
       status="notice"
     >
-      {content.length === 0
-        ? null
-        : content.map((part, index) => (
-          <SafeMarkdown
-            {...(onOpenLink === undefined ? {} : { onOpenLink })}
-            key={index}
-            source={part}
-          />
-        ))}
+      {({ titleTruncated }) => {
+        if (content.length > 0) {
+          return content.map((part, index) => (
+            <SafeMarkdown
+              {...(onOpenLink === undefined ? {} : { onOpenLink })}
+              key={index}
+              source={part}
+            />
+          ));
+        }
+        if (titleTruncated && summary.length > 0) {
+          return summary.map((part, index) => (
+            <SafeMarkdown
+              {...(onOpenLink === undefined ? {} : { onOpenLink })}
+              key={index}
+              source={part}
+            />
+          ));
+        }
+        return null;
+      }}
     </ActivityDisclosure>
   );
 }
@@ -3579,7 +3821,9 @@ function ActivityDisclosure({
   status,
 }: {
   readonly ariaLabel?: string;
-  readonly children?: ReactNode;
+  readonly children?:
+    | ReactNode
+    | ((info: { readonly titleTruncated: boolean }) => ReactNode);
   readonly command?: CommandExecutionItem;
   readonly description?: string;
   readonly icon?: ReactNode;
@@ -3591,7 +3835,9 @@ function ActivityDisclosure({
   const transition = useCollapsibleContent(initiallyExpanded);
   const [titleTruncated, setTitleTruncated] = useState(false);
   const titleRef = useRef<HTMLSpanElement>(null);
-  const hasDetails = Children.toArray(children).length > 0;
+  const resolvedChildren =
+    typeof children === "function" ? children({ titleTruncated }) : children;
+  const hasDetails = Children.toArray(resolvedChildren).length > 0;
   const multiline = typeof label === "string" && /[\r\n]/u.test(label.trim());
   const failureDetail = command && transition.expanded
     ? (command.exitCode == null ? "" : `退出码 ${command.exitCode}`)
@@ -3599,30 +3845,43 @@ function ActivityDisclosure({
   const expandable = transition.targetExpanded || hasDetails || titleTruncated || multiline;
 
   const measureTitle = useCallback(() => {
-    if (transition.expanded || titleRef.current === null) {
+    const title = titleRef.current;
+    if (title === null) {
       return;
     }
     const lineElements = Array.from(
-      titleRef.current.querySelectorAll<HTMLElement>("[data-activity-title-line]"),
+      title.querySelectorAll<HTMLElement>("[data-activity-title-line]"),
     );
-    const measuredElements = lineElements.length === 0
-      ? [titleRef.current]
-      : lineElements;
-    const truncated = measuredElements.some(
-      (element) => element.scrollWidth > element.clientWidth,
-    );
-    setTitleTruncated((current) => current === truncated ? current : truncated);
-  }, [transition.expanded]);
+    if (lineElements.length === 0) {
+      const truncated = title.scrollWidth > title.clientWidth;
+      if (truncated) title.dataset.truncated = "true";
+      else delete title.dataset.truncated;
+      setTitleTruncated((current) => (current === truncated ? current : truncated));
+      return;
+    }
+    delete title.dataset.truncated;
+    let anyTruncated = false;
+    for (const line of lineElements) {
+      const truncated = line.scrollWidth > line.clientWidth;
+      if (truncated) {
+        line.dataset.truncated = "true";
+        anyTruncated = true;
+      } else {
+        delete line.dataset.truncated;
+      }
+    }
+    setTitleTruncated((current) => (current === anyTruncated ? current : anyTruncated));
+  }, []);
 
   useLayoutEffect(() => {
     measureTitle();
   });
 
   useEffect(() => {
-    if (transition.expanded || titleRef.current === null) {
+    const title = titleRef.current;
+    if (title === null) {
       return;
     }
-    const title = titleRef.current;
     const observer = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(measureTitle);
@@ -3635,7 +3894,7 @@ function ActivityDisclosure({
       observer?.disconnect();
       window.removeEventListener("resize", measureTitle);
     };
-  }, [expandable, measureTitle, transition.expanded]);
+  }, [expandable, measureTitle]);
 
   const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const nextExpanded = transition.prepareToggle(event.currentTarget);
@@ -3697,7 +3956,7 @@ function ActivityDisclosure({
         <div className={styles.activityDetailSize}>
           <div className={styles.activityDetailClip}>
             <div className={styles.activityDetail} data-activity-detail data-visible={transition.contentVisible}>
-              {children}
+              {resolvedChildren}
             </div>
           </div>
         </div>
@@ -3772,8 +4031,12 @@ function TimelineRecord({ label, detail }: { readonly label: string; readonly de
   return <div className={styles.timeline}><span>{label}</span>{detail ? <p>{detail}</p> : null}</div>;
 }
 
-function UnknownItem({ item }: {
+function UnknownItem({
+  item,
+  onOpenTextPreview,
+}: {
   readonly item: never;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
 }) {
   return (
     <ActivityDisclosure
@@ -3785,6 +4048,7 @@ function UnknownItem({ item }: {
         copyLabel="复制原始 JSON"
         label="原始 JSON"
         value={item}
+        {...(onOpenTextPreview === undefined ? {} : { onOpenPreview: onOpenTextPreview })}
       />
     </ActivityDisclosure>
   );

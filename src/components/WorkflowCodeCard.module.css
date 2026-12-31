@@ -1,0 +1,371 @@
+.card {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-content-bg);
+}
+
+.commandSection {
+  display: grid;
+  min-width: 0;
+  background: color-mix(in srgb, var(--color-surface-low) 56%, var(--color-content-bg));
+}
+
+.commandHeader {
+  display: flex;
+  min-height: 32px;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+}
+
+.commandPrompt {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1;
+  user-select: none;
+}
+
+.commandLabel {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.commandInline {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.commandInline[data-truncated="true"] {
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.segmentActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.lineMeta {
+  flex: none;
+  padding: 0 4px;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.actionButton,
+.iconButton {
+  display: inline-flex;
+  flex: none;
+  min-height: 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.iconButton {
+  width: 24px;
+  padding: 0;
+}
+
+.actionButton:hover,
+.actionButton:focus-visible,
+.iconButton:hover,
+.iconButton:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+}
+
+.actionButton[data-copied="true"] {
+  color: var(--color-status-success);
+}
+
+.commandDrawer {
+  display: grid;
+  grid-template-rows: 1fr;
+  border-top: 1px solid var(--color-divider-subtle);
+  background: var(--color-content-bg);
+  animation: workflowDrawerSize var(--duration-panel) var(--ease-spring);
+}
+
+.commandBody {
+  min-height: 0;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: visible;
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: workflowContentReveal var(--duration-content-fade) var(--ease-standard) var(--duration-panel) both;
+}
+
+.commandBody[data-scrollable="true"] {
+  max-height: 180px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.outputSection {
+  display: grid;
+  min-width: 0;
+}
+
+.outputSection[data-has-command="true"] {
+  border-top: 1px solid var(--color-divider-subtle);
+}
+
+.outputViewport {
+  position: relative;
+  min-width: 0;
+}
+
+.outputActions {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-divider-subtle);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--color-surface-elevated) 88%, transparent);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.outputSection:is(:hover, :focus-within) .outputActions,
+.outputActions[data-always-visible="true"] {
+  opacity: 1;
+}
+
+.floatingAction {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--color-text-tertiary);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.floatingAction:hover,
+.floatingAction:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+}
+
+.floatingAction[data-copied="true"] {
+  color: var(--color-status-success);
+}
+
+.outputBody {
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.outputBody[data-mode="preview"] {
+  max-height: 180px;
+  overflow: hidden;
+}
+
+.outputBody[data-mode="inline"] {
+  overflow: visible;
+  animation: workflowContentReveal var(--duration-content-fade) var(--ease-standard);
+}
+
+.outputBody[data-mode="scroll"] {
+  max-height: 360px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  animation: workflowContentReveal var(--duration-content-fade) var(--ease-standard);
+}
+
+.outputBody[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 32px);
+  mask-image: linear-gradient(to bottom, transparent, #000 32px);
+}
+
+.outputBody[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
+
+.outputCode {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.noticeBar {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 var(--space-3);
+  border: 0;
+  color: var(--color-text-tertiary);
+  background: var(--color-surface-low);
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.noticeBar[data-position="top"] {
+  border-bottom: 1px solid var(--color-divider-subtle);
+}
+
+.noticeBar[data-position="bottom"] {
+  border-top: 1px solid var(--color-divider-subtle);
+}
+
+.noticeBar:hover,
+.noticeBar:focus-visible {
+  color: var(--color-text-primary);
+  background: var(--color-fill-hover);
+}
+
+.noticeChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--duration-panel) var(--ease-standard);
+}
+
+.noticeChevron[data-rotated="true"] {
+  transform: rotate(180deg);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+  white-space: nowrap;
+}
+
+@keyframes workflowDrawerSize {
+  from {
+    grid-template-rows: 0fr;
+  }
+
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+@keyframes workflowContentReveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .outputActions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .commandInline[data-truncated="true"] {
+    text-overflow: ellipsis;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .outputBody[data-fade="top"],
+  .outputBody[data-fade="bottom"] {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .outputActions {
+    background: var(--color-surface-elevated);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actionButton,
+  .iconButton,
+  .outputActions,
+  .floatingAction,
+  .noticeBar,
+  .noticeChevron {
+    transition: none;
+  }
+
+  .commandDrawer,
+  .commandBody,
+  .outputBody {
+    animation: none;
+  }
+}

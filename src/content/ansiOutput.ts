@@ -72,6 +72,49 @@ export function parseAnsiOutput(source: string): readonly AnsiTextToken[] {
   return tokens;
 }
 
+export type AnsiOutputLine = readonly AnsiTextToken[];
+
+/**
+ * 先整段解析 ANSI SGR 状态，再按换行切分为行级 token，
+ * 确保截取末尾行预览时跨行颜色与修饰不丢失。
+ */
+export function parseAnsiOutputLines(source: string): readonly AnsiOutputLine[] {
+  const trimmed = source.replace(/(?:\r\n|\r|\n)$/u, "");
+  if (trimmed.length === 0) {
+    return [];
+  }
+  const tokens = parseAnsiOutput(trimmed);
+  if (tokens.length === 0) {
+    return [];
+  }
+  const lines: AnsiTextToken[][] = [[]];
+  for (const token of tokens) {
+    const parts = token.text.split("\n");
+    parts.forEach((part, index) => {
+      if (index > 0) {
+        lines.push([]);
+      }
+      if (part.length > 0) {
+        lines[lines.length - 1]!.push({
+          style: token.style,
+          text: part,
+        });
+      }
+    });
+  }
+  return lines;
+}
+
+export function ansiLinePlainText(line: AnsiOutputLine): string {
+  return line.map((token) => token.text).join("");
+}
+
+export function stripAnsiOutput(source: string): string {
+  return parseAnsiOutput(source)
+    .map((token) => token.text)
+    .join("");
+}
+
 function sanitizeAnsiOutput(source: string): string {
   return source
     .replaceAll("\u009b", "\u001b[")

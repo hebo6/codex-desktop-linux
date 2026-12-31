@@ -51,11 +51,20 @@
   white-space: nowrap;
 }
 
-.copyButton {
+.headerActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.copyButton,
+.iconButton {
   display: inline-flex;
   flex: none;
   min-height: 24px;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   padding: 0 7px;
   border: 0;
@@ -71,8 +80,15 @@
     color var(--duration-fast) var(--ease-standard);
 }
 
+.iconButton {
+  width: 24px;
+  padding: 0;
+}
+
 .copyButton:hover,
-.copyButton:focus-visible {
+.copyButton:focus-visible,
+.iconButton:hover,
+.iconButton:focus-visible {
   color: var(--color-text-primary);
   background: var(--color-fill-hover);
 }
@@ -90,7 +106,8 @@
   margin: 0;
   padding: 10px 12px;
   overflow: auto;
-  max-height: 480px;
+  overscroll-behavior: contain;
+  max-height: 360px;
   border: 0;
   color: var(--color-text-primary);
   background: transparent;
@@ -203,6 +220,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .copyButton,
+  .iconButton,
   .toggleButton,
   .toggleChevron {
     transition: none;

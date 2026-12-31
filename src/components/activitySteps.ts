@@ -19,6 +19,96 @@ export type Step =
     }
   | { readonly type: "images"; readonly id: string; readonly images: ImageView[] };
 
+export type ProcessStepSlot =
+  | { readonly type: "step"; readonly step: Step }
+  | { readonly type: "collapsed"; readonly id: string; readonly steps: readonly Step[] };
+
+export const PROCESS_COLLAPSE_THRESHOLD = 10;
+export const PROCESS_HEAD_KEEP = 2;
+export const PROCESS_TAIL_KEEP = 4;
+export const PROCESS_BOTTOM_COLLAPSE_THRESHOLD = 6;
+
+function isStepPinned(
+  step: Step,
+  activeStepId?: string,
+  locatedItemId?: string | null,
+): boolean {
+  if (activeStepId !== undefined && step.id === activeStepId) return true;
+  switch (step.type) {
+    case "item":
+      return (
+        isItemFailed(step.item) ||
+        isPendingStep(step.item) ||
+        isEmptyReasoning(step.item) ||
+        (locatedItemId != null && step.item.id === locatedItemId)
+      );
+    case "commands":
+      return step.commands.some(
+        (command) =>
+          isItemFailed(command) ||
+          isPendingStep(command) ||
+          (locatedItemId != null && command.id === locatedItemId),
+      );
+    case "images":
+      return locatedItemId != null && step.images.some((image) => image.id === locatedItemId);
+  }
+}
+
+/**
+ * 长工作流（步骤数 > 10）保留前 2 步与后 4 步，中间连续的非失败、非进行中、非定位步骤
+ * 收敛为可展开折叠段；出错、进行中或被定位的步骤永不被藏进折叠段。
+ */
+export function partitionProcessSteps(
+  steps: readonly Step[],
+  options?: {
+    readonly activeStepId?: string;
+    readonly locatedItemId?: string | null;
+  },
+): readonly ProcessStepSlot[] {
+  if (steps.length <= PROCESS_COLLAPSE_THRESHOLD) {
+    return steps.map((step) => ({ type: "step", step }));
+  }
+  const slots: ProcessStepSlot[] = [];
+  const headEnd = PROCESS_HEAD_KEEP;
+  const tailStart = steps.length - PROCESS_TAIL_KEEP;
+
+  for (let index = 0; index < headEnd; index += 1) {
+    slots.push({ type: "step", step: steps[index]! });
+  }
+
+  let run: Step[] = [];
+  const flushRun = () => {
+    if (run.length === 0) return;
+    if (run.length === 1) {
+      slots.push({ type: "step", step: run[0]! });
+    } else {
+      slots.push({
+        type: "collapsed",
+        id: `collapsed:${run[0]!.id}`,
+        steps: run,
+      });
+    }
+    run = [];
+  };
+
+  for (let index = headEnd; index < tailStart; index += 1) {
+    const step = steps[index]!;
+    if (isStepPinned(step, options?.activeStepId, options?.locatedItemId)) {
+      flushRun();
+      slots.push({ type: "step", step });
+    } else {
+      run.push(step);
+    }
+  }
+  flushRun();
+
+  for (let index = tailStart; index < steps.length; index += 1) {
+    slots.push({ type: "step", step: steps[index]! });
+  }
+
+  return slots;
+}
+
 export type TurnSegment =
   | { readonly type: "item"; readonly item: Item }
   | {

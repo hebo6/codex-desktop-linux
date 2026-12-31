@@ -2412,6 +2412,10 @@ export function App({
                     setContentError(null);
                     setPreviewRequest({ dataUrl: url, name, type: "dataImage" });
                   }}
+                  onOpenTextPreview={(request) => {
+                    setContentError(null);
+                    setPreviewRequest(request);
+                  }}
                   {...(readThreadImage === undefined ? {} : { readThreadImage })}
                   {...(
                     connection.view.phase !== "ready" ||
