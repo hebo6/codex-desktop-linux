@@ -78,7 +78,7 @@ import {
   summarizeProcessBlock,
   type TurnSegment,
 } from "./activitySteps";
-import { commandActivityTitle, commandDisplayText, commandStatus, semanticAction } from "./commandDisplay";
+import { commandActivityTitle, commandDisplayText, commandStatus, commandTitleIncludesCommand } from "./commandDisplay";
 import { MarkdownFileContext } from "./MarkdownFileContext";
 import { MarkdownImage } from "./MarkdownImage";
 import { markdownToPlainText, SafeMarkdown } from "./SafeMarkdown";
@@ -3290,6 +3290,12 @@ function CommandActivity({
 }) {
   const status = commandStatus(item);
   const label = commandActivityTitle(item);
+  const hasEvents = useHasToolEvents(item.id);
+  const showCommand = !commandTitleIncludesCommand(item) && item.command.trim() !== "";
+  const paths = new Set(item.commandActions.flatMap(action =>
+    action.type === "read" && action.path && action.path !== item.cwd &&
+    !label.includes(action.path) && !item.command.includes(action.path) ? [action.path] : [],
+  ));
   const output = item.aggregatedOutput;
   const failure = useMemo(() => {
     if (status !== "failed") return "";
@@ -3300,7 +3306,7 @@ function CommandActivity({
   }, [status, output, item.exitCode]);
   return (
     <ActivityDisclosure
-      dataItemId={item.id}
+      command={item}
       icon={renderCommandStepIcon([item])}
       label={label}
       onExpand={() => onInspect?.(item.id)}
@@ -3309,34 +3315,20 @@ function CommandActivity({
         ? formatDuration(item.durationMs)
         : failure}
     >
-      <CommandDetails item={item} />
+      {showCommand || paths.size ? (
+        <dl className={styles.commandDetails}>
+          {showCommand ? <><dt>命令</dt><dd><code>{item.command}</code></dd></> : null}
+          {paths.size ? (
+            <>
+              <dt>路径</dt>
+              <dd>{[...paths].map(path => <code key={path}>{path}</code>)}</dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+      {output?.trim() ? <AnsiCommandOutput output={output} /> : null}
+      {hasEvents ? <ToolEvents itemId={item.id} /> : null}
     </ActivityDisclosure>
-  );
-}
-
-function CommandDetails({ item }: { readonly item: CommandExecutionItem }) {
-  const paths = new Set(item.commandActions.flatMap(action =>
-    action.type !== "unknown" && action.path ? [action.path] : [],
-  ));
-  const [first] = item.commandActions;
-  const titleIsCommand = first === undefined || (
-    item.commandActions.length === 1 && semanticAction(first) === null && first.command === item.command
-  );
-  return (
-    <>
-      <dl className={styles.commandDetails}>
-        {titleIsCommand ? null : <><dt>命令</dt><dd><code>{item.command}</code></dd></>}
-        <dt>工作目录</dt><dd><code>{item.cwd}</code></dd>
-        {paths.size === 0 ? null : (
-          <>
-            <dt>路径</dt>
-            <dd>{[...paths].map(path => <code key={path}>{path}</code>)}</dd>
-          </>
-        )}
-      </dl>
-      {item.aggregatedOutput?.trim() ? <AnsiCommandOutput output={item.aggregatedOutput} /> : null}
-      <ToolEvents itemId={item.id} />
-    </>
   );
 }
 
@@ -3518,7 +3510,7 @@ function FileChangeActivity({
 function ActivityDisclosure({
   ariaLabel,
   children,
-  dataItemId,
+  command,
   description,
   icon,
   initiallyExpanded = false,
@@ -3528,7 +3520,7 @@ function ActivityDisclosure({
 }: {
   readonly ariaLabel?: string;
   readonly children?: ReactNode;
-  readonly dataItemId?: string;
+  readonly command?: CommandExecutionItem;
   readonly description?: string;
   readonly icon?: ReactNode;
   readonly initiallyExpanded?: boolean;
@@ -3540,7 +3532,11 @@ function ActivityDisclosure({
   const [titleTruncated, setTitleTruncated] = useState(false);
   const titleRef = useRef<HTMLSpanElement>(null);
   const hasDetails = Children.toArray(children).length > 0;
-  const expandable = transition.targetExpanded || hasDetails || titleTruncated;
+  const multiline = typeof label === "string" && /[\r\n]/u.test(label.trim());
+  const failureDetail = command && transition.expanded
+    ? (command.exitCode == null ? "" : `退出码 ${command.exitCode}`)
+    : description;
+  const expandable = transition.targetExpanded || hasDetails || titleTruncated || multiline;
 
   const measureTitle = useCallback(() => {
     if (transition.expanded || titleRef.current === null) {
@@ -3606,10 +3602,10 @@ function ActivityDisclosure({
           <ChevronRightIcon size={13} />
         </span>
       ) : null}
-      {description && status === "failed" ? (
+      {failureDetail && status === "failed" ? (
         <>
           {" "}
-          <span className={styles.activityFailureDetail}>{description}</span>
+          <span className={styles.activityFailureDetail}>{failureDetail}</span>
         </>
       ) : null}
     </>
@@ -3619,9 +3615,7 @@ function ActivityDisclosure({
     <section
       className={styles.activityDisclosure}
       ref={transition.elementRef}
-      {...(dataItemId === undefined
-        ? {}
-        : { "data-command-item-id": dataItemId })}
+      data-command-item-id={command?.id}
       data-expanded={transition.expanded}
       data-status={status}
     >
@@ -3636,8 +3630,9 @@ function ActivityDisclosure({
           {title}
         </button>
       ) : (
-        <div className={styles.activityRowHeader}>{title}</div>
+        <div className={styles.activityRowHeader} tabIndex={command ? -1 : undefined}>{title}</div>
       )}
+      {command && <CopyButton iconOnly label="复制命令" value={command.command} />}
       {hasDetails && transition.contentMounted ? (
         <div className={styles.activityDetailSize}>
           <div className={styles.activityDetailClip}>

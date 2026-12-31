@@ -129,6 +129,7 @@ describe("BackgroundCommandPanel", () => {
       screen.getByText("pnpm test -- --runInBand · pnpm build"),
     ).toBeVisible();
     expect(screen.queryByText(command.command)).not.toBeInTheDocument();
+    expect(screen.queryByText(command.cwd, { exact: false })).not.toBeInTheDocument();
     expect(screen.getByLabelText("命令输出")).toHaveTextContent(
       "第一行输出 第二行输出 最后一行输出",
     );

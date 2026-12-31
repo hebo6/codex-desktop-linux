@@ -11,7 +11,6 @@ import type { ThreadTurn } from "../app/useServerThreads";
 import { AnsiCommandOutput } from "./AnsiCommandOutput";
 import { commandDisplayText } from "./commandDisplay";
 import { ComposerAccessoryDisclosure } from "./ComposerAccessoryPanel";
-import { overflowTitleProps } from "./overflowTitle";
 import styles from "./BackgroundCommandPanel.module.css";
 
 type ThreadItem = ThreadTurn["items"][number];
@@ -19,7 +18,6 @@ type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 
 interface RunningCommand {
   readonly command: string;
-  readonly cwd: string;
   readonly durationMs: number;
   readonly itemId: string;
   readonly locatable: boolean;
@@ -136,9 +134,7 @@ export function BackgroundCommandPanel({
               <div className={styles.commandHeader}>
                 <div className={styles.commandCopy}>
                   <code>{command.command}</code>
-                  <small {...overflowTitleProps}>
-                    {command.cwd} · {formatDuration(command.durationMs)}
-                  </small>
+                  <small>{formatDuration(command.durationMs)}</small>
                 </div>
                 <div className={styles.actions}>
                   <button
@@ -291,7 +287,6 @@ function runningCommands(
       terminal.itemId,
       terminal.processId,
       terminal.command,
-      terminal.cwd,
       terminal.observedAt,
       item,
       now,
@@ -312,7 +307,6 @@ function runningCommands(
       item.id,
       item.processId ?? null,
       item.command,
-      item.cwd,
       observedAt,
       item,
       now,
@@ -325,14 +319,12 @@ function commandPresentation(
   itemId: string,
   processId: string | null,
   command: string,
-  cwd: string,
   observedAt: number,
   item: CommandExecutionItem | undefined,
   now: number,
 ): RunningCommand {
   return {
     command: commandDisplayText(command, item?.commandActions),
-    cwd,
     durationMs: Math.max(
       0,
       (item?.durationMs ?? 0) + now - observedAt,

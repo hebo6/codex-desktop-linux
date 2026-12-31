@@ -1210,10 +1210,55 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.getByText("匹配结果")).toBeVisible());
     expect(screen.getByText("cat src/App.tsx && rg expanded src")).toBeVisible();
     expect(screen.getByText("/workspace/project/src/App.tsx")).toBeVisible();
-    expect(screen.getByText("/workspace/project")).toBeVisible();
+    expect(screen.queryByText("/workspace/project")).not.toBeInTheDocument();
     fireEvent.click(rawCommand);
     expect(rawCommand).toHaveAttribute("aria-expanded", "true");
-    await waitFor(() => expect(screen.getByText("/usr/bin/bash -lc 'pnpm test'")).toBeVisible());
+    expect(rawCommand.closest("section")?.querySelector("[data-activity-detail]")).toBeNull();
+    expect(screen.queryByText("/usr/bin/bash -lc 'pnpm test'")).not.toBeInTheDocument();
+  });
+
+  it("完整命令只在标题出现一次，无输出时仍可独立复制，出现输出后可直接展开", async () => {
+    const writeText = vi.fn(async (_value: string) => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const command: Command = {
+      type: "commandExecution", id: "raw", status: "completed",
+      command: "bash -lc 'pnpm test'", commandActions: [{ type: "unknown", command: "pnpm test" }],
+      cwd: "/unused", exitCode: 0,
+    };
+    const view = (output: string) => <ConversationView restoredThread={{
+      ...RESTORED, turns: [{ ...TURN, items: [{ ...command, aggregatedOutput: output }] }],
+    }} />;
+    const { rerender } = render(view("  "));
+    fireEvent.click(screen.getByRole("button", { name: /运行了 1 条命令/u }));
+    await waitFor(() => expect(screen.getByText("运行了 pnpm test")).toBeVisible());
+    expect(screen.queryByRole("button", { name: "运行了 pnpm test" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "复制命令" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(command.command));
+    rerender(view("全数通过"));
+    const title = screen.getByRole("button", { name: "运行了 pnpm test" });
+    fireEvent.click(title);
+    await waitFor(() => expect(screen.getByText("全数通过")).toBeVisible());
+    expect(screen.getAllByText(/pnpm test/u)).toHaveLength(1);
+    expect(screen.queryByText(command.cwd)).toBeNull();
+  });
+
+  it("多行命令可展开标题，部分解析的命令保留原始重定向", async () => {
+    const raw: Command = {
+      type: "commandExecution", id: "raw", status: "completed",
+      command: "pwd\nls", commandActions: [], cwd: "/unused",
+    };
+    const redirected: Command = {
+      ...raw, id: "redirect", command: "ls > files.txt",
+      commandActions: [{ type: "unknown", command: "ls" }],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [{ ...TURN, items: [raw, redirected] }] }} />);
+    fireEvent.click(screen.getByRole("button", { name: /运行了 2 条命令/u }));
+    const multiline = await screen.findByRole("button", { name: /运行了 pwd\s+ls/u });
+    fireEvent.click(multiline);
+    expect(multiline).toHaveAttribute("aria-expanded", "true");
+    expect(multiline.closest("section")?.querySelector("[data-activity-detail]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "运行了 ls" }));
+    await waitFor(() => expect(screen.getByText("ls > files.txt")).toBeVisible());
   });
 
   it("将连续查看和搜索分别聚合，展开到单条才挂载命令与输出，异常独立呈现", async () => {
@@ -1257,6 +1302,10 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.getByText("读取 readme · 失败")).toBeVisible());
     expect(screen.queryByText("正在思考")).not.toBeInTheDocument();
     expect(screen.getByText("退出码 2 · 未找到文件")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /读取 readme · 失败/u }));
+    await waitFor(() => expect(screen.getByText("退出码 2")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("未找到文件")).toBeVisible());
+    expect(screen.queryByText("退出码 2 · 未找到文件")).toBeNull();
     expect(screen.getByText("读取 readme · 已取消")).toBeVisible();
     expect(screen.getByText("读取了 readme")).toBeVisible();
     expect(screen.getByText("搜索了 2 次")).toBeVisible();
@@ -1272,7 +1321,7 @@ describe("ConversationView", () => {
     fireEvent.click(child);
     await waitFor(() => expect(screen.getByText("文件内容")).toBeVisible());
     expect(screen.getByText("ls src")).toBeVisible();
-    expect(screen.getByText("/workspace")).toBeVisible();
+    expect(screen.queryByText("/workspace")).not.toBeInTheDocument();
   });
 
   it("后续回合的终端输入只在对应命令详情内出现，不按进程号或跨会话关联", async () => {

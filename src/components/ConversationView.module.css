@@ -1089,6 +1089,35 @@ button.activityRowHeader:is([aria-expanded="true"], :hover, :focus-visible) .act
   display: block;
 }
 
+.activityDisclosure[data-command-item-id] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.activityDisclosure > .activityDetailSize {
+  grid-column: 1 / -1;
+}
+
+.activityDisclosure > .messageActionButton {
+  align-self: start;
+  opacity: 0;
+}
+
+.activityDisclosure > .messageActionButton svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 过程块动画会裁切上下边缘，首行和末行的提示都向内侧展开 */
+.activityDisclosure > .messageActionButton .messageActionTooltip {
+  inset: 50% calc(100% + 4px) auto auto;
+  transform: translateY(-50%);
+}
+
+.activityDisclosure:is(:hover, :focus-within) > .messageActionButton {
+  opacity: 1;
+}
+
 .commandDetails {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1435,6 +1464,7 @@ button.fileChangeRow:hover {
   }
 
   .userActions,
+  .activityDisclosure > .messageActionButton,
   .agentActions .messageActionButton {
     opacity: 1;
   }

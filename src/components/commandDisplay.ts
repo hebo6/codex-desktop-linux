@@ -30,6 +30,21 @@ export function semanticAction(action: Action) {
   return { ...action, path: action.path };
 }
 
+// 只把完整的 Shell 包装视作等价，部分解析的管道、重定向等仍要保留原命令
+export function commandTitleIncludesCommand(item: CommandActivity): boolean {
+  const [first] = item.commandActions;
+  if (!first) return true;
+  if (item.commandActions.length !== 1 || semanticAction(first)) return false;
+
+  const command = item.command.trim();
+  const parsed = first.command.trim();
+  if (command === parsed) return true;
+  const body = command.match(/^(?:\S+\/)?(?:ba|z)?sh\s+-l?c\s+(.+)$/su)?.[1];
+  return body === parsed || body === '"' + parsed + '"' ||
+    body === "'" + parsed.replaceAll("'", "'\\''") + "'" ||
+    body === "'" + parsed.replaceAll("'", "'\"'\"'") + "'";
+}
+
 export function commandActivityTitle(item: CommandActivity): string {
   const status = commandStatus(item);
   const phrase = (verb: string, target: string) => {
