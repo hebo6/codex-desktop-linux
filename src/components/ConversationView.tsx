@@ -95,6 +95,7 @@ import {
   restoreReadingAnchor,
   type ConversationReadingStateStore,
 } from "./conversationReadingState";
+import { useRegisterConversationPageScroll } from "./ConversationWorkspace";
 import { ChevronRightIcon, TerminalIcon } from "./SidebarIcons";
 import { StructuredPayloadCard } from "./StructuredPayloadCard";
 import { WorkflowCodeCard } from "./WorkflowCodeCard";
@@ -195,6 +196,8 @@ const TICKER_TRANSITION_MS = 180;
 const FIRST_TURN_ROW_PADDING = 24;
 const BOTTOM_THRESHOLD = 1;
 const HISTORY_LOAD_THRESHOLD = 96;
+const PAGE_SCROLL_STEP_RATIO = 0.875;
+const PAGE_SCROLL_COALESCE_MS = 450;
 const RUNNING_TURN_RESERVE_RATIO = 2 / 3;
 
 const ActivityTransitionContext = createContext<{
@@ -406,6 +409,11 @@ export function ConversationView({
   const { capture: captureActivity, animate: animateToggle, cancel: cancelAnchor } =
     useActivityAnchor(conversationViewportHeight);
   const userScrollTopRef = useRef<number | null>(null);
+  const pendingPageScrollRef = useRef<{
+    readonly direction: -1 | 1;
+    readonly expiresAt: number;
+    readonly targetTop: number;
+  } | null>(null);
   const userActivityCollapsesRef = useRef(new Map<HTMLElement, {
     readonly cancel: () => void;
     readonly finish: () => void;
@@ -589,6 +597,7 @@ export function ConversationView({
 
   const scrollToBottom = useCallback((scroller: HTMLDivElement) => {
     cancelAnchor();
+    pendingPageScrollRef.current = null;
     userScrollTopRef.current = null;
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
@@ -603,6 +612,7 @@ export function ConversationView({
 
   const pauseForDetails = useCallback(() => {
     cancelAnchor();
+    pendingPageScrollRef.current = null;
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
     userScrollTopRef.current = null;
@@ -1224,6 +1234,7 @@ export function ConversationView({
     }
     pendingQuestionPositionRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
+    pendingPageScrollRef.current = null;
     setRunningTurnFloor(null);
     userScrollTopRef.current = null;
     cancelAnchor();
@@ -1430,14 +1441,87 @@ export function ConversationView({
     const top = questionTop(question);
     if (scroller === null || top === null) return;
     cancelAnchor();
+    pendingPageScrollRef.current = null;
     userScrollTopRef.current = null;
     pendingFinalAnswerQuestionPositionRef.current = null;
     scroller.scrollTop = top;
     updateBottomState(scroller, "user");
   }, [cancelAnchor, questionTop, updateBottomState]);
 
+  const pageScroll = useCallback((
+    direction: -1 | 1,
+    { repeat }: { readonly repeat: boolean },
+  ) => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) {
+      return false;
+    }
+    const maximumScrollTop = Math.max(
+      0,
+      scroller.scrollHeight - scroller.clientHeight,
+    );
+    handleUserScrollIntent(scroller, direction);
+    const viewportHeight = conversationViewportHeight(scroller);
+    const step = Math.max(1, Math.round(viewportHeight * PAGE_SCROLL_STEP_RATIO));
+    const pending = pendingPageScrollRef.current;
+    const now = performance.now();
+    const baseTop =
+      pending !== null &&
+      pending.direction === direction &&
+      now < pending.expiresAt &&
+      Math.abs(scroller.scrollTop - pending.targetTop) > BOTTOM_THRESHOLD
+        ? pending.targetTop
+        : scroller.scrollTop;
+    const nextTop = Math.max(
+      0,
+      Math.min(maximumScrollTop, baseTop + direction * step),
+    );
+    if (Math.abs(nextTop - scroller.scrollTop) <= BOTTOM_THRESHOLD) {
+      pendingPageScrollRef.current = null;
+      if (direction > 0) {
+        updateBottomState(scroller, "user");
+      } else if (
+        maximumScrollTop > BOTTOM_THRESHOLD &&
+        scroller.scrollTop <= HISTORY_LOAD_THRESHOLD &&
+        olderTurnsError === null
+      ) {
+        requestOlderTurns();
+      }
+      return true;
+    }
+    if (!repeat && !isReducedMotion() && typeof scroller.scrollTo === "function") {
+      pendingPageScrollRef.current = {
+        direction,
+        expiresAt: now + PAGE_SCROLL_COALESCE_MS,
+        targetTop: nextTop,
+      };
+      scroller.scrollTo({ top: nextTop, behavior: "smooth" });
+    } else {
+      pendingPageScrollRef.current = null;
+      scroller.scrollTop = nextTop;
+      const atBottom = updateBottomState(scroller, "user");
+      if (atBottom) {
+        userScrollTopRef.current = null;
+      } else if (
+        scroller.scrollTop <= HISTORY_LOAD_THRESHOLD &&
+        olderTurnsError === null
+      ) {
+        requestOlderTurns();
+      }
+    }
+    return true;
+  }, [handleUserScrollIntent, olderTurnsError, requestOlderTurns, updateBottomState]);
+
+  useRegisterConversationPageScroll(pageScroll);
+
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const scroller = event.currentTarget;
+    if (
+      pendingPageScrollRef.current !== null &&
+      Math.abs(scroller.scrollTop - pendingPageScrollRef.current.targetTop) <= BOTTOM_THRESHOLD
+    ) {
+      pendingPageScrollRef.current = null;
+    }
     const previousTop = userScrollTopRef.current;
     // 原生滚动锚定已关闭；布局夹紧只会向上修正，不能当作用户向下触底
     const userScrolledDown = previousTop !== null && scroller.scrollTop > previousTop;
@@ -1465,6 +1549,7 @@ export function ConversationView({
     if (event.deltaY === 0) {
       return;
     }
+    pendingPageScrollRef.current = null;
     handleUserScrollIntent(
       event.currentTarget,
       event.deltaY < 0 ? -1 : 1,
@@ -1502,6 +1587,7 @@ export function ConversationView({
           ? 1
           : null;
     if (direction !== null) {
+      pendingPageScrollRef.current = null;
       handleUserScrollIntent(event.currentTarget, direction);
     }
   };
@@ -1521,12 +1607,14 @@ export function ConversationView({
       event.clientX >= rect.right - scrollbarWidth;
     if (scrollbarDragRef.current) {
       cancelAnchor();
+      pendingPageScrollRef.current = null;
       pendingFinalAnswerQuestionPositionRef.current = null;
       userScrollTopRef.current = scroller.scrollTop;
     }
   };
 
   const handleTouchStart = (event: ReactTouchEvent<HTMLDivElement>) => {
+    pendingPageScrollRef.current = null;
     const touch = event.touches.item(0);
     touchPositionRef.current = touch === null
       ? null
@@ -4265,8 +4353,11 @@ function historyQuestionItems(rows: readonly ConversationRow[]): readonly Histor
 
 // 底部内边距仅用于圆角外的绘制，不计入完整可读的消息视口
 function conversationViewportHeight(scroller: HTMLElement): number {
-  return scroller.clientHeight
-    - Number.parseFloat(getComputedStyle(scroller).paddingBottom);
+  const paddingBottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom);
+  return Math.max(
+    0,
+    scroller.clientHeight - (Number.isFinite(paddingBottom) ? paddingBottom : 0),
+  );
 }
 
 function conversationViewportBottom(scroller: HTMLElement): number {

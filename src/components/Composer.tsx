@@ -1576,7 +1576,7 @@ export function Composer({
               if (
                 !event.nativeEvent.isComposing
                 && composerHistoryKeyboardAction(event) === null
-                && !["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)
+                && !["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape", "PageUp", "PageDown"].includes(event.key)
               ) {
                 updateTrigger(text, event.currentTarget.selectionStart);
               }

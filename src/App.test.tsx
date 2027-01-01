@@ -461,9 +461,11 @@ function renderSidebarThreadScenario(
 
 async function openSidebarComposer(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
-  // 新任务页也有输入框，需等目标会话恢复后再输入草稿
+  // 新任务页也有输入框，需等目标会话恢复且草稿加载完成后再输入
   await screen.findByRole("region", { name: "会话消息" });
-  return screen.getByRole("textbox", { name: "任务输入" });
+  const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
+  await waitFor(() => expect(composer).toBeEnabled());
+  return composer;
 }
 
 describe("App", () => {
@@ -920,9 +922,8 @@ describe("App", () => {
   it("专注模式保留对话与草稿，临时输入可以收起并在成功发送后自动收起", async () => {
     const user = userEvent.setup();
     const { requests } = renderSidebarThreadScenario();
-    await user.click(await screen.findByRole("button", { name: /^侧边栏目标，/u }));
-    const messages = await screen.findByRole("region", { name: "会话消息" });
-    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
+    const composer = await openSidebarComposer(user);
+    const messages = screen.getByRole("region", { name: "会话消息" });
     await user.type(composer, "保留阅读时的草稿");
     composer.setSelectionRange(2, 5, "backward");
     await user.keyboard("{Control>}{Shift>}f{/Shift}{/Control}");
@@ -1120,6 +1121,80 @@ describe("App", () => {
     const settings = screen.getByRole("button", { name: "打开设置" });
     settings.focus();
     fireEvent.keyDown(settings, { key: "l", ctrlKey: true });
+    expect(composer).toHaveFocus();
+  });
+
+  it("聚焦输入框时按 PageUp/PageDown 可翻页消息区并保持焦点与选区，浮层/修饰键/空白会话时不误拦截", async () => {
+    const user = userEvent.setup();
+    renderSidebarThreadScenario();
+    const blankComposer = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
+    blankComposer.focus();
+    expect(fireEvent.keyDown(blankComposer, { key: "PageUp" })).toBe(true);
+
+    fireEvent.click(await screen.findByRole("button", { name: /侧边栏目标，线程空闲/u }));
+    const messages = await screen.findByRole("region", { name: "会话消息" });
+    messages.style.paddingBottom = "0px";
+    Object.defineProperties(messages, {
+      clientHeight: { configurable: true, value: 400 },
+      scrollHeight: { configurable: true, value: 1_200 },
+    });
+    messages.scrollTop = 800;
+    fireEvent.scroll(messages);
+
+    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "任务输入" });
+    await waitFor(() => expect(composer).toBeEnabled());
+    await user.type(composer, "保留输入框草稿与选区");
+    composer.setSelectionRange(2, 6, "backward");
+
+    // 正常翻页并保持输入框焦点与选区
+    expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(false);
+    expect(messages.scrollTop).toBe(450);
+    expect(composer).toHaveFocus();
+    expect([composer.selectionStart, composer.selectionEnd, composer.selectionDirection])
+      .toEqual([2, 6, "backward"]);
+
+    // 修饰键、输入法合成及已处理事件不拦截翻页
+    for (const modifiers of [
+      { isComposing: true }, { shiftKey: true },
+      { altKey: true }, { metaKey: true },
+    ]) {
+      expect(fireEvent.keyDown(composer, { key: "PageUp", ...modifiers })).toBe(true);
+      expect(messages.scrollTop).toBe(450);
+    }
+    // Ctrl+PageUp 留给全局标签切换，不触发消息区翻页
+    expect(fireEvent.keyDown(composer, { key: "PageUp", ctrlKey: true })).toBe(false);
+    expect(messages.scrollTop).toBe(450);
+    const handledEvent = new KeyboardEvent("keydown", {
+      key: "PageDown", bubbles: true, cancelable: true,
+    });
+    handledEvent.preventDefault();
+    fireEvent(composer, handledEvent);
+    expect(messages.scrollTop).toBe(450);
+
+    // 向下翻回底部
+    expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
+    expect(messages.scrollTop).toBe(800);
+
+    // 输入建议浮层打开时不拦截翻页，按 Esc 关闭建议后再按 PageUp 不重新打开建议
+    await user.clear(composer);
+    await user.type(composer, "/");
+    expect(await screen.findByRole("listbox", { name: "输入建议" })).toBeVisible();
+    expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(true);
+    expect(messages.scrollTop).toBe(800);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox", { name: "输入建议" })).not.toBeInTheDocument();
+    expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(false);
+    fireEvent.keyUp(composer, { key: "PageUp" });
+    expect(messages.scrollTop).toBe(450);
+    expect(screen.queryByRole("listbox", { name: "输入建议" })).not.toBeInTheDocument();
+
+    // 专注模式展开临时输入框时仍支持 PageUp/PageDown 翻页
+    await user.clear(composer);
+    await user.keyboard("{Control>}{Shift>}f{/Shift}{/Control}");
+    await user.keyboard("{Control>}l{/Control}");
+    expect(composer).toHaveFocus();
+    expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
+    expect(messages.scrollTop).toBe(800);
     expect(composer).toHaveFocus();
   });
 

@@ -5817,4 +5817,149 @@ describe("ConversationView", () => {
       }),
     );
   });
+
+  it("输入框聚焦时按 PageUp/PageDown 平滑翻页、连续快按累加目标，长按与减弱动效即时滚动", () => {
+    const matchMedia = vi.fn((_query: string) => ({ matches: false }));
+    vi.stubGlobal("matchMedia", matchMedia);
+    try {
+      testingLibraryRender(
+        <ConversationWorkspace
+          composer={<textarea aria-label="任务输入" data-composer-input />}
+        >
+          <style>{`[aria-label="会话消息"] { padding-bottom: 0px; }`}</style>
+          <ConversationView restoredThread={RESTORED} />
+        </ConversationWorkspace>,
+      );
+      const scroller = screen.getByLabelText("会话消息");
+      const composer = screen.getByRole("textbox", { name: "任务输入" });
+      Object.defineProperties(scroller, {
+        clientHeight: { configurable: true, value: 400 },
+        scrollHeight: { configurable: true, value: 2_000 },
+      });
+      scroller.scrollTop = 1_600;
+      fireEvent.scroll(scroller);
+      const scrollTo = vi.fn();
+      Object.defineProperty(scroller, "scrollTo", {
+        configurable: true,
+        value: scrollTo,
+      });
+
+      composer.focus();
+      expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(false);
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 1_250, behavior: "smooth" });
+      expect(composer).toHaveFocus();
+
+      // 动画尚未到达目标位置时再次快按，目标按整页累加
+      scroller.scrollTop = 1_480;
+      fireEvent.scroll(scroller);
+      expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(false);
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: "smooth" });
+
+      // 长按重复事件直接即时滚动，避免平滑动画频繁重启动
+      scroller.scrollTop = 900;
+      fireEvent.scroll(scroller);
+      expect(fireEvent.keyDown(composer, { key: "PageUp", repeat: true })).toBe(false);
+      expect(scroller.scrollTop).toBe(550);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+
+      // 减弱动效时单次按键也使用即时滚动
+      matchMedia.mockImplementation((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+      }));
+      expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
+      expect(scroller.scrollTop).toBe(900);
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("输入框聚焦时按 PageUp 离开底部保持阅读位置、触顶加载更早历史、翻回底部恢复跟随", () => {
+    const onLoadOlderTurns = vi.fn(async () => true);
+    const activeTurn = {
+      id: "turn-composer-page-scroll",
+      items: [
+        {
+          content: [{ text: "长对话问题", type: "text" as const }],
+          id: "user-composer-page-scroll",
+          type: "userMessage" as const,
+        },
+        {
+          id: "answer-composer-page-scroll",
+          text: "正在回答",
+          type: "agentMessage" as const,
+        },
+      ],
+      itemsView: "full" as const,
+      status: "inProgress" as const,
+    } satisfies ThreadTurn;
+    const activeThread = {
+      ...RESTORED,
+      turns: [activeTurn],
+    } satisfies RestoredThread;
+    const { rerender } = testingLibraryRender(
+      <ConversationWorkspace
+        composer={<textarea aria-label="任务输入" data-composer-input />}
+      >
+        <style>{`[aria-label="会话消息"] { padding-bottom: 0px; }`}</style>
+        <ConversationView
+          hasOlderTurns
+          onLoadOlderTurns={onLoadOlderTurns}
+          restoredThread={activeThread}
+        />
+      </ConversationWorkspace>,
+    );
+    const scroller = screen.getByLabelText("会话消息");
+    const composer = screen.getByRole("textbox", { name: "任务输入" });
+    let scrollHeight = 1_100;
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 400 },
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+    });
+    scroller.scrollTop = 700;
+    fireEvent.scroll(scroller);
+    composer.focus();
+
+    // 向上翻页脱离底部跟随
+    expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(false);
+    expect(scroller.scrollTop).toBe(350);
+    expect(screen.getByRole("button", { name: "回到底部" })).toBeVisible();
+
+    // 流式内容增长时保持阅读位置，不跳回底部
+    scrollHeight = 1_400;
+    rerender(
+      <ConversationWorkspace
+        composer={<textarea aria-label="任务输入" data-composer-input />}
+      >
+        <style>{`[aria-label="会话消息"] { padding-bottom: 0px; }`}</style>
+        <ConversationView
+          hasOlderTurns
+          onLoadOlderTurns={onLoadOlderTurns}
+          restoredThread={{
+            ...activeThread,
+            turns: [{
+              ...activeTurn,
+              items: activeTurn.items.map((item) =>
+                item.id === "answer-composer-page-scroll"
+                  ? { ...item, text: "正在回答，内容继续增长" }
+                  : item),
+            }],
+          }}
+        />
+      </ConversationWorkspace>,
+    );
+    expect(scroller.scrollTop).toBe(350);
+
+    // 再次向上翻到顶部附近触发加载更早历史
+    expect(fireEvent.keyDown(composer, { key: "PageUp" })).toBe(false);
+    expect(scroller.scrollTop).toBe(0);
+    expect(onLoadOlderTurns).toHaveBeenCalledTimes(1);
+
+    // 向下翻回底部后隐藏回到底部按钮并恢复跟随
+    expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
+    expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
+    expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
+    expect(scroller.scrollTop).toBe(1_000);
+    expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
+  });
 });
