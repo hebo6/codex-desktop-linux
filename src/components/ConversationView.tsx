@@ -24,6 +24,7 @@ import {
 } from "react";
 
 import { isAsyncQuestionMessage } from "../app/asyncQuestions";
+import type { ServerClock } from "../app/serverClock";
 import { AsyncQuestionMessage } from "./AsyncQuestionMessage";
 import {
   decodeImageGenerationResult,
@@ -66,7 +67,6 @@ import { AnsiCommandOutput } from "./AnsiCommandOutput";
 import { AutomationContext } from "./AutomationCard";
 import {
   activitySteps,
-  blockItemDurationMs,
   commandGroupTitle,
   commandStepIconKind,
   fileChangeStats,
@@ -84,6 +84,16 @@ import {
   type Step,
   type TurnSegment,
 } from "./activitySteps";
+import {
+  formatBlockDuration,
+  formatStepDuration,
+  isProcessBlockWaitingForUser,
+  resolveCommandGroupDurationMs,
+  resolveItemDurationMs,
+  resolveProcessBlockDurationMs,
+  resolveStepDurationMs,
+  resolveTurnWorkDurationMs,
+} from "./workflowTiming";
 import { commandActivityTitle, commandDisplayText, commandStatus, commandTitleIncludesCommand } from "./commandDisplay";
 import type { TextPreviewRequest } from "./FilePreviewDialog";
 import { MarkdownFileContext } from "./MarkdownFileContext";
@@ -353,12 +363,22 @@ type ConversationRow =
   | { readonly key: "empty"; readonly type: "empty" }
   | {
       readonly key: string;
+      readonly type: "turnWorkSummary";
+      readonly turnId: string;
+      readonly status: ThreadTurn["status"];
+      readonly durationText: string;
+    }
+  | {
+      readonly key: string;
       readonly type: "segment";
       readonly firstInTurn: boolean;
+      readonly hasFinalAnswer: boolean;
       readonly hostsTurnDetails: boolean;
+      readonly isFirstProcessBlockInTurn: boolean;
       readonly isLastSegmentInTurn: boolean;
       readonly isLatestTurn: boolean;
-      readonly processBlockCountInTurn: number;
+      readonly isOnlyProcessBlockInTurn: boolean;
+      readonly nextDirectItem: WorkflowItem | null;
       readonly approvals: ApprovalIndex;
       readonly segment: TurnSegment;
       readonly turn: ThreadTurn;
@@ -1728,9 +1748,9 @@ export function ConversationView({
                   data-row-index={rowIndex}
                   data-row-key={row.key}
                   data-row-type={row.type}
-                  data-status={row.type === "segment" ? row.turn.status : undefined}
+                  data-status={row.type === "segment" ? row.turn.status : row.type === "turnWorkSummary" ? row.status : undefined}
                   data-question-index={questionIndexByRow.get(rowIndex)}
-                  data-turn-id={row.type === "segment" ? row.turn.id : undefined}
+                  data-turn-id={row.type === "segment" ? row.turn.id : row.type === "turnWorkSummary" ? row.turnId : undefined}
                   data-reading-item-id={row.type !== "segment"
                     ? undefined
                     : row.segment.type === "item"
@@ -1744,6 +1764,7 @@ export function ConversationView({
                     {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
                     actionError={actionError}
                     blobUrlFactory={blobUrlFactory}
+                    clock={workflow?.clock ?? null}
                     commandLocationRequest={commandLocationRequest}
                     {...(onLoadTurnItemPage === undefined
                       ? {}
@@ -1857,6 +1878,7 @@ const ConversationRowView = memo(function ConversationRowView({
   asyncQuestionReplyDisabled,
   actionError,
   blobUrlFactory,
+  clock,
   commandLocationRequest,
   onBatchToggleTurn,
   onLoadTurnItemPage,
@@ -1877,6 +1899,7 @@ const ConversationRowView = memo(function ConversationRowView({
   readonly asyncQuestionReplyDisabled: boolean;
   readonly actionError: string | null;
   readonly blobUrlFactory: BlobUrlFactory;
+  readonly clock: ServerClock | null;
   readonly commandLocationRequest: ItemLocationRequest | null;
   readonly onBatchToggleTurn: (turnId: string, expanded: boolean) => void;
   readonly onLoadTurnItemPage?: (turnId: string) => Promise<boolean>;
@@ -1898,6 +1921,9 @@ const ConversationRowView = memo(function ConversationRowView({
   }
   if (row.type === "empty") {
     return <div className={styles.empty}>这个会话还没有回合</div>;
+  }
+  if (row.type === "turnWorkSummary") {
+    return <TurnWorkSummary durationText={row.durationText} status={row.status} />;
   }
   const content = row.segment.type === "item" ? (
     <ItemView
@@ -1933,11 +1959,16 @@ const ConversationRowView = memo(function ConversationRowView({
     />
   ) : (
     <ProcessBlock
+      approvals={row.approvals}
       blobUrlFactory={blobUrlFactory}
+      clock={clock}
       commandLocationRequest={commandLocationRequest}
+      hasFinalAnswer={row.hasFinalAnswer}
+      isFirstProcessBlockInTurn={row.isFirstProcessBlockInTurn}
+      isOnlyProcessBlockInTurn={row.isOnlyProcessBlockInTurn}
       items={row.segment.items}
+      nextDirectItem={row.nextDirectItem}
       onBatchToggleTurn={onBatchToggleTurn}
-      processBlockCountInTurn={row.processBlockCountInTurn}
       threadId={threadId}
       turn={row.turn}
       turnBatchToggle={turnBatchToggle}
@@ -2134,6 +2165,7 @@ function ItemView({
     case "hookPrompt":
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={<HookStepIcon />}
           label="Hook 提示"
           status="notice"
@@ -2146,6 +2178,7 @@ function ItemView({
     case "functionCallOutput":
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={<ToolStepIcon />}
           label={`工具结果 · ${item.name}`}
           status="completed"
@@ -2228,6 +2261,7 @@ function ItemView({
     case "plan":
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={<PlanStepIcon />}
           label="计划"
           status="notice"
@@ -2269,11 +2303,11 @@ function ItemView({
     case "mcpToolCall":
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={item.status === "failed" ? <AlertStepIcon /> : <ToolStepIcon />}
           label={toolActivityLabel(
             `MCP · ${item.server} / ${item.tool}`,
             item.status,
-            item.durationMs,
           )}
           status={item.status}
         >
@@ -2296,11 +2330,11 @@ function ItemView({
     case "dynamicToolCall":
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={item.status === "failed" ? <AlertStepIcon /> : <ToolStepIcon />}
           label={toolActivityLabel(
             `工具 · ${item.namespace ?? "client"} / ${item.tool}`,
             item.status,
-            item.durationMs,
           )}
           status={item.status}
         >
@@ -2318,6 +2352,7 @@ function ItemView({
     case "collabAgentToolCall":
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={item.status === "failed" ? <AlertStepIcon /> : <CollabStepIcon />}
           label={toolActivityLabel(`协作代理 · ${item.tool}`, item.status)}
           status={item.status}
@@ -2333,6 +2368,7 @@ function ItemView({
     case "subAgentActivity":
       return (
         <ActivityLine
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={<CollabStepIcon />}
           label={`子代理 · ${item.kind} · ${item.agentPath}`}
           status="notice"
@@ -2341,6 +2377,7 @@ function ItemView({
     case "webSearch":
       return (
         <ActivityLine
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={<GlobeStepIcon />}
           label={`网页搜索 · ${item.query}`}
           status="notice"
@@ -2368,6 +2405,7 @@ function ItemView({
         : null;
       return (
         <ActivityDisclosure
+          duration={formatStepDuration(resolveItemDurationMs(item))}
           icon={item.status === "failed" ? <AlertStepIcon /> : <ImageStepIcon />}
           label={toolActivityLabel("图片生成", item.status)}
           status={item.status}
@@ -3136,35 +3174,69 @@ function renderCommandStepIcon(commands: readonly CommandExecutionItem[]): React
   }
 }
 
+function TurnWorkSummary({
+  durationText,
+  status,
+}: {
+  readonly durationText: string;
+  readonly status: ThreadTurn["status"];
+}) {
+  const label = status === "interrupted"
+    ? `已停止 · 已工作 ${durationText}`
+    : status === "failed"
+      ? `工作失败 · ${durationText}`
+      : `本轮工作 · ${durationText}`;
+  return (
+    <div
+      className={styles.turnWorkSummary}
+      data-status={status}
+      data-turn-work-summary
+      role="note"
+    >
+      <span>{label}</span>
+    </div>
+  );
+}
+
 function ProcessBlock({
+  approvals,
   blobUrlFactory,
+  clock,
   commandLocationRequest,
   detailsPage,
+  hasFinalAnswer,
+  isFirstProcessBlockInTurn,
+  isOnlyProcessBlockInTurn,
   items,
+  nextDirectItem,
   onBatchToggleTurn,
   onLoadDetails,
   onOpenDiff,
   onOpenImage,
   onOpenLink,
   onOpenTextPreview,
-  processBlockCountInTurn,
   readThreadImage,
   threadId,
   turn,
   turnBatchToggle,
   workRunning,
 }: {
+  readonly approvals: ApprovalIndex;
   readonly blobUrlFactory: BlobUrlFactory;
+  readonly clock: ServerClock | null;
   readonly commandLocationRequest: ItemLocationRequest | null;
   readonly detailsPage?: TurnItemPageState;
+  readonly hasFinalAnswer: boolean;
+  readonly isFirstProcessBlockInTurn: boolean;
+  readonly isOnlyProcessBlockInTurn: boolean;
   readonly items: readonly WorkflowItem[];
+  readonly nextDirectItem: WorkflowItem | null;
   readonly onBatchToggleTurn: (turnId: string, expanded: boolean) => void;
   readonly onLoadDetails?: () => Promise<boolean>;
   readonly onOpenDiff?: (path: string, diff: string) => void;
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
-  readonly processBlockCountInTurn: number;
   readonly readThreadImage?: ThreadImageReader;
   readonly threadId: string;
   readonly turn: ThreadTurn;
@@ -3201,28 +3273,33 @@ function ProcessBlock({
   const expandAfterLoad = useRef(false);
   const lastAppliedBatchSeqRef = useRef(0);
   const activeClock = workRunning || runningCommandCount > 0;
-  const turnDuration = useTurnDuration(turn, activeClock);
-  const itemDuration = useMemo(() => blockItemDurationMs(items), [items]);
-  const [blockStartedAt] = useState(() => Date.now());
-  const [blockClockNow, setBlockClockNow] = useState(() => Date.now());
-  const useBlockLocalClock = processBlockCountInTurn > 1 && activeClock && itemDuration === null;
+  const waitingForUser = useMemo(
+    () => isProcessBlockWaitingForUser(items, approvals),
+    [approvals, items],
+  );
+  const ticking = activeClock && !waitingForUser;
+  const [, setClockTick] = useState(0);
 
   useEffect(() => {
-    if (!useBlockLocalClock) {
+    if (!ticking) {
       return;
     }
-    setBlockClockNow(Date.now());
-    const timer = window.setInterval(() => setBlockClockNow(Date.now()), 1_000);
+    const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 1_000);
     return () => window.clearInterval(timer);
-  }, [useBlockLocalClock]);
+  }, [ticking]);
 
-  const durationMs = processBlockCountInTurn <= 1
-    ? turnDuration
-    : itemDuration !== null
-      ? itemDuration
-      : useBlockLocalClock
-        ? Math.max(0, blockClockNow - blockStartedAt)
-        : null;
+  const nowServerMs = activeClock ? (clock ? clock.now() : Date.now()) : 0;
+  const durationMs = resolveProcessBlockDurationMs({
+    approvals,
+    hasFinalAnswer,
+    isFirstProcessBlockInTurn,
+    isOnlyProcessBlockInTurn,
+    isRunning: activeClock,
+    items,
+    nextDirectItem,
+    nowServerMs,
+    turn,
+  });
 
   // 用户正在阅读或曾定位过的命令保持独立，避免下一条命令完成后把详情收进新分组
   const [standaloneCommands, setStandaloneCommands] = useState<ReadonlySet<string>>(() => new Set());
@@ -3286,6 +3363,7 @@ function ProcessBlock({
           />
         ) : (
           <ActivityDisclosure
+            duration={formatStepDuration(resolveCommandGroupDurationMs(step.commands))}
             icon={renderCommandStepIcon(step.commands)}
             label={commandGroupTitle(step.commands)}
             status="completed"
@@ -3324,10 +3402,11 @@ function ProcessBlock({
   const summary = useMemo(() => summarizeProcessBlock({
     deferredPlaceholder: canLoadDetails && !detailsHydrated,
     durationMs,
+    isWaitingForUser: waitingForUser,
     items,
     status: groupStatus,
     workRunning,
-  }), [canLoadDetails, detailsHydrated, durationMs, groupStatus, items, workRunning]);
+  }), [canLoadDetails, detailsHydrated, durationMs, groupStatus, items, waitingForUser, workRunning]);
 
   useLayoutEffect(() => {
     // 自动化卡片也会按需读取回合详情，仅用户主动展开才能打开处理过程
@@ -3387,6 +3466,7 @@ function ProcessBlock({
       data-expanded={transition.expanded}
       data-has-error={summary.hasError || undefined}
       data-status={summary.isRunning ? "inProgress" : summary.hasError ? "failed" : groupStatus}
+      data-waiting={summary.isWaitingForUser || undefined}
       ref={transition.elementRef}
     >
       <button
@@ -3395,6 +3475,7 @@ function ProcessBlock({
         className={styles.processHeader}
         data-activity-group-header
         data-running={summary.isRunning || undefined}
+        data-waiting={summary.isWaitingForUser || undefined}
         disabled={initialDetailsLoading}
         onClick={toggle}
         ref={headerRef}
@@ -3405,7 +3486,10 @@ function ProcessBlock({
             <AlertStepIcon size={14} />
           </span>
         ) : null}
-        <ProcessTickerText shimmer={summary.isRunning} text={summary.label} />
+        <ProcessTickerText
+          shimmer={summary.isRunning && !summary.isWaitingForUser}
+          text={summary.label}
+        />
         {summary.additions > 0 || summary.deletions > 0 ? (
           <>
             {" "}
@@ -3583,8 +3667,10 @@ function ImageActivity({
   readonly onOpenLink: ConversationViewProps["onOpenLink"];
 }) {
   const { client, cwd } = useContext(MarkdownFileContext);
+  const duration = formatStepDuration(resolveStepDurationMs({ type: "images", images }));
   return (
     <ActivityDisclosure
+      duration={duration}
       icon={<ImageStepIcon />}
       initiallyExpanded
       label={`查看了 ${images.length} 张图片`}
@@ -3651,16 +3737,16 @@ function CommandActivity({
     return [item.exitCode == null ? null : `退出码 ${item.exitCode}`, firstLine]
       .filter(Boolean).join(" · ");
   }, [status, output, item.exitCode]);
+  const duration = formatStepDuration(resolveItemDurationMs(item));
   return (
     <ActivityDisclosure
       command={item}
+      description={failure}
+      duration={duration}
       icon={renderCommandStepIcon([item])}
       label={label}
       onExpand={() => onInspect?.(item.id)}
       status={status}
-      description={status === "inProgress" && typeof item.durationMs === "number"
-        ? formatDuration(item.durationMs)
-        : failure}
     >
       {({ titleTruncated }) => {
         const showCommand =
@@ -3780,9 +3866,11 @@ function ReasoningActivity({
 }) {
   const summary = reasoningParts(item.summary);
   const content = reasoningParts(item.content);
+  const duration = formatStepDuration(resolveItemDurationMs(item));
   return (
     <ActivityDisclosure
       ariaLabel={summary.length === 0 ? "思考内容" : reasoningAccessibleLabel(summary)}
+      duration={duration}
       icon={<ThinkingIcon />}
       label={summary.length === 0 ? "思考内容" : <ReasoningTitle parts={summary} />}
       status="notice"
@@ -3832,9 +3920,10 @@ function FileChangeActivity({
   readonly onOpenDiff?: (path: string, diff: string) => void;
 }) {
   const failed = item.status === "failed" || item.status === "declined";
+  const stepDuration = formatStepDuration(resolveItemDurationMs(item));
   return (
     <div className={styles.fileChanges}>
-      {item.changes.map((change) => {
+      {item.changes.map((change, index) => {
         const movedTo = change.kind.type === "update"
           ? change.kind.move_path ?? null
           : null;
@@ -3845,6 +3934,7 @@ function FileChangeActivity({
         const stats = fileChangeStats(change);
         const statsText = formatFileChangeStats(stats);
         const label = `${verb} ${path}`;
+        const rowDuration = index === 0 ? stepDuration : null;
         const content = (
           <>
             <span aria-hidden="true" className={styles.activityStepIcon}>
@@ -3854,21 +3944,28 @@ function FileChangeActivity({
               <strong>{verb}</strong>
               <code {...overflowTitleProps}>{path}</code>
             </span>
-            {stats === null ? null : (
-              <span aria-hidden="true" className={styles.fileChangeStats}>
-                {stats.kind === "add" ? (
-                  <span className={styles.fileChangeAdd}>+{stats.additions}</span>
-                ) : stats.kind === "delete" ? (
-                  <span className={styles.fileChangeRemove}>−{stats.deletions}</span>
-                ) : (
-                  <>
-                    <span className={styles.fileChangeAdd}>+{stats.additions}</span>
-                    {" "}
-                    <span className={styles.fileChangeRemove}>−{stats.deletions}</span>
-                  </>
+            {stats !== null || rowDuration !== null ? (
+              <span className={styles.fileChangeMeta}>
+                {stats === null ? null : (
+                  <span aria-hidden="true" className={styles.fileChangeStats}>
+                    {stats.kind === "add" ? (
+                      <span className={styles.fileChangeAdd}>+{stats.additions}</span>
+                    ) : stats.kind === "delete" ? (
+                      <span className={styles.fileChangeRemove}>−{stats.deletions}</span>
+                    ) : (
+                      <>
+                        <span className={styles.fileChangeAdd}>+{stats.additions}</span>
+                        {" "}
+                        <span className={styles.fileChangeRemove}>−{stats.deletions}</span>
+                      </>
+                    )}
+                  </span>
+                )}
+                {rowDuration === null ? null : (
+                  <span className={styles.activityStepDuration}>{rowDuration}</span>
                 )}
               </span>
-            )}
+            ) : null}
           </>
         );
         const key = `${change.path}:${movedTo ?? ""}:${change.kind.type}`;
@@ -3902,6 +3999,7 @@ function ActivityDisclosure({
   children,
   command,
   description,
+  duration,
   icon,
   initiallyExpanded = false,
   label,
@@ -3914,6 +4012,7 @@ function ActivityDisclosure({
     | ((info: { readonly titleTruncated: boolean }) => ReactNode);
   readonly command?: CommandExecutionItem;
   readonly description?: string;
+  readonly duration?: string | null;
   readonly icon?: ReactNode;
   readonly initiallyExpanded?: boolean;
   readonly label: ReactNode;
@@ -3990,6 +4089,8 @@ function ActivityDisclosure({
     transition.setUserOpen(nextExpanded);
   };
 
+  const showDescription = Boolean(description) && status !== "failed";
+  const showDuration = Boolean(duration);
   const title = (
     <>
       {icon === undefined ? null : (
@@ -3998,10 +4099,17 @@ function ActivityDisclosure({
       <span className={styles.activityRowTitle} data-activity-title ref={titleRef}>
         {label}
       </span>
-      {description && status !== "failed" ? (
+      {showDescription || showDuration ? (
         <>
           {" "}
-          <span className={styles.activityDescription}>{description}</span>
+          <span className={styles.activityRowMeta}>
+            {showDescription ? (
+              <span className={styles.activityDescription}>{description}</span>
+            ) : null}
+            {showDuration ? (
+              <span className={styles.activityStepDuration}>{duration}</span>
+            ) : null}
+          </span>
         </>
       ) : null}
       {expandable ? (
@@ -4054,11 +4162,13 @@ function ActivityDisclosure({
 }
 
 function ActivityLine({
+  duration,
   icon,
   label,
   onClick,
   status,
 }: {
+  readonly duration?: string | null;
   readonly icon?: ReactNode;
   readonly label: string;
   readonly onClick?: () => void;
@@ -4070,6 +4180,12 @@ function ActivityLine({
         <span aria-hidden="true" className={styles.activityStepIcon}>{icon}</span>
       )}
       <span className={styles.activityLineText} {...overflowTitleProps}>{label}</span>
+      {duration ? (
+        <>
+          {" "}
+          <span className={styles.activityStepDuration}>{duration}</span>
+        </>
+      ) : null}
     </>
   );
   if (onClick !== undefined) {
@@ -4089,30 +4205,6 @@ function ActivityLine({
       {content}
     </div>
   );
-}
-
-function useTurnDuration(turn: ThreadTurn, running: boolean): number | null {
-  const [currentTime, setCurrentTime] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!running || typeof turn.startedAt !== "number") {
-      return;
-    }
-    setCurrentTime(Date.now());
-    const timer = window.setInterval(() => setCurrentTime(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [running, turn.id, turn.startedAt]);
-
-  if (typeof turn.durationMs === "number") {
-    return Math.max(0, turn.durationMs);
-  }
-  if (typeof turn.startedAt === "number" && typeof turn.completedAt === "number") {
-    return Math.max(0, (turn.completedAt - turn.startedAt) * 1_000);
-  }
-  if (typeof turn.startedAt === "number") {
-    return Math.max(0, currentTime - turn.startedAt * 1_000);
-  }
-  return null;
 }
 
 function TimelineRecord({ label, detail }: { readonly label: string; readonly detail?: string }) {
@@ -4294,9 +4386,30 @@ function conversationRows(
       });
       firstProcessIndex = deferredActivitiesIndex;
     }
-    const processBlockCountInTurn = segments.filter(
-      (segment) => segment.type === "activities",
-    ).length;
+    const hasFinalAnswer = segments.some(
+      (segment) => segment.type === "item" && isFinalAnswer(segment.item),
+    );
+    const processBlockIndices: number[] = [];
+    segments.forEach((segment, index) => {
+      if (segment.type === "activities") {
+        processBlockIndices.push(index);
+      }
+    });
+    const processBlockCountInTurn = processBlockIndices.length;
+    const firstProcessBlockSegmentIndex = processBlockIndices[0] ?? -1;
+    const lastProcessBlockSegmentIndex = processBlockIndices.at(-1) ?? -1;
+    const turnWorkSummaryDurationText =
+      turn.status !== "inProgress" && processBlockCountInTurn >= 2
+        ? formatBlockDuration(
+            resolveTurnWorkDurationMs({
+              approvals,
+              hasFinalAnswer,
+              nowServerMs: 0,
+              segments,
+              turn,
+            }),
+          )
+        : null;
     const usedIdentities = new Set<string>();
     segments.forEach((segment, segmentIndex) => {
       // 加载历史详情可能在首个过程块前插入进度说明，保持入口和实际标题为同一个节点
@@ -4309,18 +4422,35 @@ function conversationRows(
         identity = `${baseIdentity}-${suffix++}`;
       }
       usedIdentities.add(identity);
+      const nextSegment = segments[segmentIndex + 1];
+      const nextDirectItem = nextSegment?.type === "item" ? nextSegment.item : null;
       rows.push({
         key: `${turn.id}:segment:${identity}`,
         type: "segment",
         firstInTurn: segmentIndex === 0,
+        hasFinalAnswer,
         hostsTurnDetails: hostsTurnDetails && segmentIndex === firstProcessIndex,
+        isFirstProcessBlockInTurn: segmentIndex === firstProcessBlockSegmentIndex,
         isLastSegmentInTurn: segmentIndex === segments.length - 1,
         isLatestTurn: turnIndex === turns.length - 1,
-        processBlockCountInTurn,
+        isOnlyProcessBlockInTurn: processBlockCountInTurn === 1,
+        nextDirectItem,
         approvals,
         segment,
         turn,
       });
+      if (
+        turnWorkSummaryDurationText !== null &&
+        segmentIndex === lastProcessBlockSegmentIndex
+      ) {
+        rows.push({
+          key: `${turn.id}:turn-work-summary`,
+          type: "turnWorkSummary",
+          turnId: turn.id,
+          status: turn.status,
+          durationText: turnWorkSummaryDurationText,
+        });
+      }
     });
   });
   return rows;
@@ -4466,7 +4596,6 @@ function reasoningAccessibleLabel(parts: readonly string[]): string {
 function toolActivityLabel(
   label: string,
   status: string,
-  durationMs?: number | null,
 ): string {
   const statusLabel = {
     completed: "完成",
@@ -4474,14 +4603,7 @@ function toolActivityLabel(
     failed: "失败",
     inProgress: "进行中",
   }[status];
-  const parts = [label];
-  if (statusLabel !== undefined) {
-    parts.push(statusLabel);
-  }
-  if (typeof durationMs === "number") {
-    parts.push(formatDuration(durationMs));
-  }
-  return parts.join(" · ");
+  return statusLabel === undefined ? label : `${label} · ${statusLabel}`;
 }
 
 function formatDuration(

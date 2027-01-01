@@ -4,7 +4,6 @@ import type { ThreadTurn } from "../app/useServerThreads";
 import {
   activitySteps,
   commandStepIconKind,
-  formatCompactDuration,
   groupTurnItems,
   partitionProcessSteps,
   summarizeProcessBlock,
@@ -187,7 +186,19 @@ describe("summarizeProcessBlock", () => {
       workRunning: false,
     })).toMatchObject({
       isRunning: false,
-      label: "思考了 2.4s",
+      isWaitingForUser: false,
+      label: "思考了 2s",
+      durationText: null,
+    });
+
+    expect(summarizeProcessBlock({
+      deferredPlaceholder: false,
+      durationMs: 800,
+      items: [{ id: "r1", type: "reasoning", summary: ["分析问题"] }],
+      status: "completed",
+      workRunning: false,
+    })).toMatchObject({
+      label: "已思考",
       durationText: null,
     });
 
@@ -216,7 +227,7 @@ describe("summarizeProcessBlock", () => {
       workRunning: false,
     })).toMatchObject({
       label: "读取了 3 个文件，搜索了 2 次",
-      durationText: "1.5s",
+      durationText: "1s",
     });
 
     expect(summarizeProcessBlock({
@@ -234,7 +245,7 @@ describe("summarizeProcessBlock", () => {
       workRunning: false,
     })).toMatchObject({
       label: "浏览了 2 个目录，读取了 4 个文件",
-      durationText: "1.2s",
+      durationText: "1s",
     });
 
     expect(summarizeProcessBlock({
@@ -265,7 +276,7 @@ describe("summarizeProcessBlock", () => {
       label: "更新了 2 个文件，运行了 1 条命令",
       additions: 5,
       deletions: 1,
-      durationText: "3.0s",
+      durationText: "3s",
     });
 
     expect(summarizeProcessBlock({
@@ -280,7 +291,7 @@ describe("summarizeProcessBlock", () => {
       workRunning: false,
     })).toMatchObject({
       label: "完成了 3 项操作",
-      durationText: "4.0s",
+      durationText: "4s",
     });
   });
 
@@ -305,7 +316,7 @@ describe("summarizeProcessBlock", () => {
       hasError: true,
       failedCount: 1,
       label: "运行了 1 条命令",
-      durationText: "900ms",
+      durationText: null,
     });
 
     expect(summarizeProcessBlock({
@@ -350,21 +361,12 @@ describe("summarizeProcessBlock", () => {
     })).toMatchObject({
       isRunning: false,
       label: "查看处理过程",
-      durationText: "1.5s",
+      durationText: "1s",
     });
   });
 });
 
-describe("formatCompactDuration & icons", () => {
-  it("按紧凑规则格式化耗时", () => {
-    expect(formatCompactDuration(480)).toBe("480ms");
-    expect(formatCompactDuration(2_400)).toBe("2.4s");
-    expect(formatCompactDuration(2_400, "seconds")).toBe("2s");
-    expect(formatCompactDuration(12_000)).toBe("12s");
-    expect(formatCompactDuration(60_000)).toBe("1m");
-    expect(formatCompactDuration(75_000)).toBe("1m 15s");
-  });
-
+describe("commandStepIconKind", () => {
   it("为命令步骤选择正确语义图标类别", () => {
     expect(commandStepIconKind([READ_CMD("r1", "a.ts", "src/a.ts")])).toBe("read");
     expect(commandStepIconKind([LIST_CMD("l1", "src")])).toBe("folder");
@@ -375,7 +377,7 @@ describe("formatCompactDuration & icons", () => {
 });
 
 
-it("阻塞提问优先于后台命令，非阻塞提问保留当前执行状态", () => {
+it("阻塞提问优先于后台命令并标记等待用户态，非阻塞提问保留当前执行状态", () => {
   const summary = (blocking: boolean) => summarizeProcessBlock({
     deferredPlaceholder: false,
     durationMs: null,
@@ -384,14 +386,21 @@ it("阻塞提问优先于后台命令，非阻塞提问保留当前执行状态"
     items: [
       {
         type: "workflowQuestion", state: "pending", id: "q", itemId: "q", afterId: null,
-        blocking, questions: [{ id: "mode", header: "平台", question: "要支持哪些平台？" }],
+        blocking, startedAtMs: 1_000, completedAtMs: null,
+        questions: [{ id: "mode", header: "平台", question: "要支持哪些平台？" }],
       },
       READ_CMD("c1", "a.ts", "src/a.ts", "inProgress"),
       READ_CMD("c2", "b.ts", "src/b.ts", "inProgress"),
     ],
   });
-  expect(summary(true).label).toBe("等待你回答 1 个问题");
-  expect(summary(false).label).toBe("2 个命令正在运行");
+  expect(summary(true)).toMatchObject({
+    label: "等待你回答 1 个问题",
+    isWaitingForUser: true,
+  });
+  expect(summary(false)).toMatchObject({
+    label: "2 个命令正在运行",
+    isWaitingForUser: false,
+  });
 });
 
 describe("partitionProcessSteps", () => {

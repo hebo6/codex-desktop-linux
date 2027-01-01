@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ServerClock } from "../app/serverClock";
 import { WorkflowHistory } from "./workflowHistory";
 import { projectWorkflow } from "../components/workflowSteps";
 import type { ThreadTurn } from "../app/useServerThreads";
@@ -146,4 +147,35 @@ it("只保留最近的 256 条记录，清理后仍可更新未结束的提问",
   expect(entries).toHaveLength(256);
   expect(entries[0]).toMatchObject({ steps: [{ step: "任务 5" }] });
   expect(entries.at(-1)).toMatchObject({ state: "resolved" });
+});
+
+it("为审批与提问记录同源毫秒时间戳，并在结束时保证 completedAtMs 不早于 startedAtMs", () => {
+  let mono = 1_000;
+  const clock = new ServerClock({ nowMono: () => mono, nowWall: () => 50_000 });
+  const history = new WorkflowHistory(clock);
+
+  const finishApproval = history.begin({
+    id: 20,
+    method: "item/commandExecution/requestApproval",
+    params: { ...route, itemId: "cmd", startedAtMs: 100_000, reason: "授权" },
+  })!;
+  mono += 4_500;
+  finishApproval("resolved", { decision: "accept" });
+
+  mono += 500;
+  const finishQuestion = history.begin(question)!;
+  mono += 3_000;
+  finishQuestion("resolved", { answers: { q1: { answers: ["桌面"] } } });
+
+  const entries = history.read("a").get("t")!;
+  expect(entries[0]).toMatchObject({
+    type: "workflowApproval",
+    startedAtMs: 100_000,
+    completedAtMs: 104_500,
+  });
+  expect(entries[1]).toMatchObject({
+    type: "workflowQuestion",
+    startedAtMs: 105_000,
+    completedAtMs: 108_000,
+  });
 });

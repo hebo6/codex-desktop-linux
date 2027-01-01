@@ -1798,7 +1798,7 @@ describe("ConversationView", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "思考了 1.0s" }));
+    fireEvent.click(screen.getByRole("button", { name: "已思考" }));
     await waitFor(() => expect(screen.getByText("仅有摘要")).toBeVisible());
     expect(screen.queryByRole("button", { name: "短摘要" })).not.toBeInTheDocument();
     const summaryOnly = await screen.findByRole("button", { name: "仅有摘要" });
@@ -1966,21 +1966,28 @@ describe("ConversationView", () => {
     async (ending) => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-09-25T10:00:00Z"));
+      const baseNow = Date.now();
       const answeringTurn = {
         id: "turn-resumed-work",
         items: [
           { id: "user-resumed-work", type: "userMessage", content: [{ type: "text", text: "检查项目" }] },
-          { id: "reasoning-before-answer", type: "reasoning", summary: ["检查已完成"] },
+          {
+            id: "reasoning-before-answer",
+            type: "reasoning",
+            summary: ["检查已完成"],
+            startedAtMs: baseNow - 5_000,
+            completedAtMs: baseNow,
+          },
           { id: "first-answer", type: "agentMessage", phase: "final_answer", text: "第一阶段结果" },
         ],
         itemsView: "full",
-        startedAt: Date.now() / 1_000 - 5,
+        startedAt: baseNow / 1_000 - 5,
         status: "inProgress",
       } satisfies ThreadTurn;
       const { rerender } = render(
         <ConversationView restoredThread={{ ...RESTORED, turns: [answeringTurn] }} />,
       );
-      const previousGroup = screen.getByRole("button", { name: "思考了 5.0s" });
+      const previousGroup = screen.getByRole("button", { name: "思考了 5s" });
       expect(previousGroup).toHaveAttribute("aria-expanded", "false");
 
       await act(() => vi.advanceTimersByTimeAsync(1_000));
@@ -1988,7 +1995,12 @@ describe("ConversationView", () => {
         ...answeringTurn,
         items: [
           ...answeringTurn.items,
-          { id: "reasoning-after-answer", type: "reasoning", summary: ["继续验证结果"] },
+          {
+            id: "reasoning-after-answer",
+            type: "reasoning",
+            summary: ["继续验证结果"],
+            startedAtMs: Date.now(),
+          },
         ],
       } satisfies ThreadTurn;
       rerender(
@@ -4420,9 +4432,9 @@ describe("ConversationView", () => {
     await waitFor(() => expect(screen.queryByText("正在思考")).not.toBeInTheDocument());
     const processHeader = screen.getByRole("button", { name: /正在运行 pnpm test/u });
     fireEvent.click(processHeader);
-    await waitFor(() => expect(screen.getByText("12 秒")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("12s")).toBeVisible());
     expect(screen.queryByText("处理中")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "正在运行 pnpm test 12 秒" }));
+    fireEvent.click(screen.getByRole("button", { name: "正在运行 pnpm test 12s" }));
     await waitFor(() => expect(screen.getByText("处理中")).toBeVisible());
     expect(screen.getByText("处理中")).toHaveStyle({
       color: "var(--ansi-color-2)",
@@ -4442,6 +4454,8 @@ describe("ConversationView", () => {
           command: "cat README.md",
           commandActions: [{ type: "read", name: "README.md", path: "/workspace/README.md", command: "cat README.md" }],
           cwd: "/workspace",
+          startedAtMs: 10_000,
+          completedAtMs: 20_000,
           status: "completed",
         },
         { id: "answer-interrupted", phase: "final_answer", type: "agentMessage", text: "计划已制定" },
@@ -4520,6 +4534,8 @@ describe("ConversationView", () => {
           id: "fc-s",
           type: "fileChange",
           status: "completed",
+          startedAtMs: 10_000,
+          completedAtMs: 11_000,
           changes: [
             { path: "src/app.ts", kind: { type: "update" }, diff: "--- a/src/app.ts\n+++ b/src/app.ts\n+a\n+b\n-c" },
           ],
@@ -4532,6 +4548,8 @@ describe("ConversationView", () => {
           command: "pnpm test",
           commandActions: [],
           cwd: "/workspace",
+          startedAtMs: 11_000,
+          completedAtMs: 12_400,
           aggregatedOutput: "FAIL src/app.test.ts",
         },
         { id: "ans-s", type: "agentMessage", phase: "final_answer", text: "测试存在失败" },
@@ -4547,7 +4565,7 @@ describe("ConversationView", () => {
     expect(header).toHaveTextContent("+2");
     expect(header).toHaveTextContent("−1");
     expect(header).toHaveTextContent("1 项失败");
-    expect(header).toHaveTextContent("2.4s");
+    expect(header).toHaveTextContent("2s");
     expect(header.closest("[data-activity-group]")).toHaveAttribute("data-has-error", "true");
 
     // 触发命令定位 -> 自动展开所属过程块
@@ -5961,5 +5979,253 @@ describe("ConversationView", () => {
     expect(fireEvent.keyDown(composer, { key: "PageDown" })).toBe(false);
     expect(scroller.scrollTop).toBe(1_000);
     expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
+  });
+
+  it("等待用户审批时关闭扫光并暂停秒表，审批结束后扣除等待时长", async () => {
+    vi.useFakeTimers();
+    const workflow = new WorkflowHistory();
+    const cmd: Command = {
+      id: "cmd-wait",
+      type: "commandExecution",
+      status: "inProgress",
+      command: "rm -rf build",
+      commandActions: [],
+      cwd: "/workspace",
+      startedAtMs: 100_000,
+    };
+    const runningTurn: ThreadTurn = {
+      id: "turn-wait",
+      status: "inProgress",
+      itemsView: "full",
+      items: [
+        { id: "u-wait", type: "userMessage", content: [{ type: "text", text: "清理构建" }] },
+        cmd,
+      ],
+    };
+
+    workflow.observe({
+      method: "item/started",
+      params: { threadId: RESTORED.metadata.id, turnId: "turn-wait", startedAtMs: 100_000, item: cmd },
+    });
+    const finishApproval = workflow.begin({
+      id: 99,
+      method: "item/commandExecution/requestApproval",
+      params: {
+        threadId: RESTORED.metadata.id,
+        turnId: "turn-wait",
+        itemId: "cmd-wait",
+        startedAtMs: 106_000,
+        reason: "删除目录需要确认",
+      },
+    })!;
+
+    const { rerender } = render(
+      <ConversationView
+        restoredThread={{ ...RESTORED, turns: [runningTurn] }}
+        workflow={workflow}
+      />,
+    );
+
+    const header = document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!;
+    expect(header).toHaveAttribute("data-waiting", "true");
+    expect(header).toHaveTextContent("等待你确认");
+    expect(header).toHaveTextContent("6s");
+    expect(header.innerHTML).not.toContain("processSummaryShimmer");
+
+    // 等待用户 20 秒期间，秒表始终停留在 6s
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(header).toHaveTextContent("6s");
+
+    // 用户同意并完成命令（20s 等待 + 4s 后续执行 -> 净工作 10s）
+    finishApproval("resolved", { decision: "accept" });
+    rerender(
+      <ConversationView
+        restoredThread={{
+          ...RESTORED,
+          turns: [{
+            ...runningTurn,
+            status: "completed",
+            items: [
+              runningTurn.items[0]!,
+              { ...cmd, status: "completed", completedAtMs: 130_000 },
+            ],
+          }],
+        }}
+        workflow={workflow}
+      />,
+    );
+
+    expect(header).not.toHaveAttribute("data-waiting");
+    expect(header).toHaveTextContent("运行了 1 条命令");
+    expect(header).toHaveTextContent("10s");
+  });
+
+  it("纯思考块精准反映 reasoning 自身耗时且不混入最终回答时间", () => {
+    const turn: ThreadTurn = {
+      id: "turn-pure-think",
+      status: "completed",
+      durationMs: 28_200,
+      itemsView: "full",
+      items: [
+        { id: "u-think", type: "userMessage", content: [{ type: "text", text: "解释原理" }] },
+        {
+          id: "r-think",
+          type: "reasoning",
+          summary: ["梳理核心原理"],
+          startedAtMs: 10_000,
+          completedAtMs: 18_200,
+        },
+        {
+          id: "a-think",
+          type: "agentMessage",
+          phase: "final_answer",
+          text: "这是详细解释",
+          startedAtMs: 18_200,
+          completedAtMs: 38_200,
+        },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+
+    expect(screen.getByRole("button", { name: "思考了 8s" })).toBeVisible();
+    // 单段工作流不显示收尾总结条
+    expect(document.querySelector("[data-turn-work-summary]")).toBeNull();
+  });
+
+  it.each([
+    { status: "completed" as const, expected: "本轮工作 · 1m 24s", d1: 44_000, d2: 40_000 },
+    { status: "interrupted" as const, expected: "已停止 · 已工作 42s", d1: 20_000, d2: 22_000 },
+    { status: "failed" as const, expected: "工作失败 · 35s", d1: 15_000, d2: 20_000 },
+  ])("多段工作流收尾总结条在 $status 态渲染 $expected 并位于最终回答之前", ({ status, expected, d1, d2 }) => {
+    const turn: ThreadTurn = {
+      id: `turn-multi-${status}`,
+      status,
+      itemsView: "full",
+      items: [
+        { id: "u-m", type: "userMessage", content: [{ type: "text", text: "多阶段任务" }] },
+        {
+          id: "c-m1",
+          type: "commandExecution",
+          status: "completed",
+          command: "ls",
+          commandActions: [],
+          cwd: "/workspace",
+          startedAtMs: 10_000,
+          completedAtMs: 10_000 + d1,
+        },
+        {
+          id: "mid-m",
+          type: "agentMessage",
+          phase: "commentary",
+          text: "进入第二阶段",
+          startedAtMs: 10_000 + d1,
+          completedAtMs: 20_000 + d1,
+        },
+        {
+          id: "c-m2",
+          type: "commandExecution",
+          status: "completed",
+          command: "pnpm test",
+          commandActions: [],
+          cwd: "/workspace",
+          startedAtMs: 20_000 + d1,
+          completedAtMs: 20_000 + d1 + d2,
+        },
+        {
+          id: "ans-m",
+          type: "agentMessage",
+          phase: "final_answer",
+          text: "最终结论",
+          startedAtMs: 20_000 + d1 + d2,
+          completedAtMs: 60_000 + d1 + d2,
+        },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+
+    const summary = document.querySelector<HTMLElement>("[data-turn-work-summary]")!;
+    expect(summary).toBeVisible();
+    expect(summary).toHaveTextContent(expected);
+
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-row-type]"));
+    const summaryIdx = rows.findIndex((row) => row.dataset.rowType === "turnWorkSummary");
+    const answerIdx = rows.findIndex((row) => row.dataset.readingItemId === "ans-m");
+    expect(summaryIdx).toBeGreaterThan(0);
+    expect(summaryIdx).toBeLessThan(answerIdx);
+  });
+
+  it("展开过程块后在全类型步骤右侧柔和展示高精度单步耗时", async () => {
+    const turn: ThreadTurn = {
+      id: "turn-step-durations",
+      status: "completed",
+      itemsView: "full",
+      items: [
+        { id: "u-sd", type: "userMessage", content: [{ type: "text", text: "全面检查" }] },
+        {
+          id: "r-sd",
+          type: "reasoning",
+          summary: ["分析步骤"],
+          startedAtMs: 1_000,
+          completedAtMs: 2_400,
+        },
+        {
+          id: "cmd-sd",
+          type: "commandExecution",
+          status: "completed",
+          command: "pnpm lint",
+          commandActions: [],
+          cwd: "/workspace",
+          durationMs: 480,
+          startedAtMs: 2_500,
+          completedAtMs: 2_980,
+        },
+        {
+          id: "fc-sd",
+          type: "fileChange",
+          status: "completed",
+          startedAtMs: 3_000,
+          completedAtMs: 5_000,
+          changes: [{ path: "src/x.ts", kind: { type: "update" }, diff: "+a\n-b" }],
+        },
+        {
+          id: "mcp-sd",
+          type: "mcpToolCall",
+          status: "completed",
+          server: "docs",
+          tool: "lookup",
+          arguments: {},
+          durationMs: 1_600,
+          startedAtMs: 5_000,
+          completedAtMs: 6_600,
+        },
+        {
+          id: "web-sd",
+          type: "webSearch",
+          query: "vitest",
+          startedAtMs: 6_500,
+          completedAtMs: 7_250,
+        },
+        {
+          id: "plan-sd",
+          type: "plan",
+          text: "1. 完成检查",
+          startedAtMs: 7_300,
+          completedAtMs: 10_300,
+        },
+      ],
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+
+    const header = document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!;
+    fireEvent.click(header);
+
+    await waitFor(() => {
+      expect(screen.getByText("1.4s")).toBeVisible();
+      expect(screen.getByText("480ms")).toBeVisible();
+      expect(screen.getByText("2s")).toBeVisible();
+      expect(screen.getByText("1.6s")).toBeVisible();
+      expect(screen.getByText("750ms")).toBeVisible();
+      expect(screen.getByText("3s")).toBeVisible();
+    });
   });
 });

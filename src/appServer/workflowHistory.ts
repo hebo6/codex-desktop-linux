@@ -1,3 +1,4 @@
+import { ServerClock } from "../app/serverClock";
 import type { ServerNotification, ServerRequest } from "../protocol/generated";
 import type { ToolRequestUserInputQuestion } from "../protocol/generated/types/ServerRequest";
 import type { TurnPlanStep } from "../protocol/generated/types/ServerNotification";
@@ -12,6 +13,8 @@ export type WorkflowQuestion = Position & {
   readonly itemId: string;
   readonly blocking: boolean;
   readonly state: "pending" | "submitted" | "declined" | "resolved" | "interrupted";
+  readonly startedAtMs: number;
+  readonly completedAtMs: number | null;
   readonly questions: readonly (ToolRequestUserInputQuestion & { readonly answer?: string })[];
 };
 
@@ -21,6 +24,8 @@ export type WorkflowApproval = Position & {
   readonly title: string;
   readonly reason: string | null;
   readonly decision: string | null;
+  readonly startedAtMs: number;
+  readonly completedAtMs: number | null;
 };
 
 export type WorkflowPlan = Position & {
@@ -81,23 +86,35 @@ function submitted(entry: WorkflowQuestion, response: unknown): WorkflowQuestion
   };
 }
 
-function finish(entry: WorkflowEntry, state: "resolved" | "interrupted", response?: unknown): WorkflowEntry {
+function finish(
+  entry: WorkflowEntry,
+  state: "resolved" | "interrupted",
+  completedAtMs: number,
+  response?: unknown,
+): WorkflowEntry {
   if (entry.type === "workflowQuestion" && entry.state === "pending") {
-    return response === undefined ? { ...entry, state } : submitted(entry, response);
+    const resolvedCompletedAtMs = Math.max(entry.startedAtMs, completedAtMs);
+    const next = response === undefined ? { ...entry, state } : submitted(entry, response);
+    return { ...next, completedAtMs: resolvedCompletedAtMs };
   }
   if (entry.type === "workflowApproval" && entry.decision === null) {
     const decision = state === "interrupted" ? "已中断" : approvalDecision(response);
-    return { ...entry, decision };
+    return { ...entry, decision, completedAtMs: Math.max(entry.startedAtMs, completedAtMs) };
   }
   return entry;
 }
 
 // 补充记录只存于当前服务器的内存中，位置取决于服务端条目首次出现的顺序
 export class WorkflowHistory {
+  readonly clock: ServerClock;
   private readonly threads = new Map<string, ThreadWorkflow>();
   private readonly cursors = new Map<string, Cursor>();
   private readonly listeners = new Set<() => void>();
   private sequence = 0;
+
+  constructor(clock: ServerClock = new ServerClock()) {
+    this.clock = clock;
+  }
 
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -153,6 +170,9 @@ export class WorkflowHistory {
         break;
       case "turn/started": {
         const { threadId, turn } = notification.params;
+        if (typeof turn.startedAt === "number") {
+          this.clock.observeSec(turn.startedAt);
+        }
         this.cursors.set(threadId, {
           turnId: turn.id, seen: new Set(turn.items.map(item => item.id)), last: turn.items.at(-1)?.id ?? null,
         });
@@ -160,6 +180,11 @@ export class WorkflowHistory {
       }
       case "item/started":
       case "item/completed": {
+        if (notification.method === "item/started") {
+          this.clock.observeMs(notification.params.startedAtMs);
+        } else {
+          this.clock.observeMs(notification.params.completedAtMs);
+        }
         const { threadId, turnId, item } = notification.params;
         let cursor = this.cursors.get(threadId);
         if (cursor?.turnId !== turnId) {
@@ -174,10 +199,14 @@ export class WorkflowHistory {
       }
       case "turn/completed": {
         const { threadId, turn } = notification.params;
+        if (typeof turn.completedAt === "number") {
+          this.clock.observeSec(turn.completedAt);
+        }
         if (this.cursors.get(threadId)?.turnId === turn.id) this.cursors.delete(threadId);
         const entries = this.read(threadId).get(turn.id);
         if (!entries) return;
-        const completed = entries.map(entry => finish(entry, "interrupted"));
+        const completedAtMs = this.clock.now();
+        const completed = entries.map(entry => finish(entry, "interrupted", completedAtMs));
         if (completed.some((entry, index) => entry !== entries[index])) this.write(threadId, turn.id, completed);
         break;
       }
@@ -210,6 +239,7 @@ export class WorkflowHistory {
         entry = {
           ...this.position(threadId, turnId), type: "workflowQuestion", itemId: params.itemId,
           state: "pending", blocking: params.isBlocking,
+          startedAtMs: this.clock.now(), completedAtMs: null,
           questions: params.questions.map(({ id, header, question, isSecret, options }) => ({
             id, header, question, isSecret: !!isSecret, options: isSecret ? null : options ?? null,
           })),
@@ -221,11 +251,13 @@ export class WorkflowHistory {
       case "item/permissions/requestApproval": {
         const params = request.params;
         ({ threadId, turnId } = params);
+        this.clock.observeMs(params.startedAtMs);
         const title = request.method === "item/permissions/requestApproval" ? "权限申请"
           : request.method === "item/fileChange/requestApproval" ? "文件修改审批" : "命令审批";
         entry = {
           ...this.position(threadId, turnId), type: "workflowApproval", itemId: params.itemId,
           title, reason: params.reason?.trim() || null, decision: null,
+          startedAtMs: params.startedAtMs, completedAtMs: null,
         };
         break;
       }
@@ -239,6 +271,7 @@ export class WorkflowHistory {
           ...this.position(threadId, turnId), type: "workflowApproval",
           itemId: typeof itemId === "string" ? itemId : null,
           title: `${params.serverName} 请求确认`, reason: null, decision: null,
+          startedAtMs: this.clock.now(), completedAtMs: null,
         };
         break;
       }
@@ -252,6 +285,7 @@ export class WorkflowHistory {
           ...this.position(threadId, turnId), type: "workflowApproval", itemId: request.params.callId,
           title: request.method === "execCommandApproval" ? "命令审批" : "文件修改审批",
           reason: request.params.reason?.trim() || null, decision: null,
+          startedAtMs: this.clock.now(), completedAtMs: null,
         };
         break;
       }
@@ -270,7 +304,7 @@ export class WorkflowHistory {
       if (!current) return;
       const index = current.findIndex(value => value.id === id);
       if (index < 0) return;
-      const next = finish(current[index]!, state, response);
+      const next = finish(current[index]!, state, this.clock.now(), response);
       if (next !== current[index]) this.write(threadId, turnId, current.with(index, next));
     };
   }

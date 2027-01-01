@@ -743,4 +743,60 @@ describe("useConversation", () => {
       { threadId: "thread-1", command: "pwd" },
     ]);
   });
+
+  it("item/started 与 item/completed 合并外层毫秒时间戳，流式 delta 保留既有时间戳", () => {
+    const started = reduceConversationNotification(
+      {
+        turns: [{ id: "turn-t", items: [], itemsView: "full", status: "inProgress" }],
+        activeTurnId: "turn-t",
+        submitting: false,
+        stopping: false,
+        error: null,
+      },
+      {
+        method: "item/started",
+        params: {
+          threadId: "thread-1",
+          turnId: "turn-t",
+          startedAtMs: 10_000,
+          item: { id: "r1", type: "reasoning", summary: [] },
+        },
+      } as ServerNotification,
+    );
+    expect(started.turns[0]?.items[0]).toMatchObject({
+      id: "r1",
+      startedAtMs: 10_000,
+    });
+
+    const streamed = reduceConversationNotification(started, {
+      method: "item/reasoning/summaryTextDelta",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-t",
+        itemId: "r1",
+        summaryIndex: 0,
+        delta: "分析代码",
+      },
+    } as ServerNotification);
+    expect(streamed.turns[0]?.items[0]).toMatchObject({
+      id: "r1",
+      startedAtMs: 10_000,
+      summary: ["分析代码"],
+    });
+
+    const completed = reduceConversationNotification(streamed, {
+      method: "item/completed",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-t",
+        completedAtMs: 18_500,
+        item: { id: "r1", type: "reasoning", summary: ["分析代码"] },
+      },
+    } as ServerNotification);
+    expect(completed.turns[0]?.items[0]).toMatchObject({
+      id: "r1",
+      startedAtMs: 10_000,
+      completedAtMs: 18_500,
+    });
+  });
 });

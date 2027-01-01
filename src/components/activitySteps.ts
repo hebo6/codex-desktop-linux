@@ -2,6 +2,7 @@ import { isAsyncQuestionMessage } from "../app/asyncQuestions";
 import type { ThreadTurn } from "../app/useServerThreads";
 import { commandStatus, semanticAction } from "./commandDisplay";
 import { isPendingStep, planTitle, questionTitle, type WorkflowItem as Item } from "./workflowSteps";
+import { formatBlockDuration } from "./workflowTiming";
 
 type Command = Extract<Item, { type: "commandExecution" }>;
 type FileChange = Extract<Item, { type: "fileChange" }>;
@@ -131,6 +132,7 @@ export interface ProcessBlockSummary {
   readonly failedCount: number;
   readonly hasError: boolean;
   readonly isRunning: boolean;
+  readonly isWaitingForUser: boolean;
   readonly label: string;
 }
 
@@ -417,25 +419,6 @@ export function formatFileChangeStats(stats: FileChangeStats | null): string {
   return `+${stats.additions} −${stats.deletions}`;
 }
 
-export function formatCompactDuration(
-  durationMs: number,
-  precision: "auto" | "seconds" = "auto",
-): string {
-  const clamped = Math.max(0, durationMs);
-  if (precision === "auto" && clamped < 1_000) {
-    return `${Math.round(clamped)}ms`;
-  }
-  const totalSeconds = Math.round(clamped / 1_000);
-  if (totalSeconds < 60) {
-    return precision === "auto" && clamped < 10_000
-      ? `${(clamped / 1_000).toFixed(1)}s`
-      : `${totalSeconds}s`;
-  }
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
-}
-
 export function activeProcessItemTitle(item: Item): string {
   switch (item.type) {
     case "workflowQuestion":
@@ -506,18 +489,6 @@ export function isItemFailed(item: Item): boolean {
   }
 }
 
-export function blockItemDurationMs(items: readonly Item[]): number | null {
-  let total = 0;
-  let found = false;
-  for (const item of items) {
-    if ("durationMs" in item && typeof item.durationMs === "number") {
-      total += Math.max(0, item.durationMs);
-      found = true;
-    }
-  }
-  return found ? total : null;
-}
-
 type CategoryKey =
   | "browse"
   | "collab"
@@ -538,12 +509,14 @@ type CategoryKey =
 export function summarizeProcessBlock({
   deferredPlaceholder,
   durationMs,
+  isWaitingForUser = false,
   items,
   status,
   workRunning,
 }: {
   readonly deferredPlaceholder: boolean;
   readonly durationMs: number | null;
+  readonly isWaitingForUser?: boolean;
   readonly items: readonly Item[];
   readonly status: ThreadTurn["status"];
   readonly workRunning: boolean;
@@ -755,42 +728,71 @@ export function summarizeProcessBlock({
       ? categoryPhrases.map((entry) => entry.text).join("，")
       : null;
 
+  const waitingForUser = isWaitingForUser || awaitingInput !== undefined;
+  const formattedDuration = formatBlockDuration(durationMs);
+
   // 1. 封口但仍有后台命令运行
   if (runningCommandCount > 0 && !workRunning) {
     return {
       additions,
       deletions,
-      durationText: durationMs === null ? null : formatCompactDuration(durationMs, "seconds"),
+      durationText: formattedDuration,
       failedCount,
       hasError: false,
       isRunning: true,
-      label: `${runningCommandCount} 个命令正在运行`,
+      isWaitingForUser: waitingForUser,
+      label: waitingForUser ? "等待你确认" : `${runningCommandCount} 个命令正在运行`,
     };
   }
 
   // 2. 运行中的过程块
   if (workRunning) {
-    const durationText = durationMs === null ? null : formatCompactDuration(durationMs, "seconds");
-    if (runningCommandCount > 1 && !awaitingInput) {
+    if (runningCommandCount > 1 && !waitingForUser) {
       return {
         additions,
         deletions,
-        durationText,
+        durationText: formattedDuration,
         failedCount,
         hasError: false,
         isRunning: true,
+        isWaitingForUser: false,
         label: `${runningCommandCount} 个命令正在运行`,
       };
     }
-    const activeItem = awaitingInput ?? items.findLast(isPendingStep);
+    if (awaitingInput !== undefined) {
+      return {
+        additions,
+        deletions,
+        durationText: formattedDuration,
+        failedCount,
+        hasError: false,
+        isRunning: true,
+        isWaitingForUser: true,
+        label: activeProcessItemTitle(awaitingInput),
+      };
+    }
+    if (waitingForUser) {
+      return {
+        additions,
+        deletions,
+        durationText: formattedDuration,
+        failedCount,
+        hasError: false,
+        isRunning: true,
+        isWaitingForUser: true,
+        label: "等待你确认",
+      };
+    }
+    const activeItem = items.findLast(isPendingStep);
     if (activeItem !== undefined) {
       return {
         additions,
         deletions,
-        durationText,
+        durationText: formattedDuration,
         failedCount,
         hasError: false,
         isRunning: true,
+        isWaitingForUser: false,
         label: activeProcessItemTitle(activeItem),
       };
     }
@@ -799,20 +801,22 @@ export function summarizeProcessBlock({
       return {
         additions,
         deletions,
-        durationText,
+        durationText: formattedDuration,
         failedCount,
         hasError: false,
         isRunning: true,
+        isWaitingForUser: false,
         label: "正在思考",
       };
     }
     return {
       additions,
       deletions,
-      durationText,
+      durationText: formattedDuration,
       failedCount,
       hasError: false,
       isRunning: true,
+      isWaitingForUser: false,
       label: completedActionsLabel ?? "正在处理",
     };
   }
@@ -822,15 +826,14 @@ export function summarizeProcessBlock({
     return {
       additions: 0,
       deletions: 0,
-      durationText: durationMs === null ? null : formatCompactDuration(durationMs),
+      durationText: formattedDuration,
       failedCount: 0,
       hasError: turnFailed,
       isRunning: false,
+      isWaitingForUser: false,
       label: status === "interrupted" ? "已停止" : "查看处理过程",
     };
   }
-
-  const formattedDuration = durationMs === null ? null : formatCompactDuration(durationMs);
 
   // 4. 停止态保留停止语义
   if (status === "interrupted") {
@@ -842,6 +845,7 @@ export function summarizeProcessBlock({
       failedCount,
       hasError: failedCount > 0,
       isRunning: false,
+      isWaitingForUser: false,
       label: detail === null ? "已停止" : `已停止 · ${detail}`,
     };
   }
@@ -855,6 +859,7 @@ export function summarizeProcessBlock({
       failedCount,
       hasError,
       isRunning: false,
+      isWaitingForUser: false,
       label: formattedDuration === null ? "已思考" : `思考了 ${formattedDuration}`,
     };
   }
@@ -867,6 +872,7 @@ export function summarizeProcessBlock({
     failedCount,
     hasError,
     isRunning: false,
+    isWaitingForUser: false,
     label: completedActionsLabel ?? (turnFailed ? "执行失败" : "已完成"),
   };
 }

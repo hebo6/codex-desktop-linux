@@ -588,8 +588,19 @@ export function reduceConversationNotification(
         stopping: false,
       };
     case "item/started":
+      return mergeItemStarted(
+        state,
+        notification.params.turnId,
+        notification.params.item,
+        notification.params.startedAtMs,
+      );
     case "item/completed":
-      return withItem(state, notification.params.turnId, notification.params.item);
+      return mergeItemCompleted(
+        state,
+        notification.params.turnId,
+        notification.params.item,
+        notification.params.completedAtMs,
+      );
     case "item/agentMessage/delta":
       return updateItem(state, notification.params.turnId, notification.params.itemId, (item) =>
         item?.type === "agentMessage"
@@ -662,15 +673,39 @@ function withTurn(state: ConversationState, turn: ThreadTurn): ConversationState
   return { ...state, turns: Object.freeze(turns), activeTurnId: activeTurnId(turns) };
 }
 
+function mergeItemTiming(
+  existing: ThreadTurn["items"][number] | undefined,
+  incoming: ThreadTurn["items"][number],
+): ThreadTurn["items"][number] {
+  if (existing === undefined) return incoming;
+  const startedAtMs = incoming.startedAtMs ?? existing.startedAtMs;
+  const completedAtMs = incoming.completedAtMs ?? existing.completedAtMs;
+  if (startedAtMs === incoming.startedAtMs && completedAtMs === incoming.completedAtMs) {
+    return incoming;
+  }
+  return {
+    ...incoming,
+    ...(startedAtMs === undefined ? {} : { startedAtMs }),
+    ...(completedAtMs === undefined ? {} : { completedAtMs }),
+  };
+}
+
 function mergeTurnProjection(
   existing: ThreadTurn,
   incoming: ThreadTurn,
 ): ThreadTurn {
+  const existingById = new Map(existing.items.map((item) => [item.id, item]));
   if (incoming.itemsView === undefined || incoming.itemsView === "full") {
-    return incoming;
+    return {
+      ...incoming,
+      items: incoming.items.map((item) => mergeItemTiming(existingById.get(item.id), item)),
+    };
   }
   if (incoming.clientItemsView === "partial") {
-    return incoming;
+    return {
+      ...incoming,
+      items: incoming.items.map((item) => mergeItemTiming(existingById.get(item.id), item)),
+    };
   }
   if (incoming.itemsView === "notLoaded") {
     return {
@@ -684,7 +719,10 @@ function mergeTurnProjection(
   return {
     ...incoming,
     items: [
-      ...existing.items.map((item) => incomingById.get(item.id) ?? item),
+      ...existing.items.map((item) => {
+        const next = incomingById.get(item.id);
+        return next === undefined ? item : mergeItemTiming(item, next);
+      }),
       ...incoming.items.filter(({ id }) => !existingIds.has(id)),
     ],
     itemsView: existing.itemsView === "full" ? "full" : "summary",
@@ -694,12 +732,37 @@ function mergeTurnProjection(
   };
 }
 
-function withItem(
+function mergeItemStarted(
   state: ConversationState,
   turnId: string,
-  item: ThreadTurn["items"][number],
+  incoming: ThreadTurn["items"][number],
+  startedAtMs: number,
 ): ConversationState {
-  return updateItem(state, turnId, item.id, () => item);
+  return updateItem(state, turnId, incoming.id, (existing) => {
+    const resolvedStartedAtMs =
+      incoming.startedAtMs ?? startedAtMs ?? existing?.startedAtMs;
+    return {
+      ...incoming,
+      ...(resolvedStartedAtMs === undefined ? {} : { startedAtMs: resolvedStartedAtMs }),
+    };
+  });
+}
+
+function mergeItemCompleted(
+  state: ConversationState,
+  turnId: string,
+  incoming: ThreadTurn["items"][number],
+  completedAtMs: number,
+): ConversationState {
+  return updateItem(state, turnId, incoming.id, (existing) => {
+    const resolvedStartedAtMs = incoming.startedAtMs ?? existing?.startedAtMs;
+    const resolvedCompletedAtMs = incoming.completedAtMs ?? completedAtMs;
+    return {
+      ...incoming,
+      ...(resolvedStartedAtMs === undefined ? {} : { startedAtMs: resolvedStartedAtMs }),
+      ...(resolvedCompletedAtMs === undefined ? {} : { completedAtMs: resolvedCompletedAtMs }),
+    };
+  });
 }
 
 function updateItem(
