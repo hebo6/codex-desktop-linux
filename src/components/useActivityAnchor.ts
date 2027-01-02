@@ -50,7 +50,10 @@ export function useActivityAnchor(viewportHeight: (scroller: HTMLElement) => num
       opening,
       offset: rect.top - viewport.top,
       height: rect.height,
-      preview: header.hasAttribute("data-activity-group-header") ? STEP_PREVIEW : DETAIL_PREVIEW,
+      preview: header.hasAttribute("data-activity-group-header") ||
+        header.hasAttribute("data-work-group-header")
+        ? STEP_PREVIEW
+        : DETAIL_PREVIEW,
     };
   }, []);
 

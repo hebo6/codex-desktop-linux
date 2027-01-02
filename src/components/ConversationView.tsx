@@ -73,14 +73,18 @@ import {
   fileChangeVerb,
   formatFileChangeStats,
   groupTurnItems,
+  groupTurnSegments,
   isCommentaryMessage,
   isEmptyReasoning,
   isFinalAnswer,
   isUserShellCommand,
+  isVisibleFinalAnswer,
   partitionProcessSteps,
   PROCESS_BOTTOM_COLLAPSE_THRESHOLD,
   reasoningParts,
   summarizeProcessBlock,
+  summarizeWorkProcessGroup,
+  WORK_GROUP_BOTTOM_COLLAPSE_THRESHOLD,
   type Step,
   type TurnSegment,
 } from "./activitySteps";
@@ -214,6 +218,7 @@ const ActivityTransitionContext = createContext<{
   readonly prepareToggle: (header: HTMLElement, opening: boolean) => void;
   readonly animateToggle: (element: HTMLElement, opening: boolean) => void;
   readonly pauseForDetails: () => void;
+  readonly isReadingActivity: () => boolean;
   readonly startCollapse: (element: HTMLElement) => void;
   readonly finishCollapse: (
     element: HTMLElement,
@@ -358,6 +363,16 @@ interface TurnBatchToggle {
   readonly turnId: string;
 }
 
+interface WorkGroupSegmentEntry {
+  readonly hostsTurnDetails: boolean;
+  readonly isFirstProcessBlockInTurn: boolean;
+  readonly isLastSegmentInTurn: boolean;
+  readonly isOnlyProcessBlockInTurn: boolean;
+  readonly key: string;
+  readonly nextDirectItem: WorkflowItem | null;
+  readonly segment: TurnSegment;
+}
+
 type ConversationRow =
   | { readonly key: "action-error"; readonly type: "actionError" }
   | { readonly key: "empty"; readonly type: "empty" }
@@ -367,6 +382,22 @@ type ConversationRow =
       readonly turnId: string;
       readonly status: ThreadTurn["status"];
       readonly durationText: string;
+    }
+  | {
+      readonly key: string;
+      readonly type: "workGroup";
+      readonly anchorId: string;
+      readonly approvals: ApprovalIndex;
+      readonly collapsible: boolean;
+      readonly firstInTurn: boolean;
+      readonly hasFinalAnswer: boolean;
+      readonly isFirstWorkGroupInTurn: boolean;
+      readonly isLatestTurn: boolean;
+      readonly nextDirectItem: WorkflowItem | null;
+      readonly processBlockCountInTurn: number;
+      readonly readingItemId: string | undefined;
+      readonly segmentEntries: readonly WorkGroupSegmentEntry[];
+      readonly turn: ThreadTurn;
     }
   | {
       readonly key: string;
@@ -380,7 +411,7 @@ type ConversationRow =
       readonly isOnlyProcessBlockInTurn: boolean;
       readonly nextDirectItem: WorkflowItem | null;
       readonly approvals: ApprovalIndex;
-      readonly segment: TurnSegment;
+      readonly segment: Extract<TurnSegment, { type: "item" }>;
       readonly turn: ThreadTurn;
     };
 
@@ -505,7 +536,7 @@ export function ConversationView({
     turnId: runningTurnId,
   });
   const runningFinalAnswer =
-    runningTurn?.items.find(isFinalAnswer) ?? null;
+    runningTurn?.items.find(isVisibleFinalAnswer) ?? null;
   const runningQuestion =
     runningTurnId === null
       ? null
@@ -739,16 +770,23 @@ export function ConversationView({
     observer?.observe(element);
   }, [floorKind, runningTurnId, updateBottomState]);
 
+  const isReadingActivity = useCallback(
+    () => scrollModeRef.current === "activity",
+    [],
+  );
+
   const activityTransition = useMemo(() => ({
     prepareToggle,
     animateToggle,
     pauseForDetails,
+    isReadingActivity,
     startCollapse: startUserActivityCollapse,
     finishCollapse: finishUserActivityCollapse,
   }), [
     prepareToggle,
     animateToggle,
     pauseForDetails,
+    isReadingActivity,
     startUserActivityCollapse,
     finishUserActivityCollapse,
   ]);
@@ -1391,6 +1429,7 @@ export function ConversationView({
       return;
     }
     let timer: number | null = null;
+    let fallbackTimer: number | null = null;
     const locate = () => {
       const command = Array.from(
         scroller.querySelectorAll<HTMLElement>("[data-command-item-id]"),
@@ -1421,13 +1460,20 @@ export function ConversationView({
     };
     const frame = window.requestAnimationFrame(() => {
       if (!locate()) {
-        timer = window.setTimeout(locate, PANEL_TRANSITION_MS + 40);
+        timer = window.setTimeout(() => {
+          if (!locate()) {
+            fallbackTimer = window.setTimeout(locate, PANEL_TRANSITION_MS + 40);
+          }
+        }, PANEL_TRANSITION_MS + 40);
       }
     });
     return () => {
       window.cancelAnimationFrame(frame);
       if (timer !== null) {
         window.clearTimeout(timer);
+      }
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
       }
     };
   }, [cancelAnchor, commandLocationRequest, updateBottomState]);
@@ -1744,18 +1790,34 @@ export function ConversationView({
               {rows.map((row, rowIndex) => (
                 <div
                   className={styles.conversationRow}
-                  data-first-in-turn={row.type === "segment" && row.firstInTurn}
+                  data-first-in-turn={
+                    (row.type === "segment" || row.type === "workGroup") && row.firstInTurn
+                  }
                   data-row-index={rowIndex}
                   data-row-key={row.key}
                   data-row-type={row.type}
-                  data-status={row.type === "segment" ? row.turn.status : row.type === "turnWorkSummary" ? row.status : undefined}
+                  data-status={
+                    row.type === "segment" || row.type === "workGroup"
+                      ? row.turn.status
+                      : row.type === "turnWorkSummary"
+                        ? row.status
+                        : undefined
+                  }
                   data-question-index={questionIndexByRow.get(rowIndex)}
-                  data-turn-id={row.type === "segment" ? row.turn.id : row.type === "turnWorkSummary" ? row.turnId : undefined}
-                  data-reading-item-id={row.type !== "segment"
-                    ? undefined
-                    : row.segment.type === "item"
+                  data-turn-id={
+                    row.type === "segment" || row.type === "workGroup"
+                      ? row.turn.id
+                      : row.type === "turnWorkSummary"
+                        ? row.turnId
+                        : undefined
+                  }
+                  data-reading-item-id={
+                    row.type === "segment"
                       ? row.segment.item.id
-                      : row.segment.items[0]?.id}
+                      : row.type === "workGroup"
+                        ? row.readingItemId
+                        : undefined
+                  }
                   key={row.key}
                   role="listitem"
                 >
@@ -1788,7 +1850,8 @@ export function ConversationView({
                     threadId={restoredThread.metadata.id}
                     turnBatchToggle={turnBatchToggle}
                     {...(
-                      row.type !== "segment" || !turnItemPages.has(row.turn.id)
+                      (row.type !== "segment" && row.type !== "workGroup") ||
+                      !turnItemPages.has(row.turn.id)
                         ? {}
                         : {
                             turnItemPage:
@@ -1925,7 +1988,40 @@ const ConversationRowView = memo(function ConversationRowView({
   if (row.type === "turnWorkSummary") {
     return <TurnWorkSummary durationText={row.durationText} status={row.status} />;
   }
-  const content = row.segment.type === "item" ? (
+  if (row.type === "workGroup") {
+    return (
+      <WorkProcessGroup
+        approvals={row.approvals}
+        asyncQuestionReplyDisabled={asyncQuestionReplyDisabled}
+        blobUrlFactory={blobUrlFactory}
+        clock={clock}
+        collapsible={row.collapsible}
+        commandLocationRequest={commandLocationRequest}
+        hasFinalAnswer={row.hasFinalAnswer}
+        isFirstWorkGroupInTurn={row.isFirstWorkGroupInTurn}
+        isLatestTurn={row.isLatestTurn}
+        nextDirectItem={row.nextDirectItem}
+        onBatchToggleTurn={onBatchToggleTurn}
+        {...(onForkTurn === undefined ? {} : { onForkTurn })}
+        {...(onLoadTurnItemPage === undefined ? {} : { onLoadTurnItemPage })}
+        {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+        {...(onOpenImage === undefined ? {} : { onOpenImage })}
+        {...(onOpenLink === undefined ? {} : { onOpenLink })}
+        {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+        {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
+        {...(onRunShellCommand === undefined ? {} : { onRunShellCommand })}
+        processBlockCountInTurn={row.processBlockCountInTurn}
+        {...(readThreadImage === undefined ? {} : { readThreadImage })}
+        segmentEntries={row.segmentEntries}
+        shellCommandDisabled={shellCommandDisabled}
+        threadId={threadId}
+        turn={row.turn}
+        turnBatchToggle={turnBatchToggle}
+        {...(turnItemPage === undefined ? {} : { turnItemPage })}
+      />
+    );
+  }
+  const content = (
     <ItemView
       asyncQuestionReplyDisabled={asyncQuestionReplyDisabled}
       {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
@@ -1957,40 +2053,8 @@ const ConversationRowView = memo(function ConversationRowView({
       shellCommandDisabled={shellCommandDisabled}
       threadId={threadId}
     />
-  ) : (
-    <ProcessBlock
-      approvals={row.approvals}
-      blobUrlFactory={blobUrlFactory}
-      clock={clock}
-      commandLocationRequest={commandLocationRequest}
-      hasFinalAnswer={row.hasFinalAnswer}
-      isFirstProcessBlockInTurn={row.isFirstProcessBlockInTurn}
-      isOnlyProcessBlockInTurn={row.isOnlyProcessBlockInTurn}
-      items={row.segment.items}
-      nextDirectItem={row.nextDirectItem}
-      onBatchToggleTurn={onBatchToggleTurn}
-      threadId={threadId}
-      turn={row.turn}
-      turnBatchToggle={turnBatchToggle}
-      workRunning={row.segment.workRunning}
-      {...(
-        !row.hostsTurnDetails || turnItemPage === undefined
-          ? {}
-          : { detailsPage: turnItemPage }
-      )}
-      {...(
-        !row.hostsTurnDetails || onLoadTurnItemPage === undefined
-          ? {}
-          : { onLoadDetails: () => onLoadTurnItemPage(row.turn.id) }
-      )}
-      {...(onOpenLink === undefined ? {} : { onOpenLink })}
-      {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
-      {...(onOpenImage === undefined ? {} : { onOpenImage })}
-      {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
-      {...(readThreadImage === undefined ? {} : { readThreadImage })}
-    />
   );
-  if (row.segment.type !== "item" || row.segment.item.type !== "agentMessage") {
+  if (row.segment.item.type !== "agentMessage") {
     return <ApprovalContext value={row.approvals}>{content}</ApprovalContext>;
   }
   return (
@@ -2018,8 +2082,9 @@ function currentQuestionIndex(questions: readonly Element[], content: HTMLElemen
   if (low === questions.length) return -1;
   if (low === 0) {
     const preceding = questions[0]!.previousElementSibling;
-    if (preceding?.getAttribute("data-row-type") === "segment" &&
-        preceding.getBoundingClientRect().bottom > viewportTop) return -1;
+    const precedingType = preceding?.getAttribute("data-row-type");
+    if ((precedingType === "segment" || precedingType === "workGroup") &&
+        preceding!.getBoundingClientRect().bottom > viewportTop) return -1;
   }
   return low;
 }
@@ -3198,6 +3263,400 @@ function TurnWorkSummary({
   );
 }
 
+function WorkProcessGroup({
+  approvals,
+  asyncQuestionReplyDisabled,
+  blobUrlFactory,
+  clock,
+  collapsible,
+  commandLocationRequest,
+  hasFinalAnswer,
+  isFirstWorkGroupInTurn,
+  isLatestTurn,
+  nextDirectItem,
+  onBatchToggleTurn,
+  onForkTurn,
+  onLoadTurnItemPage,
+  onOpenDiff,
+  onOpenImage,
+  onOpenLink,
+  onOpenTextPreview,
+  onReplyToAsyncQuestion,
+  onRunShellCommand,
+  processBlockCountInTurn,
+  readThreadImage,
+  segmentEntries,
+  shellCommandDisabled,
+  threadId,
+  turn,
+  turnBatchToggle,
+  turnItemPage,
+}: {
+  readonly approvals: ApprovalIndex;
+  readonly asyncQuestionReplyDisabled: boolean;
+  readonly blobUrlFactory: BlobUrlFactory;
+  readonly clock: ServerClock | null;
+  readonly collapsible: boolean;
+  readonly commandLocationRequest: ItemLocationRequest | null;
+  readonly hasFinalAnswer: boolean;
+  readonly isFirstWorkGroupInTurn: boolean;
+  readonly isLatestTurn: boolean;
+  readonly nextDirectItem: WorkflowItem | null;
+  readonly onBatchToggleTurn: (turnId: string, expanded: boolean) => void;
+  readonly onForkTurn?: (turnId: string, isLatest: boolean) => void;
+  readonly onLoadTurnItemPage?: (turnId: string) => Promise<boolean>;
+  readonly onOpenDiff?: (path: string, diff: string) => void;
+  readonly onOpenImage?: (url: string, name: string) => void;
+  readonly onOpenLink?: (link: string) => void;
+  readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
+  readonly onReplyToAsyncQuestion?: (text: string) => Promise<boolean>;
+  readonly onRunShellCommand?: (command: string) => Promise<boolean>;
+  readonly processBlockCountInTurn: number;
+  readonly readThreadImage?: ThreadImageReader;
+  readonly segmentEntries: readonly WorkGroupSegmentEntry[];
+  readonly shellCommandDisabled: boolean;
+  readonly threadId: string;
+  readonly turn: ThreadTurn;
+  readonly turnBatchToggle: TurnBatchToggle | null;
+  readonly turnItemPage?: TurnItemPageState;
+}) {
+  const activityTransition = useContext(ActivityTransitionContext);
+  const headerRef = useRef<HTMLButtonElement>(null);
+  // 历史回合初次挂载时若已满足 collapsible 则直接初始折叠，零闪烁；实时回合尚未收敛时保持透明展开
+  const transition = useCollapsibleContent(!collapsible);
+  const setOpen = transition.setOpen;
+  const wasCollapsibleRef = useRef(collapsible);
+  const autoCollapseEvaluatedRef = useRef(collapsible);
+  const userToggledRef = useRef(false);
+  const userRequestedDetailsRef = useRef(false);
+  const expandedBlockKeysRef = useRef(new Set<string>());
+  const [headerAnimatedEnter, setHeaderAnimatedEnter] = useState(false);
+
+  const segments = useMemo(
+    () => segmentEntries.map((entry) => entry.segment),
+    [segmentEntries],
+  );
+  const hasRunningBackgroundCommand = useMemo(
+    () =>
+      segmentEntries.some(
+        (entry) =>
+          entry.segment.type === "activities" &&
+          entry.segment.items.some(
+            (item) => item.type === "commandExecution" && item.status === "inProgress",
+          ),
+      ),
+    [segmentEntries],
+  );
+  const waitingForUser = useMemo(
+    () =>
+      segmentEntries.some(
+        (entry) =>
+          entry.segment.type === "activities" &&
+          isProcessBlockWaitingForUser(entry.segment.items, approvals),
+      ),
+    [approvals, segmentEntries],
+  );
+  const ticking = collapsible && hasRunningBackgroundCommand && !waitingForUser;
+  const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    if (!ticking) {
+      return;
+    }
+    const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 1_000);
+    return () => window.clearInterval(timer);
+  }, [ticking]);
+
+  const nowServerMs = hasRunningBackgroundCommand
+    ? (clock ? clock.now() : Date.now())
+    : 0;
+  const durationMs = collapsible
+    ? resolveTurnWorkDurationMs({
+        approvals,
+        hasFinalAnswer,
+        isFirstProcessBlockInTurn: isFirstWorkGroupInTurn,
+        isOnlyProcessBlockInTurn: processBlockCountInTurn === 1,
+        nextDirectItemAfterSegments: nextDirectItem,
+        nowServerMs,
+        segments,
+        turn,
+      })
+    : null;
+  const summary = useMemo(
+    () =>
+      summarizeWorkProcessGroup({
+        durationMs,
+        segments,
+        status: turn.status,
+      }),
+    [durationMs, segments, turn.status],
+  );
+
+  // 实时回合中 collapsible 首次从 false 变为 true 时仅评估一次自动折叠
+  useLayoutEffect(() => {
+    const previousCollapsible = wasCollapsibleRef.current;
+    wasCollapsibleRef.current = collapsible;
+    if (!collapsible) {
+      if (!transition.targetExpandedRef.current) {
+        setOpen(true);
+      }
+      return;
+    }
+    if (!previousCollapsible && !autoCollapseEvaluatedRef.current) {
+      autoCollapseEvaluatedRef.current = true;
+      setHeaderAnimatedEnter(true);
+      const shouldDeferAutoCollapse =
+        userToggledRef.current ||
+        userRequestedDetailsRef.current ||
+        expandedBlockKeysRef.current.size > 0 ||
+        (activityTransition?.isReadingActivity() ?? false);
+      if (!shouldDeferAutoCollapse) {
+        setOpen(false);
+      }
+    }
+  }, [activityTransition, collapsible, setOpen, transition.targetExpandedRef]);
+
+  const commandLocationRequestId = commandLocationRequest?.requestId;
+  const matchesLocatedCommand = useMemo(() => {
+    if (commandLocationRequest === null) {
+      return false;
+    }
+    return segmentEntries.some(
+      (entry) =>
+        entry.segment.type === "activities" &&
+        entry.segment.items.some((item) => item.id === commandLocationRequest.itemId),
+    );
+  }, [commandLocationRequest, segmentEntries]);
+
+  useEffect(() => {
+    if (commandLocationRequest === null || !matchesLocatedCommand) {
+      return;
+    }
+    userToggledRef.current = true;
+    if (collapsible && !transition.targetExpandedRef.current) {
+      setOpen(true);
+    }
+  }, [collapsible, commandLocationRequestId, matchesLocatedCommand, setOpen, transition.targetExpandedRef]);
+
+  const handleChildUserExpandedChange = useCallback(
+    (entryKey: string, expanded: boolean) => {
+      if (expanded) {
+        expandedBlockKeysRef.current.add(entryKey);
+      } else {
+        expandedBlockKeysRef.current.delete(entryKey);
+      }
+    },
+    [],
+  );
+
+  const handleChildUserRequestDetails = useCallback(() => {
+    userRequestedDetailsRef.current = true;
+  }, []);
+
+  const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    userToggledRef.current = true;
+    const nextExpanded = transition.prepareToggle(event.currentTarget);
+    transition.setUserOpen(nextExpanded);
+  };
+
+  const secondaryMeta = summary.commentaryCount > 0
+    ? `${summary.commentaryCount} 次进度汇报`
+    : summary.processBlockCount >= 2
+      ? `${summary.processBlockCount} 个阶段`
+      : null;
+
+  return (
+    <section
+      className={styles.workGroup}
+      data-collapsible={collapsible || undefined}
+      data-content-mounted={transition.contentMounted}
+      data-expanded={transition.expanded}
+      data-has-error={collapsible && summary.hasError ? true : undefined}
+      data-work-group
+      ref={transition.elementRef}
+    >
+      {collapsible ? (
+        <button
+          aria-expanded={transition.targetExpanded}
+          className={styles.workGroupHeader}
+          data-animated-enter={headerAnimatedEnter || undefined}
+          data-work-group-header
+          onClick={toggle}
+          ref={headerRef}
+          type="button"
+        >
+          {summary.hasError ? (
+            <span aria-hidden="true" className={styles.processErrorIcon}>
+              <AlertStepIcon size={14} />
+            </span>
+          ) : null}
+          <span className={styles.workGroupLabel}>{summary.label}</span>
+          {secondaryMeta !== null ? (
+            <>
+              {" "}
+              <span className={styles.workGroupMeta}>· {secondaryMeta}</span>
+            </>
+          ) : null}
+          {summary.additions > 0 || summary.deletions > 0 ? (
+            <>
+              {" "}
+              <span className={styles.processDiffStats}>
+                {summary.additions > 0 ? (
+                  <span className={styles.fileChangeAdd}>+{summary.additions}</span>
+                ) : null}
+                {summary.additions > 0 && summary.deletions > 0 ? " " : null}
+                {summary.deletions > 0 ? (
+                  <span className={styles.fileChangeRemove}>−{summary.deletions}</span>
+                ) : null}
+              </span>
+            </>
+          ) : null}
+          {summary.failedCount > 0 ? (
+            <>
+              {" "}
+              <span className={styles.processErrorBadge}>
+                · {summary.failedCount} 项失败
+              </span>
+            </>
+          ) : null}
+          {summary.runningCommandCount > 0 ? (
+            <>
+              {" "}
+              <span className={styles.workGroupMeta}>
+                · {summary.runningCommandCount} 个命令正在运行
+              </span>
+            </>
+          ) : null}
+          <span aria-hidden="true" className={styles.workGroupChevron}>
+            <ChevronRightIcon size={13} />
+          </span>
+        </button>
+      ) : null}
+      {transition.contentMounted ? (
+        <div className={styles.workGroupSize}>
+          <div className={styles.workGroupClip}>
+            <div
+              className={styles.workGroupBody}
+              data-visible={collapsible ? transition.contentVisible : true}
+            >
+              {segmentEntries.map((entry) => {
+                if (entry.segment.type === "item") {
+                  const item = entry.segment.item;
+                  const itemNode = (
+                    <ItemView
+                      asyncQuestionReplyDisabled={asyncQuestionReplyDisabled}
+                      {...(onReplyToAsyncQuestion === undefined ? {} : { onReplyToAsyncQuestion })}
+                      blobUrlFactory={blobUrlFactory}
+                      item={item}
+                      streaming={turn.status === "inProgress" && entry.isLastSegmentInTurn}
+                      {...(turn.completedAt === undefined
+                        ? {}
+                        : { turnCompletedAt: turn.completedAt })}
+                      {...(turn.startedAt === undefined
+                        ? {}
+                        : { turnStartedAt: turn.startedAt })}
+                      {...(onForkTurn === undefined
+                        ? {}
+                        : { onFork: () => onForkTurn(turn.id, isLatestTurn) })}
+                      {...(onOpenLink === undefined ? {} : { onOpenLink })}
+                      {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+                      {...(onOpenImage === undefined ? {} : { onOpenImage })}
+                      {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+                      {...(
+                        onRunShellCommand === undefined || turn.status !== "completed"
+                          ? {}
+                          : { onRunShellCommand }
+                      )}
+                      {...(readThreadImage === undefined ? {} : { readThreadImage })}
+                      shellCommandDisabled={shellCommandDisabled}
+                      threadId={threadId}
+                    />
+                  );
+                  return (
+                    <div className={styles.workGroupItem} key={entry.key}>
+                      {item.type === "agentMessage" ? (
+                        <AutomationContext
+                          value={{
+                            turn,
+                            messageId: item.id,
+                            page: turnItemPage,
+                            loadPage: onLoadTurnItemPage,
+                          }}
+                        >
+                          {itemNode}
+                        </AutomationContext>
+                      ) : (
+                        <ApprovalContext value={approvals}>{itemNode}</ApprovalContext>
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <div className={styles.workGroupItem} key={entry.key}>
+                    <ApprovalContext value={approvals}>
+                      <ProcessBlock
+                        approvals={approvals}
+                        blobUrlFactory={blobUrlFactory}
+                        clock={clock}
+                        commandLocationRequest={commandLocationRequest}
+                        hasFinalAnswer={hasFinalAnswer}
+                        isFirstProcessBlockInTurn={entry.isFirstProcessBlockInTurn}
+                        isOnlyProcessBlockInTurn={entry.isOnlyProcessBlockInTurn}
+                        items={entry.segment.items}
+                        nextDirectItem={entry.nextDirectItem}
+                        onBatchToggleTurn={onBatchToggleTurn}
+                        onUserExpandedChange={(expanded) =>
+                          handleChildUserExpandedChange(entry.key, expanded)
+                        }
+                        onUserRequestDetails={handleChildUserRequestDetails}
+                        threadId={threadId}
+                        turn={turn}
+                        turnBatchToggle={turnBatchToggle}
+                        workRunning={entry.segment.workRunning}
+                        {...(
+                          !entry.hostsTurnDetails || turnItemPage === undefined
+                            ? {}
+                            : { detailsPage: turnItemPage }
+                        )}
+                        {...(
+                          !entry.hostsTurnDetails || onLoadTurnItemPage === undefined
+                            ? {}
+                            : { onLoadDetails: () => onLoadTurnItemPage(turn.id) }
+                        )}
+                        {...(onOpenLink === undefined ? {} : { onOpenLink })}
+                        {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+                        {...(onOpenImage === undefined ? {} : { onOpenImage })}
+                        {...(onOpenTextPreview === undefined ? {} : { onOpenTextPreview })}
+                        {...(readThreadImage === undefined ? {} : { readThreadImage })}
+                      />
+                    </ApprovalContext>
+                  </div>
+                );
+              })}
+              {collapsible && segmentEntries.length >= WORK_GROUP_BOTTOM_COLLAPSE_THRESHOLD ? (
+                <button
+                  className={styles.workGroupCollapseFooter}
+                  onClick={() => {
+                    userToggledRef.current = true;
+                    const header = headerRef.current;
+                    if (header !== null) {
+                      transition.prepareToggle(header);
+                    }
+                    transition.setUserOpen(false);
+                  }}
+                  type="button"
+                >
+                  收起工作过程
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function ProcessBlock({
   approvals,
   blobUrlFactory,
@@ -3215,6 +3674,8 @@ function ProcessBlock({
   onOpenImage,
   onOpenLink,
   onOpenTextPreview,
+  onUserExpandedChange,
+  onUserRequestDetails,
   readThreadImage,
   threadId,
   turn,
@@ -3237,6 +3698,8 @@ function ProcessBlock({
   readonly onOpenImage?: (url: string, name: string) => void;
   readonly onOpenLink?: (link: string) => void;
   readonly onOpenTextPreview?: (request: TextPreviewRequest) => void;
+  readonly onUserExpandedChange?: (expanded: boolean) => void;
+  readonly onUserRequestDetails?: () => void;
   readonly readThreadImage?: ThreadImageReader;
   readonly threadId: string;
   readonly turn: ThreadTurn;
@@ -3424,6 +3887,12 @@ function ProcessBlock({
     }
   }, [commandLocationRequestId, keepStandalone, setOpen]);
 
+  const onUserExpandedChangeRef = useRef(onUserExpandedChange);
+  onUserExpandedChangeRef.current = onUserExpandedChange;
+  useEffect(() => () => {
+    onUserExpandedChangeRef.current?.(false);
+  }, []);
+
   useEffect(() => {
     if (
       turnBatchToggle === null ||
@@ -3435,13 +3904,16 @@ function ProcessBlock({
     lastAppliedBatchSeqRef.current = turnBatchToggle.seq;
     if (turnBatchToggle.expanded && canLoadDetails && !detailsHydrated) {
       expandAfterLoad.current = true;
+      onUserRequestDetails?.();
+      onUserExpandedChange?.(true);
       void onLoadDetails();
       return;
     }
     if (transition.targetExpandedRef.current !== turnBatchToggle.expanded) {
+      onUserExpandedChange?.(turnBatchToggle.expanded);
       setUserOpen(turnBatchToggle.expanded);
     }
-  }, [canLoadDetails, detailsHydrated, onLoadDetails, setUserOpen, transition.targetExpandedRef, turn.id, turnBatchToggle]);
+  }, [canLoadDetails, detailsHydrated, onLoadDetails, onUserExpandedChange, onUserRequestDetails, setUserOpen, transition.targetExpandedRef, turn.id, turnBatchToggle]);
 
   const toggle = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const nextExpanded = transition.prepareToggle(event.currentTarget);
@@ -3452,9 +3924,12 @@ function ProcessBlock({
     }
     if (nextExpanded && canLoadDetails && !detailsHydrated) {
       expandAfterLoad.current = true;
+      onUserRequestDetails?.();
+      onUserExpandedChange?.(true);
       void onLoadDetails();
       return;
     }
+    onUserExpandedChange?.(nextExpanded);
     transition.setUserOpen(nextExpanded);
   };
 
@@ -3590,6 +4065,7 @@ function ProcessBlock({
                     if (header !== null) {
                       transition.prepareToggle(header);
                     }
+                    onUserExpandedChange?.(false);
                     transition.setUserOpen(false);
                   }}
                   type="button"
@@ -4387,7 +4863,7 @@ function conversationRows(
       firstProcessIndex = deferredActivitiesIndex;
     }
     const hasFinalAnswer = segments.some(
-      (segment) => segment.type === "item" && isFinalAnswer(segment.item),
+      (segment) => segment.type === "item" && isVisibleFinalAnswer(segment.item),
     );
     const processBlockIndices: number[] = [];
     segments.forEach((segment, index) => {
@@ -4398,8 +4874,14 @@ function conversationRows(
     const processBlockCountInTurn = processBlockIndices.length;
     const firstProcessBlockSegmentIndex = processBlockIndices[0] ?? -1;
     const lastProcessBlockSegmentIndex = processBlockIndices.at(-1) ?? -1;
+    const flowUnits = groupTurnSegments(segments);
+    const hasCollapsibleWorkGroup = flowUnits.some(
+      (unit) => unit.type === "workGroup" && unit.collapsible,
+    );
     const turnWorkSummaryDurationText =
-      turn.status !== "inProgress" && processBlockCountInTurn >= 2
+      !hasCollapsibleWorkGroup &&
+      turn.status !== "inProgress" &&
+      processBlockCountInTurn >= 2
         ? formatBlockDuration(
             resolveTurnWorkDurationMs({
               approvals,
@@ -4410,38 +4892,93 @@ function conversationRows(
             }),
           )
         : null;
-    const usedIdentities = new Set<string>();
-    segments.forEach((segment, segmentIndex) => {
+    const usedRowIdentities = new Set<string>();
+    const claimRowIdentity = (baseIdentity: string) => {
+      let identity = baseIdentity;
+      let suffix = 1;
+      while (usedRowIdentities.has(identity)) {
+        identity = `${baseIdentity}-${suffix++}`;
+      }
+      usedRowIdentities.add(identity);
+      return identity;
+    };
+    const usedSegmentIdentities = new Set<string>();
+    const claimSegmentIdentity = (segment: TurnSegment, segmentIndex: number) => {
       // 加载历史详情可能在首个过程块前插入进度说明，保持入口和实际标题为同一个节点
       const baseIdentity = segment.type === "item"
         ? segment.item.id
         : segmentIndex === firstProcessIndex ? "turn-details" : `activities-${segment.anchorId}`;
       let identity = baseIdentity;
       let suffix = 1;
-      while (usedIdentities.has(identity)) {
+      while (usedSegmentIdentities.has(identity)) {
         identity = `${baseIdentity}-${suffix++}`;
       }
-      usedIdentities.add(identity);
-      const nextSegment = segments[segmentIndex + 1];
-      const nextDirectItem = nextSegment?.type === "item" ? nextSegment.item : null;
+      usedSegmentIdentities.add(identity);
+      return identity;
+    };
+
+    let workGroupOrderInTurn = 0;
+    flowUnits.forEach((unit, unitIndex) => {
+      if (unit.type === "exposed") {
+        const { segment, segmentIndex } = unit;
+        const identity = claimRowIdentity(claimSegmentIdentity(segment, segmentIndex));
+        const nextSegment = segments[segmentIndex + 1];
+        const nextDirectItem = nextSegment?.type === "item" ? nextSegment.item : null;
+        rows.push({
+          key: `${turn.id}:segment:${identity}`,
+          type: "segment",
+          firstInTurn: unitIndex === 0,
+          hasFinalAnswer,
+          hostsTurnDetails: false,
+          isFirstProcessBlockInTurn: false,
+          isLastSegmentInTurn: segmentIndex === segments.length - 1,
+          isLatestTurn: turnIndex === turns.length - 1,
+          isOnlyProcessBlockInTurn: processBlockCountInTurn === 1,
+          nextDirectItem,
+          approvals,
+          segment,
+          turn,
+        });
+        return;
+      }
+
+      const groupIdentity = claimRowIdentity(`work-group:${unit.anchorId}`);
+      const isFirstWorkGroupInTurn = workGroupOrderInTurn === 0;
+      workGroupOrderInTurn += 1;
+      const segmentEntries: WorkGroupSegmentEntry[] = unit.segments.map((segment, indexInGroup) => {
+        const segmentIndex = unit.segmentIndices[indexInGroup]!;
+        const identity = claimSegmentIdentity(segment, segmentIndex);
+        const nextSegment = segments[segmentIndex + 1];
+        const nextDirectItem = nextSegment?.type === "item" ? nextSegment.item : null;
+        return {
+          key: `${turn.id}:segment:${identity}`,
+          segment,
+          hostsTurnDetails: hostsTurnDetails && segmentIndex === firstProcessIndex,
+          isFirstProcessBlockInTurn: segmentIndex === firstProcessBlockSegmentIndex,
+          isLastSegmentInTurn: segmentIndex === segments.length - 1,
+          isOnlyProcessBlockInTurn: processBlockCountInTurn === 1,
+          nextDirectItem,
+        };
+      });
       rows.push({
-        key: `${turn.id}:segment:${identity}`,
-        type: "segment",
-        firstInTurn: segmentIndex === 0,
-        hasFinalAnswer,
-        hostsTurnDetails: hostsTurnDetails && segmentIndex === firstProcessIndex,
-        isFirstProcessBlockInTurn: segmentIndex === firstProcessBlockSegmentIndex,
-        isLastSegmentInTurn: segmentIndex === segments.length - 1,
-        isLatestTurn: turnIndex === turns.length - 1,
-        isOnlyProcessBlockInTurn: processBlockCountInTurn === 1,
-        nextDirectItem,
+        key: `${turn.id}:${groupIdentity}`,
+        type: "workGroup",
+        anchorId: unit.anchorId,
         approvals,
-        segment,
+        collapsible: unit.collapsible,
+        firstInTurn: unitIndex === 0,
+        hasFinalAnswer,
+        isFirstWorkGroupInTurn,
+        isLatestTurn: turnIndex === turns.length - 1,
+        nextDirectItem: unit.nextDirectItem,
+        processBlockCountInTurn,
+        readingItemId: workGroupReadingItemId(segmentEntries),
+        segmentEntries,
         turn,
       });
       if (
         turnWorkSummaryDurationText !== null &&
-        segmentIndex === lastProcessBlockSegmentIndex
+        unit.segmentIndices.includes(lastProcessBlockSegmentIndex)
       ) {
         rows.push({
           key: `${turn.id}:turn-work-summary`,
@@ -4456,15 +4993,33 @@ function conversationRows(
   return rows;
 }
 
+function workGroupReadingItemId(
+  entries: readonly WorkGroupSegmentEntry[],
+): string | undefined {
+  for (const entry of entries) {
+    if (entry.segment.type === "item") {
+      return entry.segment.item.id;
+    }
+    const firstItem = entry.segment.items[0];
+    if (firstItem !== undefined) {
+      return firstItem.id;
+    }
+  }
+  return undefined;
+}
+
 function historyQuestionItems(rows: readonly ConversationRow[]): readonly HistoryQuestion[] {
   const questions: HistoryQuestion[] = [];
   // 逆序扫描，保留同回合内当前问题到下一问题之间的首条最终回答
   let answerSource: string | null = null;
+  let currentTurnId: string | null = null;
   for (let rowIndex = rows.length - 1; rowIndex >= 0; rowIndex -= 1) {
     const row = rows[rowIndex]!;
     if (row.type !== "segment") continue;
-    if (row.isLastSegmentInTurn) answerSource = null;
-    if (row.segment.type !== "item") continue;
+    if (row.turn.id !== currentTurnId) {
+      currentTurnId = row.turn.id;
+      answerSource = null;
+    }
     const item = row.segment.item;
     if (isFinalAnswer(item)) {
       answerSource = item.text;
@@ -4516,25 +5071,22 @@ function conversationItemElement(
   ).find((element) => element.dataset.itemId === itemId) ?? null;
 }
 
-function turnActivityGroups(
-  scroller: HTMLElement,
-  turnId: string,
-): readonly HTMLElement[] {
-  return Array.from(
-    scroller.querySelectorAll<HTMLElement>("[data-turn-id]"),
-  ).filter((row) => row.dataset.turnId === turnId).flatMap((row) =>
-    Array.from(row.querySelectorAll<HTMLElement>("[data-activity-group]"))
-  );
-}
-
 function turnActivityHeaderIsAboveViewport(
   scroller: HTMLElement,
   turnId: string,
 ): boolean {
-  const header = turnActivityGroups(scroller, turnId).at(-1)?.querySelector<
-    HTMLElement
-  >("[data-activity-group-header]");
-  if (header === null || header === undefined) {
+  const turnRows = Array.from(
+    scroller.querySelectorAll<HTMLElement>("[data-turn-id]"),
+  ).filter((row) => row.dataset.turnId === turnId);
+  const headers = turnRows.flatMap((row) =>
+    Array.from(
+      row.querySelectorAll<HTMLElement>(
+        "[data-activity-group-header], [data-work-group-header]",
+      ),
+    ),
+  );
+  const header = headers.at(-1);
+  if (header === undefined) {
     return false;
   }
   const headerRect = header.getBoundingClientRect();

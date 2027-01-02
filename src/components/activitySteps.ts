@@ -28,6 +28,7 @@ export const PROCESS_COLLAPSE_THRESHOLD = 10;
 export const PROCESS_HEAD_KEEP = 2;
 export const PROCESS_TAIL_KEEP = 4;
 export const PROCESS_BOTTOM_COLLAPSE_THRESHOLD = 6;
+export const WORK_GROUP_BOTTOM_COLLAPSE_THRESHOLD = 4;
 
 function isStepPinned(
   step: Step,
@@ -119,6 +120,33 @@ export type TurnSegment =
       readonly workRunning: boolean;
     };
 
+export type TurnFlowUnit =
+  | {
+      readonly type: "exposed";
+      readonly segment: Extract<TurnSegment, { type: "item" }>;
+      readonly segmentIndex: number;
+    }
+  | {
+      readonly type: "workGroup";
+      readonly anchorId: string;
+      readonly collapsible: boolean;
+      readonly nextDirectItem: Item | null;
+      readonly segmentIndices: readonly number[];
+      readonly segments: readonly TurnSegment[];
+    };
+
+export interface WorkProcessGroupSummary {
+  readonly additions: number;
+  readonly commentaryCount: number;
+  readonly deletions: number;
+  readonly durationText: string | null;
+  readonly failedCount: number;
+  readonly hasError: boolean;
+  readonly label: string;
+  readonly processBlockCount: number;
+  readonly runningCommandCount: number;
+}
+
 export interface FileChangeStats {
   readonly additions: number;
   readonly deletions: number;
@@ -150,12 +178,103 @@ export function isFinalAnswer(
     && !isAsyncQuestionMessage(item);
 }
 
+export function isVisibleFinalAnswer(
+  item: Item,
+): item is Extract<Item, { type: "agentMessage" }> {
+  return isFinalAnswer(item) && item.text.trim().length > 0;
+}
+
 export function isCommentaryMessage(
   item: Item,
 ): item is Extract<Item, { type: "agentMessage" }> {
   return item.type === "agentMessage"
     && item.phase === "commentary"
     && !isAsyncQuestionMessage(item);
+}
+
+export function isSystemDividerItem(item: Item): boolean {
+  return item.type === "enteredReviewMode" ||
+    item.type === "exitedReviewMode" ||
+    item.type === "contextCompaction";
+}
+
+export function isWorkProcessSegment(segment: TurnSegment): boolean {
+  if (segment.type === "activities") {
+    return true;
+  }
+  return isCommentaryMessage(segment.item) || isSystemDividerItem(segment.item);
+}
+
+/**
+ * 按外露项（userMessage / final_answer / asyncQuestion / userShellCommand）切分连续工作过程区间。
+ * 仅当区间位于某条非空 final_answer 之前，且包含至少一条进度汇报、或至少两个过程块、或系统分隔项时，
+ * 才启用上级折叠（collapsible = true），单过程块免套壳。
+ */
+export function groupTurnSegments(
+  segments: readonly TurnSegment[],
+): readonly TurnFlowUnit[] {
+  const hasVisibleFinalAnswerAfter = new Array<boolean>(segments.length).fill(false);
+  let seenVisibleFinalAnswer = false;
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    hasVisibleFinalAnswerAfter[index] = seenVisibleFinalAnswer;
+    const segment = segments[index]!;
+    if (segment.type === "item" && isVisibleFinalAnswer(segment.item)) {
+      seenVisibleFinalAnswer = true;
+    }
+  }
+
+  const units: TurnFlowUnit[] = [];
+  let workSegments: TurnSegment[] = [];
+  let workIndices: number[] = [];
+  let lastExposedId = "start";
+
+  const flushWorkGroup = (nextDirectItem: Item | null) => {
+    if (workSegments.length === 0) return;
+    const lastWorkIndex = workIndices[workIndices.length - 1]!;
+    let commentaryCount = 0;
+    let processBlockCount = 0;
+    let systemDividerCount = 0;
+    for (const segment of workSegments) {
+      if (segment.type === "activities") {
+        processBlockCount += 1;
+      } else if (isCommentaryMessage(segment.item)) {
+        commentaryCount += 1;
+      } else if (isSystemDividerItem(segment.item)) {
+        systemDividerCount += 1;
+      }
+    }
+    const qualifiesForGroup =
+      commentaryCount >= 1 || processBlockCount >= 2 || systemDividerCount >= 1;
+    units.push({
+      type: "workGroup",
+      anchorId: lastExposedId,
+      collapsible: Boolean(hasVisibleFinalAnswerAfter[lastWorkIndex]) && qualifiesForGroup,
+      nextDirectItem,
+      segmentIndices: workIndices,
+      segments: workSegments,
+    });
+    workSegments = [];
+    workIndices = [];
+  };
+
+  segments.forEach((segment, segmentIndex) => {
+    if (isWorkProcessSegment(segment)) {
+      workSegments.push(segment);
+      workIndices.push(segmentIndex);
+      return;
+    }
+    const exposedSegment = segment as Extract<TurnSegment, { type: "item" }>;
+    flushWorkGroup(exposedSegment.item);
+    units.push({
+      type: "exposed",
+      segment: exposedSegment,
+      segmentIndex,
+    });
+    lastExposedId = exposedSegment.item.id;
+  });
+  flushWorkGroup(null);
+
+  return units;
 }
 
 export function isDirectTurnItem(item: Item): boolean {
@@ -874,5 +993,74 @@ export function summarizeProcessBlock({
     isRunning: false,
     isWaitingForUser: false,
     label: completedActionsLabel ?? (turnFailed ? "执行失败" : "已完成"),
+  };
+}
+
+export function summarizeWorkProcessGroup({
+  durationMs,
+  segments,
+  status,
+}: {
+  readonly durationMs: number | null;
+  readonly segments: readonly TurnSegment[];
+  readonly status: ThreadTurn["status"];
+}): WorkProcessGroupSummary {
+  let commentaryCount = 0;
+  let processBlockCount = 0;
+  let additions = 0;
+  let deletions = 0;
+  let failedCount = 0;
+  let runningCommandCount = 0;
+
+  for (const segment of segments) {
+    if (segment.type === "item") {
+      if (isCommentaryMessage(segment.item)) {
+        commentaryCount += 1;
+      }
+      continue;
+    }
+    processBlockCount += 1;
+    for (const item of segment.items) {
+      if (item.type === "commandExecution" && item.status === "inProgress") {
+        runningCommandCount += 1;
+      }
+      if (isItemFailed(item)) {
+        failedCount += 1;
+      }
+      if (item.type === "fileChange") {
+        for (const change of item.changes) {
+          const stats = fileChangeStats(change);
+          if (stats !== null) {
+            additions += stats.additions;
+            deletions += stats.deletions;
+          }
+        }
+      }
+    }
+  }
+
+  const durationText = formatBlockDuration(durationMs);
+  const label = durationText !== null
+    ? status === "interrupted"
+      ? `已停止 · 已工作 ${durationText}`
+      : status === "failed"
+        ? `工作失败 · ${durationText}`
+        : `已工作 ${durationText}`
+    : status === "interrupted"
+      ? "已停止"
+      : status === "failed"
+        ? "工作失败"
+        : "工作过程";
+
+  return {
+    additions,
+    commentaryCount,
+    deletions,
+    durationText,
+    failedCount,
+    hasError: failedCount > 0 || status === "failed",
+    label,
+    processBlockCount,
+    runningCommandCount,
   };
 }

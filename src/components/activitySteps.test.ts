@@ -5,8 +5,10 @@ import {
   activitySteps,
   commandStepIconKind,
   groupTurnItems,
+  groupTurnSegments,
   partitionProcessSteps,
   summarizeProcessBlock,
+  summarizeWorkProcessGroup,
   type Step,
 } from "./activitySteps";
 
@@ -462,5 +464,158 @@ describe("partitionProcessSteps", () => {
       "s13",
       "s14",
     ]);
+  });
+});
+
+describe("groupTurnSegments", () => {
+  it("按外露项切分连续工作过程区间，仅在非空 final_answer 前且满足条件时启用折叠", () => {
+    const items: Item[] = [
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "重构" }] },
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "第一阶段" },
+      READ_CMD("r1", "a.ts", "src/a.ts"),
+      { id: "shell", type: "commandExecution", source: "userShell", status: "completed", command: "pwd", commandActions: [], cwd: "/workspace" },
+      READ_CMD("r2", "b.ts", "src/b.ts"),
+      { id: "ans", type: "agentMessage", phase: "final_answer", text: "已完成" },
+    ];
+    const units = groupTurnSegments(groupTurnItems(items, false));
+    expect(units.map((unit) =>
+      unit.type === "exposed"
+        ? `exposed:${unit.segment.item.id}`
+        : `group:${unit.anchorId}:${unit.collapsible}:${unit.segments.length}`,
+    )).toEqual([
+      "exposed:u1",
+      "group:u1:true:2", // 有 commentary 且在非空 final_answer 之前
+      "exposed:shell",
+      "group:shell:false:1", // 仅单过程块免套壳
+      "exposed:ans",
+    ]);
+  });
+
+  it("空 final_answer 不触发折叠，收到非空文本后才启用折叠", () => {
+    const base: Item[] = [
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "开始" }] },
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "正在分析" },
+      READ_CMD("r1", "a.ts", "src/a.ts"),
+    ];
+    const withBlankFinal = groupTurnSegments(groupTurnItems([
+      ...base,
+      { id: "ans", type: "agentMessage", phase: "final_answer", text: "  \n " },
+    ], true));
+    expect(withBlankFinal[1]).toMatchObject({ type: "workGroup", anchorId: "u1", collapsible: false });
+
+    const withVisibleFinal = groupTurnSegments(groupTurnItems([
+      ...base,
+      { id: "ans", type: "agentMessage", phase: "final_answer", text: "结论" },
+    ], true));
+    expect(withVisibleFinal[1]).toMatchObject({ type: "workGroup", anchorId: "u1", collapsible: true });
+  });
+
+  it("包含系统分隔项或至少两个过程块时在非空 final_answer 前启用折叠，无 final_answer 不折叠", () => {
+    const withCompaction = groupTurnSegments(groupTurnItems([
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "继续" }] },
+      READ_CMD("r1", "a.ts", "src/a.ts"),
+      { id: "compact", type: "contextCompaction" },
+      READ_CMD("r2", "b.ts", "src/b.ts"),
+      { id: "ans", type: "agentMessage", phase: "final_answer", text: "搞定" },
+    ], false));
+    expect(withCompaction[1]).toMatchObject({ type: "workGroup", collapsible: true });
+
+    const withoutFinalAnswer = groupTurnSegments(groupTurnItems([
+      { id: "u1", type: "userMessage", content: [{ type: "text", text: "继续" }] },
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "进度一" },
+      READ_CMD("r1", "a.ts", "src/a.ts"),
+    ], false));
+    expect(withoutFinalAnswer[1]).toMatchObject({ type: "workGroup", collapsible: false });
+  });
+});
+
+describe("summarizeWorkProcessGroup", () => {
+  it("按状态与耗时生成极简工作概览，并聚合进度汇报、diff、失败与运行中命令", () => {
+    const segments = groupTurnItems([
+      { id: "c1", type: "agentMessage", phase: "commentary", text: "阶段一" },
+      {
+        id: "fc1",
+        type: "fileChange",
+        status: "completed",
+        changes: [{ path: "src/a.ts", kind: { type: "update" }, diff: "--- a\n+++ b\n+1\n+2\n-3" }],
+      },
+      { id: "c2", type: "agentMessage", phase: "commentary", text: "阶段二" },
+      {
+        id: "cmd-fail",
+        type: "commandExecution",
+        status: "completed",
+        exitCode: 1,
+        command: "vitest",
+        commandActions: [],
+        cwd: "/workspace",
+      },
+      {
+        id: "cmd-bg",
+        type: "commandExecution",
+        status: "inProgress",
+        command: "pnpm dev",
+        commandActions: [],
+        cwd: "/workspace",
+      },
+    ], false);
+
+    expect(summarizeWorkProcessGroup({
+      durationMs: 12_400,
+      segments,
+      status: "completed",
+    })).toEqual({
+      additions: 2,
+      commentaryCount: 2,
+      deletions: 1,
+      durationText: "12s",
+      failedCount: 1,
+      hasError: true,
+      label: "已工作 12s",
+      processBlockCount: 2,
+      runningCommandCount: 1,
+    });
+
+    expect(summarizeWorkProcessGroup({
+      durationMs: 42_000,
+      segments,
+      status: "interrupted",
+    })).toMatchObject({
+      label: "已停止 · 已工作 42s",
+    });
+
+    expect(summarizeWorkProcessGroup({
+      durationMs: 35_000,
+      segments,
+      status: "failed",
+    })).toMatchObject({
+      hasError: true,
+      label: "工作失败 · 35s",
+    });
+
+    expect(summarizeWorkProcessGroup({
+      durationMs: 500,
+      segments: groupTurnItems([{ id: "c1", type: "agentMessage", phase: "commentary", text: "汇报" }], false),
+      status: "completed",
+    })).toMatchObject({
+      durationText: null,
+      label: "工作过程",
+    });
+
+    expect(summarizeWorkProcessGroup({
+      durationMs: null,
+      segments: [],
+      status: "interrupted",
+    })).toMatchObject({
+      label: "已停止",
+    });
+
+    expect(summarizeWorkProcessGroup({
+      durationMs: null,
+      segments: [],
+      status: "failed",
+    })).toMatchObject({
+      hasError: true,
+      label: "工作失败",
+    });
   });
 });

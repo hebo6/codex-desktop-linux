@@ -302,12 +302,18 @@ export function resolveTurnWorkDurationMs({
   turn,
   hasFinalAnswer,
   nowServerMs,
+  isFirstProcessBlockInTurn = true,
+  isOnlyProcessBlockInTurn,
+  nextDirectItemAfterSegments = null,
 }: {
   readonly segments: readonly TurnSegmentLike[];
   readonly approvals: ApprovalIndex;
   readonly turn: ThreadTurn;
   readonly hasFinalAnswer: boolean;
   readonly nowServerMs: number;
+  readonly isFirstProcessBlockInTurn?: boolean;
+  readonly isOnlyProcessBlockInTurn?: boolean;
+  readonly nextDirectItemAfterSegments?: WorkflowItem | null;
 }): number | null {
   const activityIndices: number[] = [];
   for (let index = 0; index < segments.length; index += 1) {
@@ -332,15 +338,17 @@ export function resolveTurnWorkDurationMs({
     const nextDirectItem =
       nextSegment?.type === "item" && nextSegment.item !== undefined
         ? nextSegment.item
-        : null;
+        : segmentIndex === segments.length - 1
+          ? nextDirectItemAfterSegments
+          : null;
     const span = resolveProcessBlockSpan({
       items,
       approvals,
       isRunning: Boolean(segment.workRunning) || runningCommandCount > 0,
       nextDirectItem,
       turn,
-      isFirstProcessBlockInTurn: orderIndex === 0,
-      isOnlyProcessBlockInTurn: activityIndices.length === 1,
+      isFirstProcessBlockInTurn: isFirstProcessBlockInTurn && orderIndex === 0,
+      isOnlyProcessBlockInTurn: isOnlyProcessBlockInTurn ?? activityIndices.length === 1,
       hasFinalAnswer,
       nowServerMs,
     });

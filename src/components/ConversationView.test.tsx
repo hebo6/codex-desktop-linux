@@ -507,7 +507,10 @@ describe("ConversationView", () => {
       />,
     );
 
-    const collapsedGroups = screen.getAllByRole("button", { name: "已思考" });
+    const workGroupHeader = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+    expect(workGroupHeader).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(workGroupHeader);
+    const collapsedGroups = await screen.findAllByRole("button", { name: "已思考" });
     expect(collapsedGroups).toHaveLength(2);
     fireEvent.click(collapsedGroups[0]!);
     expect(onLoadTurnItemPage).toHaveBeenCalledWith("turn-1");
@@ -641,6 +644,7 @@ describe("ConversationView", () => {
     };
     render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
     expect(await screen.findAllByText(/无法加载可视化/u)).toHaveLength(2);
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-work-group-header]")!);
     await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
   });
 
@@ -663,6 +667,7 @@ describe("ConversationView", () => {
     rerender(view(text));
     expect(answer).toHaveTextContent("未找到此任务的记录");
     expect(answer).not.toHaveTextContent(/genui|已启用/u);
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-work-group-header]")!);
     expect(screen.getAllByText(text)).toHaveLength(2);
   });
 
@@ -1086,15 +1091,20 @@ describe("ConversationView", () => {
       />,
     );
 
+    const workGroupHeader = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+    expect(workGroupHeader).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("已经完成检查")).toBeVisible();
+    // 历史回合带最终回答时，本轮工作过程默认折叠，展开后完整展示进度说明与过程块
+    expect(screen.queryByText("我会先检查关键路径")).not.toBeInTheDocument();
+    fireEvent.click(workGroupHeader);
+    await waitFor(() => expect(screen.getByText("我会先检查关键路径")).toBeVisible());
+    expect(screen.getByText("我会先检查关键路径").closest("[data-commentary]")).not.toBeNull();
+
     const activityGroups = Array.from(
       document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
     );
     expect(activityGroups).toHaveLength(2);
     expect(getComputedStyle(activityGroups[0]!).position).toBe("static");
-    expect(screen.getByText("已经完成检查")).toBeVisible();
-    // 进度说明正文直出，不折叠在过程块内
-    expect(screen.getByText("我会先检查关键路径")).toBeVisible();
-    expect(screen.getByText("我会先检查关键路径").closest("[data-commentary]")).not.toBeNull();
     for (const activityGroup of activityGroups) {
       expect(activityGroup).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(activityGroup);
@@ -2667,6 +2677,8 @@ describe("ConversationView", () => {
       scrollHeight: { configurable: true, get: () => scrollHeight },
     });
     await finishAnimationFrame();
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-work-group-header]")!);
+    await finishAnimationFrame();
     scroller.scrollTop = 800;
     fireEvent.scroll(scroller);
 
@@ -2702,6 +2714,8 @@ describe("ConversationView", () => {
       scrollHeight: { configurable: true, get: () => scrollHeight },
     });
     act(() => vi.advanceTimersByTime(20));
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-work-group-header]")!);
+    act(() => vi.advanceTimersByTime(270));
     scroller.scrollTop = 800;
     fireEvent.scroll(scroller);
 
@@ -2737,6 +2751,11 @@ describe("ConversationView", () => {
       });
       vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 48, 800, viewport + 26));
       act(() => vi.advanceTimersByTime(20));
+      const workGroupHeader = scroller.querySelector<HTMLButtonElement>("[data-work-group-header]");
+      if (workGroupHeader !== null) {
+        fireEvent.click(workGroupHeader);
+        act(() => vi.advanceTimersByTime(270));
+      }
       userScroll(scroller, 800);
       const header = scroller.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]")[0]!;
       const place = (button: HTMLElement, top: number, growth: number) => {
@@ -4441,7 +4460,7 @@ describe("ConversationView", () => {
     });
   });
 
-  it("用户停止后保留最终回答和直出进度说明，过程块以中性停止摘要冻结耗时", () => {
+  it("用户停止后保留最终回答和直出进度说明，过程块以中性停止摘要冻结耗时", async () => {
     const interruptedTurn = {
       durationMs: 10_000,
       id: "turn-interrupted",
@@ -4470,11 +4489,15 @@ describe("ConversationView", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /已停止 · 读取了 1 个文件 · 10s/u })).toHaveAttribute(
+    const workGroupHeader = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+    expect(workGroupHeader).toHaveAttribute("aria-expanded", "false");
+    expect(workGroupHeader).toHaveAccessibleName(/已停止 · 已工作 10s · 1 次进度汇报/u);
+    expect(screen.getByText("计划已制定")).toBeVisible();
+    fireEvent.click(workGroupHeader);
+    expect(await screen.findByRole("button", { name: /已停止 · 读取了 1 个文件 · 10s/u })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
-    expect(screen.getByText("计划已制定")).toBeVisible();
     expect(screen.getByText("正在准备执行")).toBeVisible();
   });
 
@@ -4502,6 +4525,10 @@ describe("ConversationView", () => {
       ],
     };
     render(<ConversationView restoredThread={{ ...RESTORED, turns: [turnA, turnB] }} />);
+
+    // turnA 含进度汇报收敛为上级工作过程组，turnB 单过程块免套壳
+    const turnAWorkGroup = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+    fireEvent.click(turnAWorkGroup);
 
     const headers = Array.from(
       document.querySelectorAll<HTMLButtonElement>("[data-activity-group-header]"),
@@ -6093,44 +6120,47 @@ describe("ConversationView", () => {
   });
 
   it.each([
-    { status: "completed" as const, expected: "本轮工作 · 1m 24s", d1: 44_000, d2: 40_000 },
-    { status: "interrupted" as const, expected: "已停止 · 已工作 42s", d1: 20_000, d2: 22_000 },
-    { status: "failed" as const, expected: "工作失败 · 35s", d1: 15_000, d2: 20_000 },
-  ])("多段工作流收尾总结条在 $status 态渲染 $expected 并位于最终回答之前", ({ status, expected, d1, d2 }) => {
-    const turn: ThreadTurn = {
+    { status: "completed" as const, expected: "已工作 1m 24s", summaryExpected: "本轮工作 · 1m 24s", d1: 44_000, d2: 40_000 },
+    { status: "interrupted" as const, expected: "已停止 · 已工作 42s", summaryExpected: "已停止 · 已工作 42s", d1: 20_000, d2: 22_000 },
+    { status: "failed" as const, expected: "工作失败 · 35s", summaryExpected: "工作失败 · 35s", d1: 15_000, d2: 20_000 },
+  ])("多段工作流在 $status 态：带最终回答由上级折叠栏吸纳汇总，无最终回答保留收尾总结条", ({ status, expected, summaryExpected, d1, d2 }) => {
+    const baseItems: ThreadTurn["items"] = [
+      { id: "u-m", type: "userMessage", content: [{ type: "text", text: "多阶段任务" }] },
+      {
+        id: "c-m1",
+        type: "commandExecution",
+        status: "completed",
+        command: "ls",
+        commandActions: [],
+        cwd: "/workspace",
+        startedAtMs: 10_000,
+        completedAtMs: 10_000 + d1,
+      },
+      {
+        id: "mid-m",
+        type: "agentMessage",
+        phase: "commentary",
+        text: "进入第二阶段",
+        startedAtMs: 10_000 + d1,
+        completedAtMs: 20_000 + d1,
+      },
+      {
+        id: "c-m2",
+        type: "commandExecution",
+        status: "completed",
+        command: "pnpm test",
+        commandActions: [],
+        cwd: "/workspace",
+        startedAtMs: 20_000 + d1,
+        completedAtMs: 20_000 + d1 + d2,
+      },
+    ];
+    const withAnswerTurn: ThreadTurn = {
       id: `turn-multi-${status}`,
       status,
       itemsView: "full",
       items: [
-        { id: "u-m", type: "userMessage", content: [{ type: "text", text: "多阶段任务" }] },
-        {
-          id: "c-m1",
-          type: "commandExecution",
-          status: "completed",
-          command: "ls",
-          commandActions: [],
-          cwd: "/workspace",
-          startedAtMs: 10_000,
-          completedAtMs: 10_000 + d1,
-        },
-        {
-          id: "mid-m",
-          type: "agentMessage",
-          phase: "commentary",
-          text: "进入第二阶段",
-          startedAtMs: 10_000 + d1,
-          completedAtMs: 20_000 + d1,
-        },
-        {
-          id: "c-m2",
-          type: "commandExecution",
-          status: "completed",
-          command: "pnpm test",
-          commandActions: [],
-          cwd: "/workspace",
-          startedAtMs: 20_000 + d1,
-          completedAtMs: 20_000 + d1 + d2,
-        },
+        ...baseItems,
         {
           id: "ans-m",
           type: "agentMessage",
@@ -6141,17 +6171,34 @@ describe("ConversationView", () => {
         },
       ],
     };
-    render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+    const { unmount } = render(<ConversationView restoredThread={{ ...RESTORED, turns: [withAnswerTurn] }} />);
 
-    const summary = document.querySelector<HTMLElement>("[data-turn-work-summary]")!;
-    expect(summary).toBeVisible();
-    expect(summary).toHaveTextContent(expected);
+    // 已有上级折叠栏覆盖本轮工作过程，不再重复渲染 TurnWorkSummary
+    expect(document.querySelector("[data-turn-work-summary]")).toBeNull();
+    const groupHeader = document.querySelector<HTMLElement>("[data-work-group-header]")!;
+    expect(groupHeader).toBeVisible();
+    expect(groupHeader).toHaveTextContent(expected);
+    expect(groupHeader).toHaveTextContent("1 次进度汇报");
 
     const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-row-type]"));
-    const summaryIdx = rows.findIndex((row) => row.dataset.rowType === "turnWorkSummary");
+    const groupIdx = rows.findIndex((row) => row.dataset.rowType === "workGroup");
     const answerIdx = rows.findIndex((row) => row.dataset.readingItemId === "ans-m");
-    expect(summaryIdx).toBeGreaterThan(0);
-    expect(summaryIdx).toBeLessThan(answerIdx);
+    expect(groupIdx).toBeGreaterThan(0);
+    expect(groupIdx).toBeLessThan(answerIdx);
+    unmount();
+
+    // 未启用上级折叠组且回合结束有 >= 2 个过程块时保留 TurnWorkSummary
+    const withoutAnswerTurn: ThreadTurn = {
+      id: `turn-multi-no-answer-${status}`,
+      status,
+      itemsView: "full",
+      items: baseItems,
+    };
+    render(<ConversationView restoredThread={{ ...RESTORED, turns: [withoutAnswerTurn] }} />);
+    expect(document.querySelector("[data-work-group-header]")).toBeNull();
+    const summary = document.querySelector<HTMLElement>("[data-turn-work-summary]")!;
+    expect(summary).toBeVisible();
+    expect(summary).toHaveTextContent(summaryExpected);
   });
 
   it("展开过程块后在全类型步骤右侧柔和展示高精度单步耗时", async () => {
@@ -6226,6 +6273,416 @@ describe("ConversationView", () => {
       expect(screen.getByText("1.6s")).toBeVisible();
       expect(screen.getByText("750ms")).toBeVisible();
       expect(screen.getByText("3s")).toBeVisible();
+    });
+  });
+
+  describe("本轮工作过程上级可折叠容器", () => {
+    it("运行中无非空最终回答时不显示折叠栏，收到首个非空 final_answer 后原地收敛并自动折叠", () => {
+      vi.useFakeTimers();
+      const baseItems: ThreadTurn["items"] = [
+        { id: "u-wg", type: "userMessage", content: [{ type: "text", text: "分析代码" }] },
+        { id: "c-wg-1", type: "agentMessage", phase: "commentary", text: "先查看入口文件" },
+        {
+          id: "cmd-wg-1",
+          type: "commandExecution",
+          status: "completed",
+          command: "cat src/App.tsx",
+          commandActions: [{ type: "read", name: "App.tsx", path: "/workspace/src/App.tsx", command: "cat src/App.tsx" }],
+          cwd: "/workspace",
+          startedAtMs: 10_000,
+          completedAtMs: 16_000,
+        },
+      ];
+      const runningTurn: ThreadTurn = {
+        id: "turn-wg-live",
+        status: "inProgress",
+        itemsView: "full",
+        items: baseItems,
+      };
+      const { rerender } = render(
+        <ConversationView restoredThread={{ ...RESTORED, turns: [runningTurn] }} />,
+      );
+
+      // 运行中不显示上级折叠栏，保持平铺流式呈现
+      expect(document.querySelector("[data-work-group-header]")).toBeNull();
+      expect(screen.getByText("先查看入口文件")).toBeVisible();
+      const workGroupNode = document.querySelector("[data-work-group]")!;
+
+      // 收到空白 final_answer 时仍不折叠
+      rerender(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{
+              ...runningTurn,
+              items: [
+                ...baseItems,
+                { id: "ans-wg", type: "agentMessage", phase: "final_answer", text: "   \n " },
+              ],
+            }],
+          }}
+        />,
+      );
+      expect(document.querySelector("[data-work-group-header]")).toBeNull();
+      expect(screen.getByText("先查看入口文件")).toBeVisible();
+
+      // 收到首个非空 final_answer 文本：容器不重挂载，Header 显现并自动触发两阶段折叠
+      rerender(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{
+              ...runningTurn,
+              items: [
+                ...baseItems,
+                { id: "ans-wg", type: "agentMessage", phase: "final_answer", text: "分析完成" },
+              ],
+            }],
+          }}
+        />,
+      );
+      expect(document.querySelector("[data-work-group]")).toBe(workGroupNode);
+      const header = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+      expect(header).toBeVisible();
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      expect(header).toHaveTextContent("已工作 6s");
+      expect(header).toHaveTextContent("1 次进度汇报");
+      expect(screen.getByText("分析完成")).toBeVisible();
+
+      // 80ms 淡出 + 170ms 缩高后卸载展开内容
+      act(() => vi.advanceTimersByTime(300));
+      expect(workGroupNode).toHaveAttribute("data-expanded", "false");
+      expect(screen.queryByText("先查看入口文件")).not.toBeInTheDocument();
+    });
+
+    it("历史带最终回答回合默认折叠，单过程块无进度汇报触发免套壳不渲染上级折叠栏", () => {
+      const collapsibleTurn: ThreadTurn = {
+        id: "turn-wg-history",
+        status: "completed",
+        itemsView: "full",
+        items: [
+          { id: "u-h", type: "userMessage", content: [{ type: "text", text: "排查问题" }] },
+          { id: "c-h", type: "agentMessage", phase: "commentary", text: "定位到异常模块" },
+          {
+            id: "fc-h",
+            type: "fileChange",
+            status: "completed",
+            startedAtMs: 1_000,
+            completedAtMs: 5_000,
+            changes: [{ path: "src/a.ts", kind: { type: "update" }, diff: "--- a\n+++ b\n+x\n+y\n-z" }],
+          },
+          {
+            id: "cmd-h-fail",
+            type: "commandExecution",
+            status: "completed",
+            exitCode: 1,
+            command: "pnpm test",
+            commandActions: [],
+            cwd: "/workspace",
+            startedAtMs: 5_000,
+            completedAtMs: 9_000,
+          },
+          { id: "ans-h", type: "agentMessage", phase: "final_answer", text: "已修复并说明失败原因" },
+        ],
+      };
+      const singleBlockTurn: ThreadTurn = {
+        id: "turn-wg-single",
+        status: "completed",
+        itemsView: "full",
+        items: [
+          { id: "u-single", type: "userMessage", content: [{ type: "text", text: "读个文件" }] },
+          {
+            id: "cmd-single",
+            type: "commandExecution",
+            status: "completed",
+            command: "cat README.md",
+            commandActions: [{ type: "read", name: "README.md", path: "/workspace/README.md", command: "cat README.md" }],
+            cwd: "/workspace",
+          },
+          { id: "ans-single", type: "agentMessage", phase: "final_answer", text: "已读取" },
+        ],
+      };
+
+      render(
+        <ConversationView
+          restoredThread={{ ...RESTORED, turns: [collapsibleTurn, singleBlockTurn] }}
+        />,
+      );
+
+      // 只有第一个回合启用上级折叠，第二个单过程块免套壳
+      const workHeaders = document.querySelectorAll<HTMLButtonElement>("[data-work-group-header]");
+      expect(workHeaders).toHaveLength(1);
+      const header = workHeaders[0]!;
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      expect(header).toHaveTextContent("已工作 8s");
+      expect(header).toHaveTextContent("1 次进度汇报");
+      expect(header).toHaveTextContent("+2");
+      expect(header).toHaveTextContent("−1");
+      expect(header).toHaveTextContent("1 项失败");
+      expect(header.closest("[data-work-group]")).toHaveAttribute("data-has-error", "true");
+      expect(screen.queryByText("定位到异常模块")).not.toBeInTheDocument();
+      expect(screen.getByText("已修复并说明失败原因")).toBeVisible();
+
+      // 第二个回合直接展示单个过程块
+      expect(screen.getByRole("button", { name: "读取了 1 个文件" })).toBeVisible();
+      expect(screen.getByText("已读取")).toBeVisible();
+    });
+
+    it("极简工作概览兼容无耗时、多阶段微标以及超过 4 个子段时的底部轻收起按钮", async () => {
+      const turn: ThreadTurn = {
+        id: "turn-wg-long",
+        status: "completed",
+        itemsView: "full",
+        items: [
+          { id: "u-l", type: "userMessage", content: [{ type: "text", text: "执行多步任务" }] },
+          { id: "r-l1", type: "reasoning", summary: ["阶段一"] },
+          { id: "compact-l1", type: "contextCompaction" },
+          { id: "r-l2", type: "reasoning", summary: ["阶段二"] },
+          { id: "compact-l2", type: "contextCompaction" },
+          { id: "ans-l", type: "agentMessage", phase: "final_answer", text: "全部完成" },
+        ],
+      };
+
+      render(<ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />);
+
+      const header = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+      expect(header).toHaveTextContent("工作过程");
+      expect(header).toHaveTextContent("2 个阶段");
+
+      fireEvent.click(header);
+      const bottomCollapse = await screen.findByRole("button", { name: "收起工作过程" });
+      expect(bottomCollapse).toBeVisible();
+      fireEvent.click(bottomCollapse);
+      expect(header).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("用户手动展开后继续流式更新最终回答不会再次自动合上", () => {
+      vi.useFakeTimers();
+      const baseItems: ThreadTurn["items"] = [
+        { id: "u-ov", type: "userMessage", content: [{ type: "text", text: "写文档" }] },
+        { id: "c-ov", type: "agentMessage", phase: "commentary", text: "整理大纲" },
+        { id: "r-ov", type: "reasoning", summary: ["梳理结构"] },
+      ];
+      const { rerender } = render(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{ id: "turn-ov", status: "inProgress", itemsView: "full", items: baseItems }],
+          }}
+        />,
+      );
+
+      // 首次非空最终回答触发自动折叠
+      rerender(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{
+              id: "turn-ov",
+              status: "inProgress",
+              itemsView: "full",
+              items: [
+                ...baseItems,
+                { id: "ans-ov", type: "agentMessage", phase: "final_answer", text: "第一段" },
+              ],
+            }],
+          }}
+        />,
+      );
+      const header = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      act(() => vi.advanceTimersByTime(300));
+
+      // 用户手动展开
+      fireEvent.click(header);
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      act(() => vi.advanceTimersByTime(260));
+      expect(screen.getByText("整理大纲")).toBeVisible();
+
+      // 继续流式追加最终回答与回合完成，绝不再自动合上
+      rerender(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{
+              id: "turn-ov",
+              status: "inProgress",
+              itemsView: "full",
+              items: [
+                ...baseItems,
+                { id: "ans-ov", type: "agentMessage", phase: "final_answer", text: "第一段\n第二段" },
+              ],
+            }],
+          }}
+        />,
+      );
+      rerender(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{
+              id: "turn-ov",
+              status: "completed",
+              itemsView: "full",
+              items: [
+                ...baseItems,
+                { id: "ans-ov", type: "agentMessage", phase: "final_answer", text: "第一段\n第二段\n完成" },
+              ],
+            }],
+          }}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(300));
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("整理大纲")).toBeVisible();
+    });
+
+    it("阅读防打断：用户已展开内部过程块时，最终回答到达暂缓自动折叠仅显现顶栏", () => {
+      vi.useFakeTimers();
+      const baseItems: ThreadTurn["items"] = [
+        { id: "u-guard", type: "userMessage", content: [{ type: "text", text: "检查日志" }] },
+        { id: "c-guard", type: "agentMessage", phase: "commentary", text: "读取构建日志" },
+        { id: "r-guard", type: "reasoning", summary: ["检查关键错误"] },
+      ];
+      const { rerender } = render(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{ id: "turn-guard", status: "inProgress", itemsView: "full", items: baseItems }],
+          }}
+        />,
+      );
+
+      // 用户在运行中主动展开内部过程块（同时进入 activity 阅读模式）
+      const innerHeader = document.querySelector<HTMLButtonElement>("[data-activity-group-header]")!;
+      fireEvent.click(innerHeader);
+      act(() => vi.advanceTimersByTime(260));
+      expect(innerHeader).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("检查关键错误")).toBeVisible();
+
+      // 最终回答到达：显现外层折叠栏，但暂缓自动折叠以防打断阅读
+      rerender(
+        <ConversationView
+          restoredThread={{
+            ...RESTORED,
+            turns: [{
+              id: "turn-guard",
+              status: "inProgress",
+              itemsView: "full",
+              items: [
+                ...baseItems,
+                { id: "ans-guard", type: "agentMessage", phase: "final_answer", text: "检查结论" },
+              ],
+            }],
+          }}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(300));
+
+      const workHeader = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+      expect(workHeader).toBeVisible();
+      expect(workHeader).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("读取构建日志")).toBeVisible();
+      expect(screen.getByText("检查关键错误")).toBeVisible();
+      expect(screen.getByText("检查结论")).toBeVisible();
+    });
+
+    it("命令定位穿透：commandLocationRequest 命中折叠组内命令时自动展开外层与对应过程块", async () => {
+      const turn: ThreadTurn = {
+        id: "turn-locate-wg",
+        status: "completed",
+        itemsView: "full",
+        items: [
+          { id: "u-loc", type: "userMessage", content: [{ type: "text", text: "运行测试" }] },
+          { id: "c-loc", type: "agentMessage", phase: "commentary", text: "执行单测" },
+          {
+            id: "cmd-loc-target",
+            type: "commandExecution",
+            status: "completed",
+            exitCode: 1,
+            command: "pnpm test:unit",
+            commandActions: [],
+            cwd: "/workspace",
+            aggregatedOutput: "FAIL unit",
+          },
+          { id: "ans-loc", type: "agentMessage", phase: "final_answer", text: "发现 1 个失败" },
+        ],
+      };
+
+      const { rerender } = render(
+        <ConversationView restoredThread={{ ...RESTORED, turns: [turn] }} />,
+      );
+
+      const workHeader = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+      expect(workHeader).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByText("执行单测")).not.toBeInTheDocument();
+
+      rerender(
+        <ConversationView
+          commandLocationRequest={{ itemId: "cmd-loc-target", requestId: 1 }}
+          restoredThread={{ ...RESTORED, turns: [turn] }}
+        />,
+      );
+
+      await waitFor(() => expect(workHeader).toHaveAttribute("aria-expanded", "true"));
+      await waitFor(() => expect(screen.getByText("执行单测")).toBeVisible());
+      await waitFor(() => expect(screen.getByText("运行 pnpm test:unit · 失败")).toBeVisible());
+    });
+
+    it("历史未加载详情回合点击占位入口加载出多段工作过程后自动保持展开，不瞬间折叠回去", async () => {
+      const user = { id: "u-def", type: "userMessage" as const, content: [{ type: "text" as const, text: "回溯历史" }] };
+      const answer = { id: "ans-def", type: "agentMessage" as const, phase: "final_answer" as const, text: "历史结论" };
+      const summaryTurn: ThreadTurn = {
+        id: "turn-deferred-wg",
+        status: "completed",
+        itemsView: "summary",
+        items: [user, answer],
+      };
+      const onLoadTurnItemPage = vi.fn(async () => true);
+
+      const { rerender } = render(
+        <ConversationView
+          onLoadTurnItemPage={onLoadTurnItemPage}
+          restoredThread={{ ...RESTORED, turns: [summaryTurn] }}
+        />,
+      );
+
+      // 未加载前保持单个占位入口，无多余上级折叠栏
+      expect(document.querySelector("[data-work-group-header]")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "查看处理过程" }));
+      expect(onLoadTurnItemPage).toHaveBeenCalledWith("turn-deferred-wg");
+
+      // 加载详情返回含 commentary 与多过程块的完整工作过程
+      const loadedItems: ThreadTurn["items"] = [
+        user,
+        { id: "c-def-1", type: "agentMessage", phase: "commentary", text: "历史阶段一说明" },
+        { id: "r-def-1", type: "reasoning", summary: ["历史思考一"] },
+        { id: "c-def-2", type: "agentMessage", phase: "commentary", text: "历史阶段二说明" },
+        { id: "r-def-2", type: "reasoning", summary: ["历史思考二"] },
+        answer,
+      ];
+      rerender(
+        <ConversationView
+          onLoadTurnItemPage={onLoadTurnItemPage}
+          restoredThread={{
+            ...RESTORED,
+            turns: [{ ...summaryTurn, itemsView: "full", items: loadedItems }],
+          }}
+          turnItemPages={new Map([[summaryTurn.id, {
+            items: loadedItems,
+            nextCursor: null,
+            complete: true,
+            loading: false,
+            error: false,
+          }]])}
+        />,
+      );
+
+      const workHeader = document.querySelector<HTMLButtonElement>("[data-work-group-header]")!;
+      expect(workHeader).toBeVisible();
+      expect(workHeader).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText("历史阶段一说明")).toBeVisible();
+      expect(screen.getByText("历史阶段二说明")).toBeVisible();
     });
   });
 });
