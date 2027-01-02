@@ -89,6 +89,12 @@ describe("协议运行时边界", () => {
     }).ok).toBe(false);
   });
 
+  it("历史分页条目的所有分支都保留可空的起止时间", () => {
+    type Item = ThreadItemsListResponse["data"][number]["item"];
+    expectTypeOf<Item["startedAtMs"]>().toEqualTypeOf<number | null | undefined>();
+    expectTypeOf<Item["completedAtMs"]>().toEqualTypeOf<number | null | undefined>();
+  });
+
   it("接受固定 Schema 中的稳定服务端通知", () => {
     expect(
       validateServerNotification({

@@ -186,8 +186,7 @@ export type ThreadItem = {
    */
   startedAtMs?: number | null;
   [k: string]: unknown | undefined;
-} & ThreadItem1;
-export type ThreadItem1 =
+} & (
   | UserMessageThreadItem
   | HookPromptThreadItem
   | AgentMessageThreadItem
@@ -206,7 +205,8 @@ export type ThreadItem1 =
   | ImageGenerationThreadItem
   | EnteredReviewModeThreadItem
   | ExitedReviewModeThreadItem
-  | ContextCompactionThreadItem;
+  | ContextCompactionThreadItem
+);
 export type UserInput =
   | TextUserInput
   | ImageUserInput
@@ -701,15 +701,15 @@ export type ThreadRealtimeItem = {
   observedAtMs?: number | null;
   realtimeSessionId: string;
   [k: string]: unknown | undefined;
-} & ThreadRealtimeItem1;
-export type ThreadRealtimeItem1 =
+} & (
   | RealtimeSessionStartedThreadRealtimeItem
   | FrameThreadRealtimeItem
   | TranscriptSegmentThreadRealtimeItem
   | BemItemPromotedThreadRealtimeItem
   | RealtimeSessionClosedThreadRealtimeItem
   | TurnInputAcceptedThreadRealtimeItem
-  | SessionInputSavedThreadRealtimeItem;
+  | SessionInputSavedThreadRealtimeItem
+);
 export type RealtimeSessionStartedThreadRealtimeItemType = "realtimeSessionStarted";
 export type ThreadRealtimeTranscriptRole = "user" | "assistant";
 export type FrameThreadRealtimeItemType = "frame";

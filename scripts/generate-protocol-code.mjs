@@ -706,16 +706,17 @@ function prepareTypeSchema(value) {
   for (const [key, child] of Object.entries(value)) {
     value[key] = prepareTypeSchema(child);
   }
-  if (value.properties !== undefined && Array.isArray(value.anyOf)) {
-    // json-schema-to-typescript 会丢弃 anyOf 旁的共同字段，显式交集保留判别字段
-    const { anyOf, title, description, $schema, $id, definitions, ...common } = value;
+  const union = Array.isArray(value.anyOf) ? "anyOf" : "oneOf";
+  if (value.properties !== undefined && Array.isArray(value[union])) {
+    // json-schema-to-typescript 会丢弃联合分支外的共同字段，用显式交集保留它们
+    const { [union]: variants, title, description, $schema, $id, definitions, ...common } = value;
     return {
       ...(title === undefined ? {} : { title }),
       ...(description === undefined ? {} : { description }),
       ...($schema === undefined ? {} : { $schema }),
       ...($id === undefined ? {} : { $id }),
       ...(definitions === undefined ? {} : { definitions }),
-      allOf: [common, { anyOf }],
+      allOf: [common, { [union]: variants }],
     };
   }
   return value;

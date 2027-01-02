@@ -72,8 +72,7 @@ export type McpServerElicitationRequestParams = {
    */
   turnId?: string | null;
   [k: string]: unknown | undefined;
-} & McpServerElicitationRequestParams1;
-export type McpServerElicitationRequestParams1 =
+} & (
   | {
       _meta?: unknown;
       challenge: string;
@@ -110,7 +109,8 @@ export type McpServerElicitationRequestParams1 =
       mode: "url";
       url: string;
       [k: string]: unknown | undefined;
-    };
+    }
+);
 export type McpElicitationPrimitiveSchema =
   | (
       | McpElicitationEnumSchema

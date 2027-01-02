@@ -2,7 +2,18 @@
 // Codex CLI 版本：codex-cli 0.180.0
 
 export type ThreadListItem =
-  ThreadItem | (UserMessageThreadListItem | ImageGenerationThreadListItem);
+  | ThreadItem
+  | ({
+      /**
+       * Unix timestamp in milliseconds when the item completed, if recorded.
+       */
+      completedAtMs?: number | null;
+      /**
+       * Unix timestamp in milliseconds when the item started, if recorded.
+       */
+      startedAtMs?: number | null;
+      [k: string]: unknown | undefined;
+    } & (UserMessageThreadListItem | ImageGenerationThreadListItem));
 /**
  * A thread item and its recorded lifecycle times. The payload stays flat on the wire.
  */
@@ -16,8 +27,7 @@ export type ThreadItem = {
    */
   startedAtMs?: number | null;
   [k: string]: unknown | undefined;
-} & ThreadItem1;
-export type ThreadItem1 =
+} & (
   | UserMessageThreadItem
   | HookPromptThreadItem
   | AgentMessageThreadItem
@@ -36,7 +46,8 @@ export type ThreadItem1 =
   | ImageGenerationThreadItem
   | EnteredReviewModeThreadItem
   | ExitedReviewModeThreadItem
-  | ContextCompactionThreadItem;
+  | ContextCompactionThreadItem
+);
 export type UserInput =
   | TextUserInput
   | ImageUserInput

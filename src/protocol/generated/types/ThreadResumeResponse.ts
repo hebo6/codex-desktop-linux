@@ -76,8 +76,7 @@ export type ThreadItem = {
    */
   startedAtMs?: number | null;
   [k: string]: unknown | undefined;
-} & ThreadItem1;
-export type ThreadItem1 =
+} & (
   | UserMessageThreadItem
   | HookPromptThreadItem
   | AgentMessageThreadItem
@@ -96,7 +95,8 @@ export type ThreadItem1 =
   | ImageGenerationThreadItem
   | EnteredReviewModeThreadItem
   | ExitedReviewModeThreadItem
-  | ContextCompactionThreadItem;
+  | ContextCompactionThreadItem
+);
 export type UserInput =
   | TextUserInput
   | ImageUserInput
